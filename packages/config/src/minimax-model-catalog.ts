@@ -32,7 +32,7 @@ export const MINIMAX_MODELS: Record<string, ModelConfig> = {
     options: { reasoningSummary: 'auto' },
     thinking: {
       effortOptions: ['unset', 'default', 'low', 'medium', 'high', 'xhigh', 'max'],
-      defaultEffort: 'default',
+      defaultEffort: 'unset',
     },
     thinking_config: { mode: 'forced_on' },
     variants: {
@@ -72,7 +72,7 @@ export const MINIMAX_MODELS: Record<string, ModelConfig> = {
     options: { reasoningSummary: 'auto' },
     thinking: {
       effortOptions: ['unset', 'default', 'low', 'medium', 'high', 'xhigh', 'max'],
-      defaultEffort: 'default',
+      defaultEffort: 'unset',
     },
     thinking_config: { mode: 'forced_on' },
     variants: {
