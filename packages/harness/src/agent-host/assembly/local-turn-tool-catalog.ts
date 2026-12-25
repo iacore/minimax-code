@@ -786,6 +786,7 @@ function isReadyTurnToolAllowed(input: {
   readonly selector: LocalAgentCapabilitySelector;
   readonly profile: LocalTurnAgentProfileFacts | undefined;
 }): boolean {
+  if (!isRuntimeToolReady(input.tool)) return false;
   if (
     !isAgentAuthorityToolAllowed(
       input.profile,
@@ -851,6 +852,13 @@ function isAllowlistExempt(
     isFeatureOwnedBuiltinTool(profile, name, source) ||
     isUserSelectedBuiltinTool(profile, name, source)
   );
+}
+
+function isRuntimeToolReady(tool: RuntimeTool): boolean {
+  if (tool.ready) return Boolean(tool.ready.call(tool));
+  if (tool.impl.ready) return Boolean(tool.impl.ready.call(tool.impl));
+  if (tool.def.ready) return Boolean(tool.def.ready.call(tool.def));
+  return true;
 }
 
 function isComputerToolAvailable(input: {

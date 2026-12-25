@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { InstalledPluginSource, PluginCapabilityType } from '@mavis/protocol';
 import { defineRuntimeTool, type RuntimeTool } from '@mavis/agent-core/tools';
+import { ManagedSkillReceipts } from '@mavis/shared/local-runtime-managed-skills';
 import {
   buildLocalMavisNamespacedTools,
   createMcpInvokeTool,
@@ -17,6 +18,7 @@ import {
   resolveDelegatedToolTarget,
   type MergeAgentHostTurnCapabilitiesInput,
 } from './local-turn-plugin-capabilities.js';
+import { buildLocalTurnToolCatalog } from './local-turn-tool-catalog.js';
 
 const model = { provider: 'minimax', id: 'model', contextWindow: 100_000 };
 const options = {
@@ -888,5 +890,33 @@ describe('Plugin MCP rule identity', () => {
 describe('Plugin MCP rule identity without Plugin tools', () => {
   it('adds no field when no tool is exactly owned by a Plugin', () => {
     expect(pluginMcpRuleSubjectsInput([], [tool('read') as RuntimeTool])).toEqual({});
+  });
+});
+
+describe('Turn tool readiness', () => {
+  it('hides a tool whose ready() returns false from the catalog', () => {
+    const base = {
+      description: '',
+      schema: Type.Object({}),
+      execute: async () => ({ tool_name: '', text: 'ok', content: [] }),
+    };
+    const catalog = buildLocalTurnToolCatalog({
+      sessionId: 'session-1',
+      skillReceipts: new ManagedSkillReceipts(),
+      sources: {
+        nativeTools: [
+          defineRuntimeTool({ ...base, name: 'ready_tool' }),
+          defineRuntimeTool({ ...base, name: 'unavailable_tool', ready: () => false }),
+        ],
+        mcpEntries: [],
+        threadGoalTools: [],
+        cuRuntimeAvailable: false,
+      },
+      llmModel: { provider: 'minimax', id: 'model', contextWindow: 100_000 },
+      env: {},
+    });
+    const names = catalog.tools.map((entry) => entry.def.name);
+    expect(names).toContain('ready_tool');
+    expect(names).not.toContain('unavailable_tool');
   });
 });

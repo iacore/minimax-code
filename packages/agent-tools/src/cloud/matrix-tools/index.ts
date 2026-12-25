@@ -287,7 +287,7 @@ function withMatrixLogger(
   matrixLogger: MatrixToolLogger,
 ): RuntimeTool<TSchema, MatrixToolContext> {
   return {
-    def: tool.def,
+    ...tool,
     impl: {
       execute(ctx, input, signal, onUpdate) {
         return tool.impl.execute(

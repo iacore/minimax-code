@@ -92,6 +92,11 @@ export interface ToolDefinition<S extends TSchema = TSchema> {
   readonly executionMode?: ToolExecutionMode;
   readonly operationClassifier?: ToolOperationClassifier;
   /**
+   * Optional availability check evaluated when a Turn's catalog is assembled.
+   * Returning false hides this tool from the model; absent means always ready.
+   */
+  ready?(): boolean;
+  /**
    * Opt-in: a new user message (Steer) interrupts this tool while it runs. The signal passed
    * to `execute` then aborts with a reason `isToolSteerInterruption` recognises, already
    * aborted when the message arrived before the call started. The tool still returns its own
@@ -241,6 +246,11 @@ export interface ToolImpl<
     signal?: AbortSignal,
     onUpdate?: AgentToolUpdateCallback<Record<string, unknown>>,
   ): Promise<ToolResult>;
+  /**
+   * Optional availability check for this implementation. Returning false hides
+   * the tool from the model's Turn catalog; absent means always ready.
+   */
+  ready?(): boolean;
 }
 
 /**
@@ -255,6 +265,11 @@ export interface RuntimeTool<
   readonly def: ToolDefinition<S>;
   readonly impl: ToolImpl<S, TCtx>;
   readonly source?: RuntimeToolSource;
+  /**
+   * Optional availability check evaluated when a Turn's catalog is assembled.
+   * Returning false hides this tool from the model; absent means always ready.
+   */
+  ready?(): boolean;
   /** Turn-local display attribution; never affects execution or permission semantics. */
   readonly toolCallProvenanceResolver?: ToolCallProvenanceResolver;
 }

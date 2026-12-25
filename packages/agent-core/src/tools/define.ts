@@ -39,6 +39,7 @@ export function defineRuntimeTool<
     interruptOnSteer,
     source,
     execute,
+    ready,
   } = tool;
 
   const def: ToolDefinition<S> = {
@@ -55,11 +56,13 @@ export function defineRuntimeTool<
     ...(executionMode !== undefined ? { executionMode } : {}),
     ...(operationClassifier !== undefined ? { operationClassifier } : {}),
     ...(interruptOnSteer !== undefined ? { interruptOnSteer } : {}),
+    ...(ready !== undefined ? { ready: () => ready.call(tool) } : {}),
   };
 
   return {
     def,
     impl: { execute },
     ...(source !== undefined ? { source } : {}),
+    ...(ready !== undefined ? { ready: () => ready.call(tool) } : {}),
   };
 }

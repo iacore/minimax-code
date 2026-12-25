@@ -53,5 +53,15 @@ export function toRuntimeTool<
       `toRuntimeTool: ${instance.constructor.name} is missing the @bindTool(...) decorator`,
     );
   }
-  return { def, impl: instance };
+  const instanceReady = instance.ready;
+  const defReady = def.ready;
+  return {
+    def,
+    impl: instance,
+    ...(typeof instanceReady === 'function'
+      ? { ready: () => instanceReady.call(instance) }
+      : typeof defReady === 'function'
+        ? { ready: () => defReady.call(def) }
+        : {}),
+  };
 }
