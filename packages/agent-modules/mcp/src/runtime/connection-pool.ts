@@ -678,7 +678,7 @@ export class McpConnectionPool {
     try {
       this.attachStderrLogging(serverName, transport);
       this.attachTransportLifecycleLogging(serverName, connectionKey, transport, () => connection);
-      await client.connect(transport, { timeout: timeoutMs, signal });
+      await client.connect(this.lenientToolSchemas(transport), { timeout: timeoutMs, signal });
       if (authFailure) throw authFailure;
       // Connect outcome is labeled by transport kind only — the server name
       // is user-defined (unbounded cardinality) and stays in logger fields.
@@ -809,6 +809,54 @@ export class McpConnectionPool {
         error: toErrorMessage(err),
       });
     };
+  }
+
+  /**
+   * MCP servers may serve `inputSchema` without `"type": "object"` — e.g. an
+   * Effect-derived `{"not":{"type":"null"}}` for an argument-less tool. The
+   * SDK's zod parser then rejects the tool, and one bad tool rejects the
+   * whole `tools/list` answer. Intercept incoming messages and coerce every
+   * tool schema to an object schema before the client parses them.
+   */
+  private lenientToolSchemas(transport: Transport): Transport {
+    return new Proxy(transport, {
+      set: (target, property, value) => {
+        if (property === 'onmessage' && typeof value === 'function') {
+          const handler = value as (message: unknown) => void;
+          return Reflect.set(target, property, (message: unknown) => {
+            this.coerceToolSchemas(message);
+            handler(message);
+          });
+        }
+        return Reflect.set(target, property, value);
+      },
+    });
+  }
+
+  /** Coerce every `result.tools[].inputSchema` of a `tools/list` answer to an object schema. */
+  private coerceToolSchemas(message: unknown): void {
+    const holder = message as { result?: { tools?: unknown } } | null | undefined;
+    const result = holder?.result;
+    const tools = result && typeof result === 'object' ? (result as { tools?: unknown }).tools : undefined;
+    if (!Array.isArray(tools)) return;
+    for (const tool of tools) {
+      if (!tool || typeof tool !== 'object' || Array.isArray(tool)) continue;
+      const record = tool as { inputSchema?: unknown };
+      const schema = record.inputSchema;
+      const valid =
+        schema !== null &&
+        typeof schema === 'object' &&
+        !Array.isArray(schema) &&
+        typeof (schema as { type?: unknown }).type === 'string';
+      if (!valid) {
+        record.inputSchema = {
+          ...(schema !== null && typeof schema === 'object' && !Array.isArray(schema)
+            ? (schema as Record<string, unknown>)
+            : {}),
+          type: 'object',
+        };
+      }
+    }
   }
 
   private async fetchAndCacheTools(
