@@ -136,16 +136,16 @@ For the default profile this is `~/.minimax/tui/keybindings.json`; [profiles and
 
 ### Cycle models with Ctrl+P
 
-`Ctrl+P` cycles the active Session model through a local list stored in `<data-dir>/tui/model-cycle.json` (for the default profile, `~/.minimax/tui/model-cycle.json`). The file is a JSON array of `<providerId>/<modelId>` entries, in the order they should be cycled; the model id may contain `/`:
+`Ctrl+P` cycles the active Session model through a local list stored in `<data-dir>/tui/model-cycle.json` (for the default profile, `~/.minimax/tui/model-cycle.json`). The file is either a JSON array of `<providerId>/<modelId>` entries, or an object mapping role names to entries. Named roles cycle in insertion order and can also be passed as `--model <role>` to `mcode`, `mcode exec`, and `mcode acp`:
 
 ```json
-[
-  "custom_provider:relay/auto",
-  "custom_provider:relay/accounts/vendor/routers/fast"
-]
+{
+  "default": "custom_provider:relay/auto",
+  "fast": "custom_provider:relay/accounts/vendor/routers/fast"
+}
 ```
 
-The roles in the list (for example a default and a fast model) are your local configuration and are not stored in `config.yaml`. Switching applies to the current Session without rewriting the saved default; on the welcome screen the selected entry becomes the default. An empty or missing file leaves `Ctrl+P` with a configuration hint. Entries are re-read on each press, so editing the file takes effect immediately. Rebind the shortcut through `/hotkeys` or `<data-dir>/tui/keybindings.json` using the binding ID `composer.cycle-model`.
+For example, `mcode exec --model fast "..."` runs with the `fast` role's model. A bare `--model` value that is not a configured role fails with the available role names. The model id may contain `/`; only the first `/` separates provider from model. The roles in the list are your local configuration and are not stored in `config.yaml`. Switching applies to the current Session without rewriting the saved default; on the welcome screen the selected entry becomes the default. An empty or missing file leaves `Ctrl+P` with a configuration hint. Entries are re-read on each press, so editing the file takes effect immediately. Rebind the shortcut through `/hotkeys` or `<data-dir>/tui/keybindings.json` using the binding ID `composer.cycle-model`.
 
 ### Verify the result
 

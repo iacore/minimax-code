@@ -142,7 +142,12 @@ export function resolveInteractiveLaunchRequest(
   const sessionId = explicitSessionId || compatibilitySessionId;
   const model = commandOptions.model?.trim();
   if (commandOptions.model !== undefined) {
-    parseHeadlessModelOverride(model ?? '');
+    if ((model ?? '').includes('/')) parseHeadlessModelOverride(model ?? '');
+    else if (!model) {
+      throw new Error(
+        '--model must use provider/model, provider/model#variant, or a model-cycle role name.',
+      );
+    }
     if (showSessionPicker) {
       throw new Error(
         '--model requires a Session id with --session; use --session <id> or --continue.',

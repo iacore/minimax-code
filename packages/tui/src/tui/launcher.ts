@@ -20,7 +20,7 @@ import {
   readTuiKeybindingOverrides,
   writeTuiKeybindingOverrides,
 } from '../host/tui-keybindings.js';
-import { readTuiModelCycle } from '../host/tui-model-cycle.js';
+import { readTuiModelCycle, resolveTuiModelCycleArgument } from '../host/tui-model-cycle.js';
 import { createTuiApp, type CreateTuiAppOptions, type TuiApp } from './app.js';
 import type { CreatedTuiRuntime, CreateTuiRuntimeDependencies } from '../runtime/lifecycle.js';
 import { parseAdvisorOverride, parseHeadlessModelOverride } from '../headless/model-selection.js';
@@ -218,7 +218,15 @@ export async function launchTui(
     options.bunny ? { defaultAgentName: BUNNY_TUI_AGENT_NAME } : {},
   );
   validateBunnyStartup(options);
-  if (options.model !== undefined) parseHeadlessModelOverride(options.model.trim());
+  if (options.model !== undefined) {
+    const model = options.model.trim();
+    if (model.includes('/')) parseHeadlessModelOverride(model);
+    else if (!model) {
+      throw new Error(
+        '--model must use provider/model, provider/model#variant, or a model-cycle role name.',
+      );
+    }
+  }
   if (options.model !== undefined && options.showSessionPicker) {
     throw new Error(
       '--model requires a Session id with --session; use --session <id> or --continue.',
@@ -638,6 +646,7 @@ export async function launchTui(
         observability,
         options,
         runtime.adapter,
+        dataDir,
       );
       startupStatus.stop();
       startupStatus = undefined;
@@ -1067,6 +1076,7 @@ async function prepareInitialTuiState(
   observability: TuiObservability,
   options: LaunchTuiOptions,
   runtime: TuiRuntime,
+  dataDir: string,
 ): Promise<boolean> {
   const sessionId = options.sessionId?.trim();
   if (sessionId) {
@@ -1097,7 +1107,11 @@ async function prepareInitialTuiState(
   }
   if (options.model !== undefined || options.advisor !== undefined) {
     const model =
-      options.model === undefined ? undefined : parseHeadlessModelOverride(options.model.trim());
+      options.model === undefined
+        ? undefined
+        : parseHeadlessModelOverride(
+            resolveTuiModelCycleArgument(options.model, dataDir),
+          );
     const advisor =
       options.advisor === undefined ? undefined : parseAdvisorOverride(options.advisor);
     if (!app.controller?.ensureSession || !app.openSession) {

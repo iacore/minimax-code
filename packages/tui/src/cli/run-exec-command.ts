@@ -6,6 +6,7 @@ import { formatTuiExecFailure } from '../headless/error-presentation.js';
 import { resolveTuiExecInvocation, type RawTuiExecOptions } from '../headless/invocation.js';
 import { runTuiExec } from '../headless/runner.js';
 import { prepareTuiDataDir } from '../runtime/data-dir.js';
+import { resolveTuiModelCycleArgument } from '../host/tui-model-cycle.js';
 import { createTuiRuntime, shutdownTuiRuntime } from '../runtime/lifecycle.js';
 import { formatConfigIssueNotice } from '../tui/features/config-issues/notice.js';
 
@@ -74,6 +75,10 @@ export async function runTuiExecCommand(
     assertNotCancelled();
     const dataDir = await resolveDataDir();
     assertNotCancelled();
+    // A bare --model value is a role in <dataDir>/tui/model-cycle.json.
+    const modelOverride = invocation.model
+      ? resolveRoleArgument(invocation.model, dataDir)
+      : undefined;
     const explicitConfig = invocation.configPath
       ? await loadConfig(invocation.configPath, { dataDir })
       : undefined;
@@ -111,7 +116,7 @@ export async function runTuiExecCommand(
         version,
         attachments: invocation.attachments,
         format: invocation.format,
-        ...(invocation.model ? { model: invocation.model } : {}),
+        ...(modelOverride ? { model: modelOverride } : {}),
         ...(invocation.effort ? { effort: invocation.effort } : {}),
         ...(invocation.advisor ? { advisor: invocation.advisor } : {}),
         ...(invocation.sessionId ? { sessionId: invocation.sessionId } : {}),
@@ -145,6 +150,17 @@ export async function runTuiExecCommand(
     processRef.off('SIGINT', cancelInvocation);
     processRef.off('SIGTERM', cancelInvocation);
     processRef.off('SIGHUP', cancelInvocation);
+  }
+}
+
+function resolveRoleArgument(value: string, dataDir: string): string {
+  try {
+    return resolveTuiModelCycleArgument(value, dataDir);
+  } catch (error) {
+    throw new TuiExecError(
+      'invocation',
+      error instanceof Error ? error.message : String(error),
+    );
   }
 }
 

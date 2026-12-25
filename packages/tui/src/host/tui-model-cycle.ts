@@ -6,7 +6,10 @@ const TUI_MODEL_CYCLE_FILE = 'model-cycle.json';
 
 export interface TuiModelCycleReadResult {
   readonly path: string;
+  /** Cycle order for Ctrl+P: array order, or object insertion order. */
   readonly models: readonly string[];
+  /** Role name → `<providerId>/<modelId>` key; empty for the array form. */
+  readonly roles: Readonly<Record<string, string>>;
   readonly error?: string;
 }
 
@@ -22,37 +25,104 @@ export function getTuiModelCyclePath(dataDir: string): string {
 }
 
 /**
- * Reads the local model cycle list: a JSON array of `<providerId>/<modelId>`
- * entries, for example the `default` and `fast` roles a user switches between
- * with Ctrl+P. Invalid files fail closed to an empty list with a diagnostic.
+ * Reads the local model cycle list. Two shapes are accepted: a JSON array of
+ * `<providerId>/<modelId>` entries cycled in order, or an object mapping role
+ * names such as `default` and `fast` to entries. Roles cycle in insertion
+ * order and can be passed as `--model <role>`. Invalid files fail closed to
+ * an empty list with a diagnostic.
  */
 export function readTuiModelCycle(dataDir: string): TuiModelCycleReadResult {
   const filePath = getTuiModelCyclePath(dataDir);
   try {
     const raw = JSON.parse(readFileSync(filePath, 'utf8').replace(/^\uFEFF/u, '')) as unknown;
-    if (!Array.isArray(raw)) throw new Error('model cycle list must be a JSON array');
-    const models: string[] = [];
-    for (const [index, value] of raw.entries()) {
-      if (typeof value !== 'string' || !value.trim()) {
-        throw new Error(
-          `model cycle entry ${index} must be a non-empty "<providerId>/<modelId>" string`,
-        );
+    if (Array.isArray(raw)) {
+      const models: string[] = [];
+      for (const [index, value] of raw.entries()) {
+        if (typeof value !== 'string' || !value.trim()) {
+          throw new Error(
+            `model cycle entry ${index} must be a non-empty "<providerId>/<modelId>" string`,
+          );
+        }
+        const entry = value.trim();
+        if (!parseTuiModelCycleEntry(entry)) {
+          throw new Error(`model cycle entry ${index} must be a "<providerId>/<modelId>" string`);
+        }
+        if (!models.includes(entry)) models.push(entry);
       }
-      const entry = value.trim();
-      if (!parseTuiModelCycleEntry(entry)) {
-        throw new Error(`model cycle entry ${index} must be a "<providerId>/<modelId>" string`);
-      }
-      if (!models.includes(entry)) models.push(entry);
+      return { path: filePath, models, roles: {} };
     }
-    return { path: filePath, models };
+    if (raw !== null && typeof raw === 'object') {
+      const models: string[] = [];
+      const roles: Record<string, string> = {};
+      for (const [role, value] of Object.entries(raw as Record<string, unknown>)) {
+        if (!role.trim()) throw new Error('model cycle roles must be non-empty names');
+        if (role.includes('/')) throw new Error(`model cycle role "${role}" must not contain "/"`);
+        if (typeof value !== 'string' || !value.trim()) {
+          throw new Error(
+            `model cycle role "${role}" must be a non-empty "<providerId>/<modelId>" string`,
+          );
+        }
+        const entry = value.trim();
+        if (!parseTuiModelCycleEntry(entry)) {
+          throw new Error(`model cycle role "${role}" must be a "<providerId>/<modelId>" string`);
+        }
+        if (!models.includes(entry)) models.push(entry);
+        roles[role.trim()] = entry;
+      }
+      return { path: filePath, models, roles };
+    }
+    throw new Error('model cycle list must be a JSON array or a role-name object');
   } catch (error) {
-    if (isMissingFile(error)) return { path: filePath, models: [] };
+    if (isMissingFile(error)) return { path: filePath, models: [], roles: {} };
     return {
       path: filePath,
       models: [],
+      roles: {},
       error: error instanceof Error ? error.message : String(error),
     };
   }
+}
+
+/**
+ * Resolves a bare `--model` value against the cycle list's roles. Values that
+ * contain `/` name a provider/model and keep their meaning (undefined); a role
+ * name resolves to its entry. Exact match first, then case-insensitive.
+ */
+export function resolveTuiModelCycleRole(
+  value: string,
+  list: Pick<TuiModelCycleReadResult, 'roles'>,
+): { readonly role: string; readonly key: string } | undefined {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.includes('/')) return undefined;
+  const exact = list.roles[trimmed];
+  if (exact) return { role: trimmed, key: exact };
+  const lowered = trimmed.toLowerCase();
+  for (const [role, key] of Object.entries(list.roles)) {
+    if (role.toLowerCase() === lowered) return { role, key };
+  }
+  return undefined;
+}
+
+/**
+ * Resolves a `--model` or `--advisor` CLI value: provider/model values pass
+ * through unchanged, role names resolve through `<dataDir>/tui/model-cycle.json`.
+ * Unknown roles throw an Error naming the available roles.
+ */
+export function resolveTuiModelCycleArgument(value: string, dataDir: string): string {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.includes('/')) return trimmed;
+  const list = readTuiModelCycle(dataDir);
+  const resolved = resolveTuiModelCycleRole(trimmed, list);
+  if (resolved) return resolved.key;
+  const roles = Object.keys(list.roles);
+  const detail = list.error
+    ? ` (${list.error})`
+    : roles.length > 0
+      ? ` Available roles: ${roles.join(', ')}.`
+      : '';
+  throw new Error(
+    `"${trimmed}" is not a model-cycle role in ${list.path}.${detail} Use provider/model or a role name.`,
+  );
 }
 
 /** Splits `<providerId>/<modelId>`; the model id may itself contain `/`. */
