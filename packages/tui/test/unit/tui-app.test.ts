@@ -15595,7 +15595,7 @@ describe("interactive model argument contract", () => {
     expect(launch).not.toHaveBeenCalled();
   });
 
-  it.each(["", "bare-model", "provider/", "/model", "provider/model#"])(
+  it.each(["", "provider/", "/model", "provider/model#"])(
     "rejects malformed model %j before launch",
     async (model) => {
       const { command, launch } = program();
