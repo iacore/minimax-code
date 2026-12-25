@@ -5,6 +5,8 @@ import type {
   CliService,
   ConversationSteerInput,
   ConversationSteerResult,
+  ConversationSteerRetractInput,
+  ConversationSteerRetractResult,
   GetSessionActivityResp,
 } from '@mavis/local-runtime-v2/cli-service';
 import { BUNNY_TUI_AGENT_NAME, MINIMAX_CODE_DEFAULT_AGENT_NAME } from '../product-context.js';
@@ -256,6 +258,12 @@ export class TuiRuntimeAdapter implements TuiRuntime {
 
   steer(input: ConversationSteerInput): Promise<ConversationSteerResult> {
     return this.conversationAccess.steer(input);
+  }
+
+  retractSteer(
+    input: ConversationSteerRetractInput,
+  ): Promise<ConversationSteerRetractResult> {
+    return this.conversationAccess.retractSteer(input);
   }
 
   newSessionId(): string {

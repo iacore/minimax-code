@@ -29,6 +29,8 @@ export type {
 export type {
   ConversationSteerInput,
   ConversationSteerResult,
+  ConversationSteerRetractInput,
+  ConversationSteerRetractResult,
 } from "@mavis/conversation-contract";
 export type {
   AbortSessionInput as AbortSessionReq,

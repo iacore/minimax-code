@@ -538,6 +538,25 @@ export type ConversationSteerResult =
       };
     };
 
+export interface ConversationSteerRetractInput {
+  readonly sessionId: string;
+  readonly producerId: string;
+  readonly idempotencyKey: string;
+}
+
+/**
+ * Retraction of one admitted steering message. `retracted` removed it before
+ * the Turn's runner claimed it, so the model never sees it. `in-flight` means
+ * delivery already started. `not-running` and `not-found` leave the message
+ * where the Runtime put it: an exited Turn requeues undelivered user steering,
+ * so the caller reconciles through the Queue instead.
+ */
+export type ConversationSteerRetractResult =
+  | { readonly status: 'retracted'; readonly turnId: string }
+  | { readonly status: 'in-flight' }
+  | { readonly status: 'not-running' }
+  | { readonly status: 'not-found' };
+
 export interface ConversationQueuedItem {
   readonly itemId: string;
   readonly sessionId: string;
@@ -563,6 +582,12 @@ export interface ConversationIngress {
   submit(input: ConversationSubmitInput): Promise<ConversationAcceptedTurn>;
   resumeUserInput(input: ConversationResumeUserInput): Promise<ConversationResumeUserInputResult>;
   steer(input: ConversationSteerInput): Promise<ConversationSteerResult>;
+  /**
+   * Takes back one admitted steering message before its Turn claims it for
+   * delivery. Optional: a Runtime that cannot retract omits it, and producers
+   * keep the message where it is.
+   */
+  retractSteer?(input: ConversationSteerRetractInput): Promise<ConversationSteerRetractResult>;
   listQueued(sessionId: string): Promise<ConversationQueuedItem[]>;
   /**
    * Exact idempotency lookup. Unlike listQueued(), this includes an item that

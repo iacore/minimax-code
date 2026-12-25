@@ -22,6 +22,7 @@ import type {
   RequestCompactionResult,
   RuntimeIdleDrainAttempt,
   RuntimeProcessDrain,
+  SteerRetractResult,
 } from '../contracts.js';
 import type { TurnBusyReason } from '../persistence/contracts.js';
 
@@ -93,6 +94,18 @@ export interface TurnController {
     readonly message: AgentHostSteeringMessage;
   }): Promise<SteerTurnResult>;
   /**
+   * Removes one admitted, not-yet-claimed steering message from the named
+   * active Turn. The caller already resolved the active Turn, so a different
+   * Turn answers `not-found`. Synchronous: it races nothing but the Turn's
+   * own drain, which is synchronous too.
+   */
+  retractSteering(input: {
+    readonly sessionId: string;
+    readonly turnId: string;
+    readonly producerId: string;
+    readonly idempotencyKey: string;
+  }): SteerRetractResult;
+  /**
    * True while the session's active Turn holds admitted-but-unconsumed
    * steering from a user producer. Read by the ask_user suppression probe
    * (Decision v3): a question raised while the user has an instruction in
@@ -144,6 +157,13 @@ export interface TurnExecutionService {
     readonly message: AgentHostSteeringMessage;
     readonly foreground?: true;
   }): Promise<SteerTurnResult>;
+  /** Removes one admitted, not-yet-claimed steering message from the active Turn. */
+  retractSteering(input: {
+    readonly sessionId: string;
+    readonly turnId: string;
+    readonly producerId: string;
+    readonly idempotencyKey: string;
+  }): Promise<SteerRetractResult>;
   abort(input: AbortTurnInput): Promise<AbortTurnResult>;
   activeTurnId(sessionId: string): string | undefined;
 }

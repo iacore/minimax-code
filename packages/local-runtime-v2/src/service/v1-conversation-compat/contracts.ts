@@ -46,7 +46,10 @@ export interface V1ConversationCompatibilityOptions {
   };
   readonly submission: V1CompatibleTurnSubmission;
   readonly attachmentMaterializer: V1ConversationAttachmentMaterializer;
-  readonly turns: Pick<TurnService, 'requestCompaction' | 'abort' | 'dispatchQueue'>;
+  readonly turns: Pick<
+    TurnService,
+    'requestCompaction' | 'abort' | 'dispatchQueue' | 'retractSteer'
+  >;
   readonly rootAgents: RootAgentPort;
   readonly resolveAgentWriteTarget: (requestRef: string) => Promise<string>;
   readonly onQueueWakeFailure?: (input: {

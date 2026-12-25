@@ -21,6 +21,7 @@ import type {
   SteerTurnResult,
   TurnController,
 } from '../contracts.js';
+import type { SteerRetractResult } from '../../contracts.js';
 import type { ActiveTurnProvenance } from '../../contracts.js';
 
 const DEFAULT_ABORT_TIMEOUT_MS = 5_000;
@@ -268,6 +269,7 @@ export function createTurnController(options: TurnControllerOptions): TurnContro
     },
     steerActiveTurn: (input) => steer(entries, input, 'ordinary', options.onSteeringAdmitted),
     steerToolResultTail: (input) => steer(entries, input, 'tool-result-tail'),
+    retractSteering: (input) => retractSteering(entries, input),
     hasPendingUserSteering: (sessionId) => holdsUserSteering(entries.get(sessionId)),
     beginClose: (lease: AcceptedCompactionLease) => tryBeginClose(entries, lease, discardSteering),
     complete: (turn) => {
@@ -563,6 +565,44 @@ function ackSteering(
 ): void {
   const entry = matchingEntry(entries, lease);
   messages.forEach((message) => entry?.steeringClaims.delete(steeringIdentity(message)));
+}
+
+/**
+ * Removes one admitted steering message before the Turn's runner claims it, so
+ * a producer can take back input that has not reached the model yet. A message
+ * the runner already drained answers `in-flight`: its delivery is running and
+ * cannot be undone here. Dropping the identity allows a fresh send of the same
+ * producer key to be admitted instead of answered as a duplicate.
+ */
+function retractSteering(
+  entries: ReadonlyMap<string, ActiveTurnEntry>,
+  input: {
+    readonly sessionId: string;
+    readonly turnId: string;
+    readonly producerId: string;
+    readonly idempotencyKey: string;
+  },
+): SteerRetractResult {
+  const entry = entries.get(input.sessionId);
+  if (!entry) return { status: 'not-running' };
+  if (entry.turn.turnId !== input.turnId) return { status: 'not-found' };
+  const identity = steeringIdentity(input);
+  if (
+    entry.steeringClaims.has(identity) ||
+    [...entry.toolResultTailClaims.values()].some(
+      (messages) => messages.some((message) => steeringIdentity(message) === identity),
+    )
+  ) {
+    return { status: 'in-flight' };
+  }
+  for (const lane of [entry.steering, entry.toolResultTail]) {
+    const index = lane.findIndex((message) => steeringIdentity(message) === identity);
+    if (index < 0) continue;
+    lane.splice(index, 1);
+    entry.steeringIdentities.delete(identity);
+    return { status: 'retracted', turnId: entry.turn.turnId };
+  }
+  return { status: 'not-found' };
 }
 
 type SteeringDiscard = (

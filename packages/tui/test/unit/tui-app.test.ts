@@ -4341,6 +4341,163 @@ describe("createTuiApp", () => {
     }
   });
 
+  it("retracts a pending steer with Alt+Up before the Runtime delivers it", async () => {
+    const terminal = new FakeTerminal();
+    const runtime = createRuntime();
+    let finishTurn: (() => void) | undefined;
+    let consumeSteer: (() => void) | undefined;
+    const steerConsumptionReady = new Promise<void>((resolve) => {
+      consumeSteer = resolve;
+    });
+    const retractSteer = vi.fn(async (_input: { readonly idempotencyKey: string }) => ({
+      status: "retracted" as const,
+      turnId: "turn-active",
+    }));
+    runtime.retractSteer = retractSteer;
+    vi.mocked(runtime.sendMessage).mockImplementation(
+      async function* sendMessage() {
+        yield {
+          type: "delta",
+          turnId: "turn-active",
+          content: "Working on it",
+        };
+        await steerConsumptionReady;
+        await new Promise<void>((resolve) => {
+          finishTurn = resolve;
+        });
+        yield { type: "done", turnId: "turn-active" };
+      },
+    );
+    vi.mocked(runtime.getActiveRun).mockImplementation(async (sessionId) => ({
+      schemaVersion: 1,
+      sessionId,
+      state: "running",
+      turnId: "turn-active",
+      actions: { steer: true },
+    }));
+    vi.mocked(runtime.steer).mockResolvedValue({
+      turnId: "turn-active",
+      mode: "steered",
+    });
+    const app = createTuiApp({
+      runtime,
+      terminal,
+      version: "0.1.0",
+      workspaceDir: "/workspace",
+    });
+
+    app.start();
+    await app.ready;
+    const submission = app.submit("Inspect the failure");
+    try {
+      await vi.waitFor(() =>
+        expect(app.tui.render(80).join("\n")).toContain("Running"),
+      );
+      terminal.input?.("focus on the failing test");
+      terminal.input?.("\r");
+      await vi.waitFor(() => expect(runtime.steer).toHaveBeenCalled());
+      expect(stripAnsi(app.tui.render(80).join("\n"))).toContain(
+        "↳ Next · focus on the failing test",
+      );
+      const steerCall = vi.mocked(runtime.steer).mock.calls.at(-1)?.[0];
+
+      terminal.input?.("\x1b[1;3A");
+
+      await vi.waitFor(() =>
+        expect(retractSteer).toHaveBeenCalledWith({
+          sessionId: "session-1",
+          producerId: "mcode",
+          idempotencyKey: steerCall?.idempotencyKey,
+        }),
+      );
+      await vi.waitFor(() =>
+        expect(app.editor.getText()).toBe("focus on the failing test"),
+      );
+      expect(stripAnsi(app.tui.render(80).join("\n"))).not.toContain("↳ Next ·");
+      expect(
+        app.transcript.snapshot().filter((cell) => cell.userPresentation === "pending-steer"),
+      ).toEqual([]);
+    } finally {
+      consumeSteer?.();
+      await vi.waitFor(() => expect(finishTurn).toEqual(expect.any(Function)));
+      finishTurn?.();
+      await submission;
+      await app.stop();
+    }
+  });
+
+  it("keeps a pending steer in place once the Runtime already claimed it", async () => {
+    const terminal = new FakeTerminal();
+    const runtime = createRuntime();
+    let finishTurn: (() => void) | undefined;
+    let consumeSteer: (() => void) | undefined;
+    const steerConsumptionReady = new Promise<void>((resolve) => {
+      consumeSteer = resolve;
+    });
+    runtime.retractSteer = vi.fn(async () => ({ status: "in-flight" as const }));
+    vi.mocked(runtime.sendMessage).mockImplementation(
+      async function* sendMessage() {
+        yield {
+          type: "delta",
+          turnId: "turn-active",
+          content: "Working on it",
+        };
+        await steerConsumptionReady;
+        await new Promise<void>((resolve) => {
+          finishTurn = resolve;
+        });
+        yield { type: "done", turnId: "turn-active" };
+      },
+    );
+    vi.mocked(runtime.getActiveRun).mockImplementation(async (sessionId) => ({
+      schemaVersion: 1,
+      sessionId,
+      state: "running",
+      turnId: "turn-active",
+      actions: { steer: true },
+    }));
+    vi.mocked(runtime.steer).mockResolvedValue({
+      turnId: "turn-active",
+      mode: "steered",
+    });
+    const app = createTuiApp({
+      runtime,
+      terminal,
+      version: "0.1.0",
+      workspaceDir: "/workspace",
+    });
+
+    app.start();
+    await app.ready;
+    const submission = app.submit("Inspect the failure");
+    try {
+      await vi.waitFor(() =>
+        expect(app.tui.render(80).join("\n")).toContain("Running"),
+      );
+      terminal.input?.("focus on the failing test");
+      terminal.input?.("\r");
+      await vi.waitFor(() => expect(runtime.steer).toHaveBeenCalled());
+
+      terminal.input?.("\x1bp");
+
+      await vi.waitFor(() =>
+        expect(stripAnsi(app.tui.render(80).join("\n"))).toContain(
+          "That steer is already being applied.",
+        ),
+      );
+      expect(app.editor.getText()).toBe("");
+      expect(stripAnsi(app.tui.render(80).join("\n"))).toContain(
+        "↳ Next · focus on the failing test",
+      );
+    } finally {
+      consumeSteer?.();
+      await vi.waitFor(() => expect(finishTurn).toEqual(expect.any(Function)));
+      finishTurn?.();
+      await submission;
+      await app.stop();
+    }
+  });
+
   it("renders /context from the Runtime-owned persisted context usage", async () => {
     const runtime = createRuntime();
     vi.mocked(runtime.getContextSnapshot).mockResolvedValue({

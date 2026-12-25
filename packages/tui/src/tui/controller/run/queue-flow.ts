@@ -459,6 +459,16 @@ export class TuiQueueFlow {
     return result.itemId;
   }
 
+  /** Newest waiting follow-up; Alt+Up restores it unless a newer steer wins. */
+  latestPendingQueuedItem(): TuiQueuedMessage | undefined {
+    return this.options.runProjection
+      .snapshot()
+      .queuedItems.filter(
+        (item) => isPendingQueueStatus(item.status) && isUserManageableQueueItem(item),
+      )
+      .at(-1);
+  }
+
   async cancelLatest(): Promise<boolean> {
     if (!this.options.enabled || this.isStopped()) return false;
     const sessionId = this.options.controller.snapshot().session?.sessionId;

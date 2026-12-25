@@ -82,7 +82,11 @@ import {
   QuestionnaireSelectionMode,
   QuestionnaireStatus,
 } from "@mavis/protocol/local";
-import type { ConversationSteerInput } from "@mavis/conversation-contract";
+import type {
+  ConversationSteerInput,
+  ConversationSteerRetractInput,
+  ConversationSteerRetractResult,
+} from "@mavis/conversation-contract";
 import type {
   ProcessLocalContext,
   ProcessLocalStreamResult,
@@ -561,6 +565,13 @@ export class CliService {
 
   steer(input: ConversationSteerInput) {
     return this.options.conversation.steer(input);
+  }
+
+  /** Takes back one admitted steering message before its Turn delivers it. */
+  retractSteer(
+    input: ConversationSteerRetractInput,
+  ): Promise<ConversationSteerRetractResult> {
+    return this.options.conversation.retractSteer(input);
   }
 
   getActiveTurn(sessionId: string) {

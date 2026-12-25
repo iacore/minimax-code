@@ -112,6 +112,7 @@ export class V1ConversationCompatibilityService implements RuntimeConversation {
       }
       return { turnId: result.turnId, mode: result.mode };
     },
+    retractSteer: async (input) => this.options.turns.retractSteer(input),
     listQueued: async (sessionId) =>
       (await this.options.sessions.queue.list(sessionId)).map(toQueuedItem),
     findQueuedByClientRequestId: async (sessionId, clientRequestId) => {

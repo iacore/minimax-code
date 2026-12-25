@@ -1,5 +1,7 @@
 import type {
   ActivateTurnResult,
+  SteerRetractInput,
+  SteerRetractResult,
   SteerSessionInput,
   SteerSessionResult,
   TurnActivationSubmission,
@@ -22,7 +24,10 @@ interface TurnActivation {
 }
 
 interface SteerSessionServiceOptions {
-  readonly turns: Pick<TurnExecutionService, 'activeTurnId' | 'steerActiveTurn'>;
+  readonly turns: Pick<
+    TurnExecutionService,
+    'activeTurnId' | 'steerActiveTurn' | 'retractSteering'
+  >;
   readonly activation: TurnActivation;
   readonly receipts: Pick<
     TurnRepository,
@@ -80,6 +85,8 @@ export interface SteerSessionService {
     input: SteerSessionInput,
     onTargetSelected: SteerTargetSelectedHook,
   ): Promise<SteerSessionResult>;
+  /** Takes back one admitted steering message the active Turn has not claimed. */
+  retract(input: SteerRetractInput): Promise<SteerRetractResult>;
 }
 
 export function createSteerSessionService(
@@ -101,7 +108,49 @@ export function createSteerSessionService(
   return {
     steer: (input) => run(options, input),
     steerWithTargetHook: (input, onTargetSelected) => run({ ...options, onTargetSelected }, input),
+    retract: (input) => retract(options, input),
   };
+}
+
+/**
+ * Targets the Session's active Turn: once that Turn released, its undelivered
+ * user steering was requeued by the exit-boundary discard, so `not-running`
+ * means the message lives on elsewhere, not that it was sent. A retraction
+ * also releases the durable receipt a pre-delivery producer reserved, so the
+ * same idempotency key can be sent again instead of being answered as a
+ * duplicate of a delivery that never happened.
+ */
+async function retract(
+  options: SteerSessionServiceOptions,
+  input: SteerRetractInput,
+): Promise<SteerRetractResult> {
+  const activeTurnId = options.turns.activeTurnId(input.sessionId);
+  if (!activeTurnId) return { status: 'not-running' };
+  const result = await options.turns.retractSteering({
+    sessionId: input.sessionId,
+    turnId: activeTurnId,
+    producerId: input.producerId,
+    idempotencyKey: input.idempotencyKey,
+  });
+  if (result.status !== 'retracted') return result;
+  const clientRequestId = steeringReceiptId(input);
+  try {
+    const receipt = await options.receipts.findSteeringReceipt({
+      sessionId: input.sessionId,
+      clientRequestId,
+    });
+    if (receipt) {
+      await options.receipts.releaseSteeringReceipt({
+        sessionId: input.sessionId,
+        clientRequestId,
+        turnId: result.turnId,
+      });
+    }
+  } catch {
+    // Receipt cleanup is best-effort: the message is already out of the Turn,
+    // and a lingering receipt only costs the key's retry a duplicate answer.
+  }
+  return result;
 }
 
 async function deliver(

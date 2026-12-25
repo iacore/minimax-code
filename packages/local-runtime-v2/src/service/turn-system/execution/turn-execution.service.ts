@@ -133,6 +133,12 @@ export function createTurnExecutionService(
       );
       return result.entered ? result.value : { status: 'closing' };
     },
+    retractSteering: async (input) => {
+      const result = await options.operations.tryRun(input.sessionId, async () =>
+        options.controller.retractSteering(input),
+      );
+      return result.entered ? result.value : { status: 'not-running' };
+    },
     abort: async (input) => {
       const activeTurnId = options.controller.activeTurnId(input.sessionId);
       // One identity rule for everything a stop may touch: it targets the current

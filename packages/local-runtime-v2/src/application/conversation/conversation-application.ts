@@ -25,6 +25,8 @@ import type {
 import type {
   ConversationSteerInput,
   ConversationSteerResult,
+  ConversationSteerRetractInput,
+  ConversationSteerRetractResult,
 } from "@mavis/conversation-contract";
 import { normalizeAbortSource } from "@mavis/agent-core/pi-turn-runner";
 import { isServerOwnedTurnId } from "@mavis/shared/turn-identity";
@@ -121,6 +123,10 @@ export interface ConversationApplicationOptions {
   readonly steer: (
     input: ConversationSteerInput,
   ) => Promise<ConversationSteerResult>;
+  /** Optional steer retraction: absent when the composed Runtime cannot take back input. */
+  readonly retractSteer?: (
+    input: ConversationSteerRetractInput,
+  ) => Promise<ConversationSteerRetractResult>;
   readonly queueSteer: Pick<QueueSteerWorkflow, "execute">;
   readonly turnInspection?: NonNullable<TurnSystemOwner["inspection"]>;
   readonly metrics?: ApplicationMetricsClient;
@@ -139,6 +145,18 @@ export class ConversationApplication {
 
   steer(input: ConversationSteerInput): Promise<ConversationSteerResult> {
     return this.options.steer(input);
+  }
+
+  async retractSteer(input: ConversationSteerRetractInput): Promise<ConversationSteerRetractResult> {
+    const retract = this.options.retractSteer;
+    if (!retract) {
+      throw new ApplicationError(
+        501,
+        "local_steer_retract_unsupported",
+        "This Runtime cannot retract a pending steer.",
+      );
+    }
+    return retract(input);
   }
 
   async steerSession(

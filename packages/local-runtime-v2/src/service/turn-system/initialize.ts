@@ -821,6 +821,7 @@ function createTurnFacade(input: {
       return result;
     },
     steer: (request) => input.steer.steer(request),
+    retractSteer: (request) => input.steer.retract(request),
     deliverSideMessage: (request, callOptions) => sideMessages.deliver(request, callOptions),
     dispatchSessionQueue: (sessionId) => input.dispatcher.continuePaused(sessionId),
     dispatchQueue: (sessionId) => input.dispatcher.dispatch(sessionId),

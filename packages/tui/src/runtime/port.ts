@@ -31,6 +31,8 @@ import type {
   CliSendMessageOptions,
   ConversationSteerInput,
   ConversationSteerResult,
+  ConversationSteerRetractInput,
+  ConversationSteerRetractResult,
   GetSessionActivityResp,
 } from '@mavis/local-runtime-v2/cli-service';
 
@@ -571,6 +573,12 @@ export interface TuiConversationPort {
   ): AsyncGenerator<TuiStreamEvent>;
   abortSession(req: AbortSessionReq): Promise<boolean>;
   steer(input: ConversationSteerInput): Promise<ConversationSteerResult>;
+  /**
+   * Takes back one admitted steering message before its Turn delivers it.
+   * Optional: a Runtime that cannot retract leaves it unset, and the TUI
+   * keeps the pending steer where it is.
+   */
+  retractSteer?(input: ConversationSteerRetractInput): Promise<ConversationSteerRetractResult>;
 }
 
 export interface WatchTuiSessionTurnOptions {

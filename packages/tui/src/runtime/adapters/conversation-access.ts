@@ -5,6 +5,8 @@ import type {
   CliService,
   ConversationSteerInput,
   ConversationSteerResult,
+  ConversationSteerRetractInput,
+  ConversationSteerRetractResult,
   ResumeSessionReq,
   SessionStreamFrameView,
 } from '@mavis/local-runtime-v2/cli-service';
@@ -81,6 +83,12 @@ export class TuiConversationAccess implements TuiConversationPort {
 
   steer(input: ConversationSteerInput): Promise<ConversationSteerResult> {
     return this.service.steer(input);
+  }
+
+  retractSteer(
+    input: ConversationSteerRetractInput,
+  ): Promise<ConversationSteerRetractResult> {
+    return this.service.retractSteer(input);
   }
 }
 

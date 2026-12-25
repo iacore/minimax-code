@@ -12,6 +12,8 @@ import {
 import type { Editor } from '../../widgets/editor/editor.js';
 import type { TuiAttachment, TuiTransportAttachment } from '../../../types/invocation.js';
 import { toTuiTranscriptAttachments } from '../../features/composer/attachments.js';
+import type { TuiSubmissionSnapshot } from '../../features/composer/submission.js';
+import type { TranscriptStore } from '../../transcript/store.js';
 
 import type {
   TuiActiveRunSnapshot,
@@ -56,6 +58,26 @@ export interface TuiSteerOptions {
   readonly attachments?: readonly TuiTransportAttachment[];
   readonly transcriptAttachments?: readonly TuiAttachment[];
 }
+
+/** A steer the Runtime admitted into the active Turn but has not delivered yet. */
+interface TuiPendingSteerRecord {
+  readonly sessionId: string;
+  /** The steer's idempotency key; also the optimistic transcript cell's id. */
+  readonly requestId: string;
+  readonly turnId: string;
+  readonly createdAtMs: number;
+  readonly displayContent: string;
+  /** Present only when the draft carried hidden transport under the display text. */
+  readonly transportContent?: string;
+  readonly attachments: readonly TuiAttachment[];
+}
+
+/** Outcome of taking back the newest undelivered steer. */
+export type TuiPendingSteerRestore =
+  | { readonly status: 'restored'; readonly submission: TuiSubmissionSnapshot }
+  | { readonly status: 'in-flight' }
+  | { readonly status: 'unsupported' }
+  | { readonly status: 'none' };
 
 export function createTuiInitialAutocomplete(
   workspace: string | readonly TuiWorkspaceRoot[],
@@ -161,6 +183,7 @@ export class TuiActiveRunFlow {
   private contextInspection:
     | { readonly sessionId: string; readonly panel: TuiReportInspectionPanel }
     | undefined;
+  private readonly pendingSteers = new Map<string, TuiPendingSteerRecord>();
 
   constructor(
     private readonly options: {
@@ -169,6 +192,8 @@ export class TuiActiveRunFlow {
         Pick<TuiInspectionPort, 'getContextSnapshot'> &
         Partial<TuiWorkspaceFilePort>;
       controller: TuiChatController;
+      /** Validates a pending steer against its optimistic transcript cell. */
+      transcript: TranscriptStore;
       editor: Editor;
       terminal: Terminal;
       workspaceDir: string;
@@ -202,6 +227,7 @@ export class TuiActiveRunFlow {
     this.refreshSequence += 1;
     this.snapshot = undefined;
     this.pendingAutocomplete = undefined;
+    this.pendingSteers.clear();
     this.closeContextInspection();
   }
 
@@ -545,6 +571,20 @@ export class TuiActiveRunFlow {
       Date.now(),
       receipt.mode === 'steered' ? 'runtime-message' : 'immediate',
     );
+    if (receipt.mode === 'steered') {
+      const displayContent = options.displayContent ?? content;
+      this.pendingSteers.set(requestId, {
+        sessionId: session.sessionId,
+        requestId,
+        turnId: receipt.turnId,
+        createdAtMs: Date.now(),
+        displayContent,
+        ...(displayContent !== content ? { transportContent: content } : {}),
+        attachments: (options.transcriptAttachments ?? []).map((attachment) => ({
+          ...attachment,
+        })),
+      });
+    }
     if (receipt.mode === 'activated' || receipt.turnId !== snapshot.turnId) {
       this.options.adoptRuntimeTurn?.(session.sessionId, receipt.turnId, Date.now());
     }
@@ -561,6 +601,79 @@ export class TuiActiveRunFlow {
       );
     }
     return true;
+  }
+
+  /** True while a steer of the current Session waits in the active Turn, undelivered. */
+  hasRestorablePendingSteer(): boolean {
+    return this.latestRestorablePendingSteerRecord() !== undefined;
+  }
+
+  /**
+   * Takes back the newest undelivered steer newer than `afterMs`, so a queued
+   * follow-up submitted after it keeps Alt+Up priority. A steer the Turn's
+   * runner already claimed answers `in-flight`; a stale row (delivered,
+   * requeued, or dropped by the Runtime) is dropped here and the caller falls
+   * back to the Session Queue.
+   */
+  async restoreLatestPendingSteer(afterMs?: number): Promise<TuiPendingSteerRestore> {
+    if (this.isStopped()) return { status: 'none' };
+    const record = this.latestRestorablePendingSteerRecord(afterMs);
+    if (!record) return { status: 'none' };
+    const retract = this.options.runtime.retractSteer;
+    if (!retract) return { status: 'unsupported' };
+    let result: Awaited<ReturnType<typeof retract>>;
+    try {
+      result = await retract({
+        sessionId: record.sessionId,
+        producerId: 'mcode',
+        idempotencyKey: record.requestId,
+      });
+    } catch (error) {
+      this.options.append(
+        formatTuiActionFailure(error, {
+          summary: "Couldn't retract that steer.",
+          nextStep: 'Retry.',
+        }),
+        'warning',
+      );
+      return { status: 'none' };
+    }
+    if (result.status === 'in-flight') return { status: 'in-flight' };
+    this.pendingSteers.delete(record.requestId);
+    // A stale row never returns to the composer: the Runtime either delivered
+    // the steer or requeued it, and the Queue owns whatever is left of it.
+    if (result.status !== 'retracted') {
+      this.options.controller.removeOptimisticUserMessage(record.requestId);
+      this.options.onChanged();
+      return { status: 'none' };
+    }
+    this.options.controller.removeOptimisticUserMessage(record.requestId);
+    this.options.onChanged();
+    return { status: 'restored', submission: pendingSteerSubmission(record) };
+  }
+
+  private latestRestorablePendingSteerRecord(afterMs?: number): TuiPendingSteerRecord | undefined {
+    const sessionId = this.options.controller.snapshot().session?.sessionId;
+    if (!sessionId) return undefined;
+    let latest: TuiPendingSteerRecord | undefined;
+    for (const record of this.pendingSteers.values()) {
+      if (record.sessionId !== sessionId) continue;
+      if (afterMs !== undefined && record.createdAtMs <= afterMs) continue;
+      if (!this.isAwaitingDelivery(record)) continue;
+      if (!latest || record.createdAtMs > latest.createdAtMs) latest = record;
+    }
+    return latest;
+  }
+
+  /** A delivered steer converts its cell, so the row itself says what is left. */
+  private isAwaitingDelivery(record: TuiPendingSteerRecord): boolean {
+    const cell = this.options.transcript.get(`optimistic:user:${record.requestId}`);
+    const awaiting =
+      cell?.kind === 'user' &&
+      cell.userPresentation === 'pending-steer' &&
+      (cell.status === 'pending' || cell.status === 'running');
+    if (!awaiting) this.pendingSteers.delete(record.requestId);
+    return awaiting;
   }
 
   private isStopped(): boolean {
@@ -959,6 +1072,25 @@ function toSlashCommand({
     ...(argumentHint ? { argumentHint } : {}),
     ...(submitOnEnter ? { submitOnEnter } : {}),
     ...(getArgumentCompletions ? { getArgumentCompletions } : {}),
+  };
+}
+
+function pendingSteerSubmission(record: TuiPendingSteerRecord): TuiSubmissionSnapshot {
+  const text = record.displayContent;
+  return {
+    submissionId: record.requestId,
+    sessionId: record.sessionId,
+    editor: {
+      schemaVersion: 1,
+      text,
+      cursor: text.length,
+      pastes: [],
+      pasteCounter: 0,
+    },
+    content: text,
+    ...(record.transportContent ? { transportContent: record.transportContent } : {}),
+    attachments: record.attachments.map((attachment) => ({ ...attachment })),
+    createdAtMs: record.createdAtMs,
   };
 }
 

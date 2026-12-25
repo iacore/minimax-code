@@ -495,6 +495,25 @@ export type SteerSessionResult =
         | 'delivery-closed';
     };
 
+export interface SteerRetractInput {
+  readonly sessionId: string;
+  readonly producerId: string;
+  readonly idempotencyKey: string;
+}
+
+/**
+ * Retraction of one admitted steering message. `retracted` removed it before
+ * the Turn's runner claimed it, so the model never sees it. `in-flight` means
+ * the runner already drained it for delivery; `not-running` names no active
+ * Turn (the message was requeued or dropped); `not-found` matches no buffered
+ * message, including a message admitted to a different Turn.
+ */
+export type SteerRetractResult =
+  | { readonly status: 'retracted'; readonly turnId: string }
+  | { readonly status: 'in-flight' }
+  | { readonly status: 'not-running' }
+  | { readonly status: 'not-found' };
+
 /**
  * Outcome of one user side message. `delivered` includes a duplicate of an
  * already accepted steer. `rejected` keeps a non-race rejection unchanged.
@@ -682,6 +701,8 @@ export interface TurnService {
   inspectContinuation(sessionId: string): Promise<InspectTurnContinuationResult>;
   continueTurn(input: ContinueTurnInput): Promise<ContinueTurnResult>;
   steer(input: SteerSessionInput): Promise<SteerSessionResult>;
+  /** Retracts one admitted steering message its active Turn has not claimed yet. */
+  retractSteer(input: SteerRetractInput): Promise<SteerRetractResult>;
   /**
    * User side message (a person typing into a running conversation): steers
    * like `steer`, and on a turn-switch race enqueues the same message instead.

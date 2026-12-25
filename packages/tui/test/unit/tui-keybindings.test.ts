@@ -96,6 +96,21 @@ describe('TUI shell keybindings', () => {
         hasWaitingMessage: true,
       }),
     ).toBe('restore-waiting');
+    // A waiting message is retractable before it is sent, even with no live run.
+    expect(
+      resolveTuiKeybinding('\x1bp', {
+        interactionActive: false,
+        hasLiveRun: false,
+        hasWaitingMessage: true,
+      }),
+    ).toBe('restore-waiting');
+    expect(
+      resolveTuiKeybinding('\x1bp', {
+        interactionActive: false,
+        hasLiveRun: true,
+        hasWaitingMessage: false,
+      }),
+    ).toBeUndefined();
     expect(
       resolveTuiKeybinding('\x03', { interactionActive: true, hasLiveRun: false }),
     ).toBeUndefined();
@@ -239,7 +254,7 @@ describe('TUI shell keybindings', () => {
     expect(rows).toContainEqual({
       ids: ['run.restore-waiting-option', 'run.restore-waiting-shift-left'],
       keys: `${formatTuiKeybinding('run.restore-waiting-option', registry)} / ${formatTuiKeybinding('run.restore-waiting-shift-left', registry)}`,
-      description: 'Move the latest queued message back to the Composer',
+      description: 'Move the latest waiting message back to the Composer',
     });
   });
 

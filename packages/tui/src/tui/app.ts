@@ -424,6 +424,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
   activeRunFlow = new TuiActiveRunFlow({
     runtime: options.runtime,
     controller,
+    transcript,
     editor,
     terminal,
     workspaceDir: options.workspaceDir,
@@ -887,10 +888,31 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     planModeFlow,
     composerDraft,
     liveRunId,
-    hasWaitingMessage: () => runProjection.snapshot().queuedCount > 0,
+    hasWaitingMessage: () =>
+      runProjection.snapshot().queuedCount > 0 || activeRunFlow.hasRestorablePendingSteer(),
     restoreWaitingMessage: async () => {
+      // A pending steer is still in flight, so it goes first while it is the
+      // newest waiting message; a follow-up queued after it keeps priority.
+      const steer = await activeRunFlow.restoreLatestPendingSteer(
+        queueFlow.latestPendingQueuedItem()?.createdAt,
+      );
+      if (steer.status === 'restored') {
+        commandFlow.restoreSubmission(steer.submission);
+        return true;
+      }
+      if (steer.status === 'in-flight') {
+        chromeFlow?.setHint('That steer is already being applied.');
+        updateChromeAndRequestRender();
+        return true;
+      }
       const submission = await queueFlow.restoreLatest();
-      if (!submission) return false;
+      if (!submission) {
+        if (steer.status === 'unsupported') {
+          chromeFlow?.setHint('This Runtime cannot retract a pending steer.');
+          updateChromeAndRequestRender();
+        }
+        return false;
+      }
       editor.restoreSubmittedDraft(submission.editor);
       surfaceHost.setChatFocus(editor);
       return true;
