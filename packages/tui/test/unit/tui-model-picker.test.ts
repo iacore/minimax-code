@@ -25,6 +25,24 @@ describe("TuiModelPicker", () => {
     }
   });
 
+  it("renders the unset effort as (unset) while selecting the raw keyword", () => {
+    const onSelect = vi.fn();
+    const model = {
+      providerId: "custom_provider:fireworks-ai",
+      modelId: "auto",
+      selected: true,
+      effortOptions: ["unset", "low", "high"],
+    };
+    const picker = new TuiModelPicker([model], onSelect, vi.fn());
+    const rendered = stripAnsi(picker.render(80).join("\n"));
+    expect(rendered).toContain("(unset)");
+    expect(rendered).not.toContain("[ unset ]");
+    picker.handleInput("\u001b[D");
+    expect(stripAnsi(picker.render(80).join("\n"))).toContain("[ (unset) ]");
+    picker.handleInput("\r");
+    expect(onSelect).toHaveBeenLastCalledWith(model, "unset");
+  });
+
   it("switches M3 context independently of thinking and restores the saved choice", () => {
     const model = {
       providerId: "minimax",

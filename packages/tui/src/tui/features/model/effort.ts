@@ -1,6 +1,7 @@
 import { normalizeTuiEffortOptions } from '../../../application/model-effort.js';
 
 export {
+  formatTuiEffortLabel,
   normalizeTuiEffortOptions,
   resolveTuiEffortChoice,
   supportsTuiEffort,

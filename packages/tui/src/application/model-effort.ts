@@ -17,6 +17,15 @@ export function supportsTuiEffort(model: TuiModel | undefined): boolean {
 }
 
 /**
+ * Display label for an effort option. The `unset` keyword means the request
+ * leaves the effort field unset, so it renders parenthesized rather than as
+ * a concrete effort value.
+ */
+export function formatTuiEffortLabel(option: string): string {
+  return option.trim().toLowerCase() === 'unset' ? '(unset)' : option;
+}
+
+/**
  * The legacy variant that means "thinking is on". Runtime resolves every other
  * defined variant either to no reasoning at all or to a distinct model identity.
  */

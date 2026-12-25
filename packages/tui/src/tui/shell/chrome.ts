@@ -1,6 +1,7 @@
 import type { TuiCustomStatusLineConfig } from '@mavis/config';
 import { getRuntimeLocaleLanguage } from '@mavis/shared/runtime-i18n';
 import { formatContextWindow } from '../../application/context-window.js';
+import { formatTuiEffortLabel } from '../../application/model-effort.js';
 import type { Component } from '../rendering/component.js';
 import { stripAnsi, truncateToWidth, visibleWidth } from '../rendering/text.js';
 import {
@@ -425,8 +426,8 @@ function renderStatusIdentity(
     density === 'minimal' || !state.effort
       ? undefined
       : density === 'compact'
-        ? `Eff ${state.effort}`
-        : `Effort ${state.effort}`;
+        ? `Eff ${formatTuiEffortLabel(state.effort)}`
+        : `Effort ${formatTuiEffortLabel(state.effort)}`;
   // The advisor yields with the other details: minimal keeps only the model.
   const advisor =
     density === 'minimal' || !state.advisor

@@ -18,6 +18,7 @@ import {
 } from './thinking.js';
 import {
   cycleTuiEffort,
+  formatTuiEffortLabel,
   normalizeTuiEffortOptions,
   resolveTuiEffortChoice,
   supportsTuiEffort,
@@ -527,17 +528,20 @@ export class TuiModelPicker implements Component, Focusable {
     const options = normalizeTuiEffortOptions(model.effortOptions);
     const choice = this.effortChoice(model);
     if (options.length === 0) {
-      return choice ? ['', chalk.hex(colors.muted)(`Effort ${choice} (fixed)`)] : [];
+      return choice
+        ? ['', chalk.hex(colors.muted)(`Effort ${formatTuiEffortLabel(choice)} (fixed)`)]
+        : [];
     }
     return [
       '',
       `${chalk.hex(colors.muted)('Think effort')} ${chalk.hex(colors.dim)('(←/→ to switch)')}`,
       options
-        .map((option) =>
-          option === choice
-            ? chalk.bold.hex(colors.signal)(`[ ${option} ]`)
-            : chalk.hex(colors.text)(option),
-        )
+        .map((option) => {
+          const label = formatTuiEffortLabel(option);
+          return option === choice
+            ? chalk.bold.hex(colors.signal)(`[ ${label} ]`)
+            : chalk.hex(colors.text)(label);
+        })
         .join('  '),
     ];
   }

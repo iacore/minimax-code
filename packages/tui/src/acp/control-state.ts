@@ -254,5 +254,6 @@ function contextWindowOption(
 }
 
 function labelEffort(value: string): string {
+  if (value.trim().toLowerCase() === 'unset') return '(unset)';
   return value.length > 0 ? `${value.slice(0, 1).toUpperCase()}${value.slice(1)}` : value;
 }

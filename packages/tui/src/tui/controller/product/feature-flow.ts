@@ -1,3 +1,4 @@
+import { formatTuiEffortLabel } from '../../../application/model-effort.js';
 import { formatContextWindow } from '../../features/model/context-window.js';
 import type {
   TuiAdvisor,
@@ -810,7 +811,9 @@ export class TuiFeatureFlow {
             const contextLabel = model.contextLimit
               ? ` · Context ${formatContextWindow(model.contextLimit)}`
               : '';
-            const effortLabel = chosenEffort ? ` · Effort ${chosenEffort}` : '';
+            const effortLabel = chosenEffort
+              ? ` · Effort ${formatTuiEffortLabel(chosenEffort)}`
+              : '';
             const thinking = chosenEffort ? undefined : resolveTuiThinkingChoice(model);
             const variant =
               thinking === undefined && !chosenEffort && model.variant ? `#${model.variant}` : '';
