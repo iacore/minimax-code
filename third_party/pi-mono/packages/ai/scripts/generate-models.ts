@@ -943,6 +943,32 @@ async function loadModelsDevData(): Promise<Model<any>[]> {
 			}
 		}
 
+		// Fireworks Nexus Auto is not listed on models.dev yet; add it manually
+		// so regenerating the catalog does not drop the router.
+		// See https://docs.fireworks.ai/nexus/auto
+		models.push({
+			id: "auto",
+			name: "Nexus Auto",
+			api: "anthropic-messages",
+			provider: "fireworks",
+			baseUrl: "https://api.fireworks.ai/inference",
+			reasoning: true,
+			input: ["text", "image"],
+			// The router bills by the model that serves each turn, so the table
+			// cost stays zero; the effective price comes back in usage responses.
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			// Conservative window: the router can pick models with larger
+			// contexts, but all candidates serve at least ~200k input tokens.
+			contextWindow: 200000,
+			maxTokens: 65536,
+			compat: {
+				sendSessionAffinityHeaders: true,
+				supportsEagerToolInputStreaming: false,
+				supportsCacheControlOnTools: false,
+				supportsLongCacheRetention: false,
+			},
+		});
+
 		// Process NVIDIA NIM models
 		if (data.nvidia?.models) {
 			for (const [modelId, model] of Object.entries(data.nvidia.models)) {
