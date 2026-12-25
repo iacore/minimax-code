@@ -312,6 +312,29 @@ describe('buildLocalRequestPayloadTransform nested request patches', () => {
       output_config: { verbosity: 'low', effort: 'high' },
     });
   });
+
+  it('removes reasoning_effort from the wire when the request patch unsets it', async () => {
+    const model = completionsApiModel;
+    const transform = buildLocalRequestPayloadTransform(
+      {
+        agentConfig: { model: {} },
+        llm: {
+          model,
+          apiKey: 'fake-key',
+          maxTokens: model.maxTokens,
+          thinkingRequestPatch: { reasoning_effort: undefined },
+        },
+        sessionId: 'session-unset-effort',
+        signal: new AbortController().signal,
+      },
+      {},
+    );
+    const payload: Record<string, unknown> = { messages: [], reasoning_effort: 'unset' };
+
+    await expect(transform(payload, model)).resolves.toBe(payload);
+    expect(payload).toEqual({ messages: [] });
+    expect(payload).not.toHaveProperty('reasoning_effort');
+  });
 });
 
 describe('buildLocalTurnPayloadTransform', () => {
