@@ -413,3 +413,11 @@ For future changes, add one entry per MiniMax patch with:
 - Change: append `exit $LASTEXITCODE` after the scriptblock invocation (stdin transport) and after `Invoke-Expression` (ConstrainedLanguage transport).
 - Upstream PR: not opened.
 - Validation (Windows 11 x64 build 26200, PowerShell 5.1 default, Node 24.18.0): `packages/local-runtime/test/unit/child-bash-lifecycle.test.ts` 'failure' mode fails before the fix (`expected 'succeeded' to be 'failed'`) and passes after; 'timeout' and 'cancel' modes unaffected. Focused re-run of the affected suites and full `pnpm test:capabilities` show no new failures. Not run: pwsh 7 host validation, ConstrainedLanguage host validation (launcher covered by structure assertions only), macOS/Linux regression runs.
+
+### 2026-12-25 — Fireworks Nexus Auto router model
+
+- Reason: Fireworks replaced the FireRouter model ID with a single Nexus Auto router ID, `auto` (see https://docs.fireworks.ai/nexus/auto). models.dev does not list it yet, so the vendored Fireworks catalog cannot serve or select `auto` for the Anthropic-compatible Messages API at `https://api.fireworks.ai/inference`.
+- Affected package: `packages/ai` (`@earendil-works/pi-ai`), `src/models.generated.ts` and `scripts/generate-models.ts`. A manual `models.push` in the generator adds the `auto` entry after the models.dev Fireworks loop so regeneration keeps it; the same entry is added to the generated table directly. Fields follow the Fireworks compat block already used for every Fireworks model (session affinity on, eager tool input streaming / cache_control on tools / long cache retention off). Costs stay zero because the router bills by the model that serves each turn; the context window is a conservative 200000 input / 65536 output tokens covering every candidate the router can pick.
+- Change type: data-only catalog addition, upstreamable once models.dev carries the entry (the manual push should then be dropped).
+- Upstream PR: not opened.
+- Validation: `packages/ai/test/fireworks-models.test.ts` gained a case asserting the `auto` registration (name, api, baseUrl, reasoning, input modalities). No live Fireworks call was made. Vendored upstream suites remain outside this distribution's verification gates.
