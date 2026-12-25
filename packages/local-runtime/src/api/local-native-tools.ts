@@ -122,6 +122,7 @@ export function buildLocalNativeRuntimeTools(input: {
   disabledBuiltinSkillNames?: readonly AgentBuiltinSkillId[];
   resumeCodexAvailable?: boolean;
 }): LocalRuntimeTool[] {
+  const authContext = input.authContextGetter ? input.authContextGetter() : input.authContext;
   const capabilities = input.builtinCapabilities ?? resolveAgentCapabilities();
   const webFetchAdapter =
     input.webFetchAdapter ??
@@ -251,7 +252,7 @@ export function buildLocalNativeRuntimeTools(input: {
           )
         : false,
       websiteDeployAdapter: new LocalWebsiteDeployClient({
-        ...(input.authContext ? { authContext: input.authContext } : {}),
+        ...(authContext ? { authContext } : {}),
         ...(input.dataDir ? { dataDir: input.dataDir } : {}),
         ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
         routingContextGetter: input.routingContextGetter,
@@ -295,6 +296,7 @@ export async function buildLocalTurnToolSources(
     };
   }
   const cuRuntimeAvailable = input.cuModeActive === true;
+  const authContext = input.authContextGetter ? input.authContextGetter() : input.authContext;
   const builtinCapabilities =
     input.builtinCapabilities ?? resolveAgentCapabilities();
   const enableTaskControlTools =
@@ -317,7 +319,11 @@ export async function buildLocalTurnToolSources(
     askUserAdapter: buildLocalAskUserAdapter(input.questionnaireContext),
     bashAdapter: input.bashAdapter,
     sandboxOperationsFactory: input.sandboxOperationsFactory,
-    authContext: input.authContext,
+    authContext,
+    ...(input.authContextGetter ? { authContextGetter: input.authContextGetter } : {}),
+    ...(input.authContextInvalidator
+      ? { authContextInvalidator: input.authContextInvalidator }
+      : {}),
     routingContextGetter: input.routingContextGetter,
     fetchImpl: input.fetchImpl,
     webSearchEnabled: input.nativeWebSearchEnabled === true,
@@ -363,7 +369,7 @@ export async function buildLocalTurnToolSources(
   const allEntries = await input.mcpService.listToolEntriesForTurn({
     sessionId: input.sessionId,
     workspaceRoot: input.workspaceRoot,
-    ...(input.authContext ? { authContext: input.authContext } : {}),
+    ...(authContext ? { authContext } : {}),
     routingContextGetter: input.routingContextGetter,
     emitBusEvent: input.emitBusEvent,
   });
