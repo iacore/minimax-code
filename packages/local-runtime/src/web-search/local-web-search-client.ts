@@ -20,6 +20,10 @@ export class LocalWebSearchClient implements LocalWebSearchAdapter {
     this.client = new LocalMatrixClient(options);
   }
 
+  ready(): boolean {
+    return this.client.hasAuth();
+  }
+
   search(ctx: MatrixToolContext, input: WebSearchInput, signal?: AbortSignal): Promise<ToolResult> {
     return callMatrixTool({
       toolName: 'web_search',

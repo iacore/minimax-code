@@ -70,6 +70,20 @@ export function getLocalMatrixEndpoint(env: NodeJS.ProcessEnv = process.env): Lo
   };
 }
 
+/**
+ * Whether a local Matrix request can be authenticated right now: the managed
+ * login token for the managed gateway, or MATRIX_TOKEN for a custom base URL.
+ */
+export function hasLocalMatrixAuth(
+  authContext: { readonly accessToken?: string } | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const endpoint = getLocalMatrixEndpoint(env);
+  return endpoint.managed
+    ? Boolean(authContext?.accessToken?.trim())
+    : Boolean(endpoint.explicitToken);
+}
+
 export function getLocalMatrixBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
   return getLocalMatrixEndpoint(env).baseUrl;
 }

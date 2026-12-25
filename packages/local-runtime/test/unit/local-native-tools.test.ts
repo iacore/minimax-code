@@ -79,6 +79,40 @@ describe('local native turn tools', () => {
     ).toContain('web_search');
   });
 
+  it('reports Matrix-backed tools ready only when Matrix auth is available', () => {
+    vi.stubEnv('MATRIX_BASE_URL', '');
+    vi.stubEnv('MATRIX_TOKEN', '');
+    try {
+      const noAuth = buildLocalNativeRuntimeTools({
+        workspaceRoot: '/workspace',
+        agentName: 'mavis',
+        webSearchEnabled: true,
+      });
+      expect(noAuth.find((tool) => tool.def.name === 'web_search')?.ready?.()).toBe(false);
+      expect(noAuth.find((tool) => tool.def.name === 'website_deploy')?.ready?.()).toBe(false);
+
+      const signedIn = buildLocalNativeRuntimeTools({
+        workspaceRoot: '/workspace',
+        agentName: 'mavis',
+        webSearchEnabled: true,
+        authContext: { accessToken: 'signed-in-token' },
+      });
+      expect(signedIn.find((tool) => tool.def.name === 'web_search')?.ready?.()).toBe(true);
+      expect(signedIn.find((tool) => tool.def.name === 'website_deploy')?.ready?.()).toBe(true);
+
+      vi.stubEnv('MATRIX_BASE_URL', 'https://matrix.example.test');
+      vi.stubEnv('MATRIX_TOKEN', 'explicit-matrix-token');
+      const custom = buildLocalNativeRuntimeTools({
+        workspaceRoot: '/workspace',
+        agentName: 'mavis',
+        webSearchEnabled: true,
+      });
+      expect(custom.find((tool) => tool.def.name === 'web_search')?.ready?.()).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('executes native search through the authenticated gateway without a Matrix MCP server', async () => {
     vi.stubEnv('MAVIS_BUILD_ENV', 'test');
     const dataDir = await mkdtemp(join(tmpdir(), 'native-search-'));

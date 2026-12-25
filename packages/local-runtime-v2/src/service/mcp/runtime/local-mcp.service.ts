@@ -42,6 +42,7 @@ import { authFailureMessage, CONNECTION_FAILED_ERROR, McpServerAuth } from '../a
 import {
   buildBuiltinMatrixServerConfig,
   BUILTIN_MATRIX_SERVER_NAME,
+  hasBuiltinMatrixAuth,
   isBuiltinMatrixConfig,
   isRetiredLegacyMatrixMcpServerConfig,
   listBuiltinMatrixMcpToolDescriptors,
@@ -710,6 +711,9 @@ export class LocalMcpService {
       };
       return {
         def,
+        ...(tool.source === 'builtin-matrix'
+          ? { ready: () => hasBuiltinMatrixAuth(context?.authContext) }
+          : {}),
         impl: {
           execute: async (_ctx, input, signal): Promise<ToolResult> => {
             if (signal?.aborted) {

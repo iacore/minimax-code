@@ -92,6 +92,10 @@ export class LocalWebsiteDeployClient implements LocalWebsiteDeployAdapter {
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
   }
 
+  ready(): boolean {
+    return this.gateway.hasAuth?.() ?? true;
+  }
+
   async deploy(
     input: {
       dir: string;

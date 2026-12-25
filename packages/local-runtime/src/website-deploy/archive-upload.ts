@@ -21,6 +21,8 @@ export const DEFAULT_IGNORE_PATTERNS: readonly RegExp[] = [
 
 /** Gateway capabilities needed to obtain a presigned URL and upload an archive. */
 export interface WebsiteDeployGateway {
+  /** Optional availability check; absent means the gateway is always usable. */
+  hasAuth?(): boolean;
   postGatewayJson(
     pathname: string,
     body: Record<string, unknown>,

@@ -18,6 +18,10 @@ export class LocalWebSearchTool implements ToolImpl<
 > {
   constructor(private readonly adapter: LocalWebSearchAdapter) {}
 
+  ready(): boolean {
+    return this.adapter.ready?.() ?? true;
+  }
+
   async execute(
     ctx: LocalRuntimeToolContext,
     input: WebSearchInput,

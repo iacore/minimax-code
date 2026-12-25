@@ -263,6 +263,11 @@ export class DesktopMatrixClient implements MatrixExecutor {
     }
   }
 
+  /** Whether this client has a credential for its next request. */
+  hasAuth(): boolean {
+    return Boolean(this.explicitAccessToken ?? this.getManagedAccessToken());
+  }
+
   buildHeaders(extraHeaders: Record<string, string> = {}): Record<string, string> {
     const token = this.explicitAccessToken ?? this.getManagedAccessToken();
     if (!token) {

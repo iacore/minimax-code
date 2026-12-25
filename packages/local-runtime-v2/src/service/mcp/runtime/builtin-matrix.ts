@@ -78,6 +78,14 @@ export function listBuiltinMatrixMcpToolDescriptors(
   return getBuiltinMatrixTools(workspaceRoot, buildBuiltinMatrixRuntimeEnv());
 }
 
+/** Whether the built-in Matrix server has a credential for the current context. */
+export function hasBuiltinMatrixAuth(authContext?: { readonly accessToken?: string }): boolean {
+  const endpoint = getDesktopMatrixEndpoint();
+  return endpoint.managed
+    ? Boolean(authContext?.accessToken?.trim())
+    : Boolean(endpoint.explicitToken);
+}
+
 export function isBuiltinMatrixConfig(server: string, config: LocalMcpServerConfig): boolean {
   return (
     server === BUILTIN_MATRIX_SERVER_NAME &&

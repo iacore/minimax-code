@@ -42,6 +42,7 @@ import { resolveAgentBashEnvPolicy } from "../infra/ensure-rm-shim.js";
 import { getSkillService } from "../skills/skill-service.js";
 import { emitLocalTodoUpdatedEvent } from "../turns/todo-event.js";
 import { LocalWebFetchClient } from "../web-fetch/index.js";
+import { hasLocalMatrixAuth } from "../matrix/matrix-env.js";
 import { createManagedLocalWebSearchClient } from "../web-search/index.js";
 import { LocalWebsiteDeployClient } from "../website-deploy/index.js";
 import { buildLocalAskUserAdapter } from "./local-ask-user-adapter.js";
@@ -137,6 +138,9 @@ export function buildLocalNativeRuntimeTools(input: {
     disabledSkillNames: input.disabledBuiltinSkillNames,
     resumeCodexAvailable: input.resumeCodexAvailable === true,
   });
+  const liveAuth = () =>
+    input.authContextGetter ? input.authContextGetter() : input.authContext;
+  const matrixReady = () => hasLocalMatrixAuth(liveAuth());
   const nativeTools = [
     ...buildLocalToolRegistry({
       workspaceRoot: input.workspaceRoot,
@@ -259,7 +263,11 @@ export function buildLocalNativeRuntimeTools(input: {
       }),
       codeReviewAdapter: input.codeReviewAdapter,
     }).values(),
-  ];
+  ].map((tool) =>
+    tool.def.name === "web_search" || tool.def.name === "website_deploy"
+      ? { ...tool, ready: () => matrixReady() && (tool.ready?.() ?? true) }
+      : tool,
+  );
   const modelVisibleNativeTools = input.mavisCronAdapter
     ? nativeTools
     : nativeTools.map(withoutLocalMavisCronGuidance);

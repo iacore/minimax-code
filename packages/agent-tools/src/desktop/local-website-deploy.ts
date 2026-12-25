@@ -174,6 +174,10 @@ export class LocalWebsiteDeployTool implements ToolImpl<
     private readonly workspaceRoot: string,
   ) {}
 
+  ready(): boolean {
+    return this.adapter.ready?.() ?? true;
+  }
+
   async execute(
     ctx: LocalRuntimeToolContext,
     input: LocalWebsiteDeployToolInput,

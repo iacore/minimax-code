@@ -328,6 +328,8 @@ export interface LocalWebSearchAdapter {
     input: WebSearchInput,
     signal?: AbortSignal,
   ): Promise<ToolResult>;
+  /** Optional availability check; false hides web_search from the model. */
+  ready?(): boolean;
 }
 
 export type LocalWebFetchRetrievalOutcome =
@@ -743,6 +745,8 @@ export interface LocalWebsiteDeployAdapterFailure extends Error {
  * 返回 `cdn_url`(发布后的公网 URL)+ 可选 `node_id` / 本地封面 `cover_path`,失败时填 `base_resp`。
  */
 export interface LocalWebsiteDeployAdapter {
+  /** Optional availability check; false hides website_deploy from the model. */
+  ready?(): boolean;
   deploy(
     input: {
       dir: string;
