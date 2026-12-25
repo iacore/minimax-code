@@ -452,6 +452,8 @@ export interface ModelConnectionTestTarget {
   headers?: Record<string, string>;
   effort?: string;
   thinkingFormat?: NonNullable<LocalModelCompatOverrides['thinkingFormat']>;
+  /** Declared effort options; a model listing `default` sends the literal keyword. */
+  effortOptions?: readonly string[];
   minimaxM3ThinkingMode?: MiniMaxM3ThinkingMode;
   /**
    * Conversation identity for providers that route by it (OpenCode Go's

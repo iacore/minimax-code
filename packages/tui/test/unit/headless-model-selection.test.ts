@@ -447,7 +447,7 @@ describe('resolveHeadlessModelSelection effort aliases', () => {
     [['off', 'low', 'high'], 'off', 'off'],
     [['off', 'low', 'high'], 'none', 'off'],
     [['none', 'low', 'high'], 'OFF', 'none'],
-    [['unset', 'low', 'high'], 'unset', 'unset'],
+    [['default', 'low', 'high'], 'default', 'default'],
   ] as const)(
     'accepts --effort %s for declared %s and selects %s',
     async (effortOptions, effort, expected) => {
@@ -476,5 +476,20 @@ describe('resolveHeadlessModelSelection effort aliases', () => {
       }),
       '--effort off is not available for provider/model. Available levels: low, high.',
     );
+  });
+
+  it('accepts --effort default even when the model declares no default option', async () => {
+    await expect(
+      resolveHeadlessModelSelection({
+        model: 'provider/model',
+        effort: 'default',
+        session: session(),
+        runtime: runtimeFor(['low', 'high']),
+      }),
+    ).resolves.toEqual({
+      providerId: 'provider',
+      modelId: 'model',
+      thinking: { effort: 'default' },
+    });
   });
 });

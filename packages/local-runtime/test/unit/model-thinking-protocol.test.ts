@@ -29,12 +29,23 @@ describe('resolveModelThinkingProtocol disabled effort', () => {
     }
   });
 
-  it('keeps unset distinct from disabled', () => {
-    const protocol = resolveModelThinkingProtocol('openai-completions', 'unset', 'custom-model');
+  it('keeps default distinct from disabled', () => {
+    const protocol = resolveModelThinkingProtocol('openai-completions', 'default', 'custom-model');
     expect(protocol).toMatchObject({
-      effort: 'unset',
+      effort: 'default',
       enabled: true,
       requestPatch: { reasoning_effort: undefined },
+    });
+  });
+
+  it('sends default literally when the model declares it', () => {
+    const protocol = resolveModelThinkingProtocol('openai-completions', 'default', 'custom-model', [
+      'default',
+      'low',
+    ]);
+    expect(protocol).toMatchObject({
+      effort: 'default',
+      requestPatch: { reasoning_effort: 'default' },
     });
   });
 });

@@ -9,6 +9,7 @@ import {
 } from '@mavis/protocol';
 import type { ConversationModelThinkingSelection } from '@mavis/conversation-contract';
 import {
+  declaresDefaultEffortOption,
   isThinkingEffortDisabled,
   isThinkingEffortUnset,
   normalizeThinkingEffortList,
@@ -307,7 +308,11 @@ function resolveForcedOnThinkingEffort(
   selected: string | undefined,
 ): string | undefined {
   const options = normalizeModelThinkingEffortOptions(modelConfig?.thinking?.effortOptions);
-  if (selected && !isThinkingEffortDisabled(selected) && options?.includes(selected))
+  if (
+    selected &&
+    !isThinkingEffortDisabled(selected) &&
+    (isThinkingEffortUnset(selected) || options?.includes(selected))
+  )
     return selected;
   return resolveDefaultThinkingEffort(options, modelConfig?.thinking?.defaultEffort);
 }
@@ -328,6 +333,9 @@ function resolveConfiguredThinkingEffort(
 ): string | undefined {
   if (normalizeThinkingVariant(variant) === NONE_THINKING_VARIANT) return undefined;
   if (isThinkingEffortDisabled(selected)) return selected;
+  // The provider-default keyword applies even when the model does not declare
+  // it: the resolver then leaves the effort field unset on the wire.
+  if (isThinkingEffortUnset(selected)) return selected;
   const options = normalizeModelThinkingEffortOptions(modelConfig?.thinking?.effortOptions);
   if (selected && options?.includes(selected)) return selected;
   if (variant !== undefined && normalizeThinkingVariant(variant) !== THINKING_VARIANT)
@@ -352,8 +360,15 @@ export function resolveByokThinkingProtocol(
   value: unknown,
   modelId?: unknown,
   thinkingFormat?: CompletionsThinkingFormat,
+  declaredOptions?: readonly string[],
 ): ByokThinkingProtocol | undefined {
-  const protocol = resolveModelThinkingProtocol(api, value, modelId, thinkingFormat);
+  const protocol = resolveModelThinkingProtocol(
+    api,
+    value,
+    modelId,
+    thinkingFormat,
+    declaredOptions,
+  );
   if (!protocol) return undefined;
   return {
     effort: protocol.effort,
@@ -549,14 +564,19 @@ export function detectCompletionsThinkingFormat(
 }
 
 /**
- * The "unset" effort keeps reasoning enabled but removes the effort field
- * from the wire request, so the provider's own default effort applies.
+ * The `default` effort keeps reasoning enabled but removes the effort field
+ * from the wire request, so the provider's own default effort applies. A model
+ * whose declared effort options include `default` supports the literal
+ * keyword, so that model keeps it as a concrete level and is not resolved here.
  */
 function resolveUnsetThinkingProtocol(
   api: Api,
   effort: string,
+  declaredOptions?: readonly string[],
 ): ModelThinkingProtocolConfig | undefined {
-  if (!isThinkingEffortUnset(effort)) return undefined;
+  if (!isThinkingEffortUnset(effort) || declaresDefaultEffortOption(declaredOptions)) {
+    return undefined;
+  }
   const piLevel: PiThinkingLevel = 'high';
   const base = {
     effort,
@@ -582,6 +602,7 @@ export function resolveModelThinkingProtocol(
   value: unknown,
   modelId?: unknown,
   thinkingFormat?: CompletionsThinkingFormat,
+  declaredOptions?: readonly string[],
 ): ModelThinkingProtocolConfig | undefined {
   const effort = normalizeModelThinkingEffort(value);
   if (!effort) return undefined;
@@ -592,7 +613,7 @@ export function resolveModelThinkingProtocol(
   const disabledProtocol = resolveDisabledThinkingProtocol(api, effort, thinkingFormat);
   if (disabledProtocol) return disabledProtocol;
 
-  const unsetProtocol = resolveUnsetThinkingProtocol(api, effort);
+  const unsetProtocol = resolveUnsetThinkingProtocol(api, effort, declaredOptions);
   if (unsetProtocol) return unsetProtocol;
 
   // Level names are case-insensitive (`LOW` is `low`); `effort` keeps the authored text.

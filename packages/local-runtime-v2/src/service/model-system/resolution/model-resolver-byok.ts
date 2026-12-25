@@ -48,6 +48,8 @@ export interface ByokResolutionPlan {
   readonly maxTokens: number;
   readonly configHeaders?: Record<string, string>;
   readonly modelCompat?: LocalModelCompatOverrides;
+  /** Declared effort options; a model listing `default` sends the literal keyword. */
+  readonly effortOptions?: readonly string[];
   /** More than one enabled API key: the call picks one per request (byok-keys). */
   readonly apiKeys?: { readonly providerKey: string; readonly keys: readonly ByokCallKey[] };
   /** The custom model config declares reasoning support. */
@@ -90,6 +92,9 @@ export function planMinimaxApiResolution(input: {
     maxTokens:
       catalogModel?.limit?.output ??
       (input.catalog.fromCatalog ? input.catalog.maxTokens : BYOK_FALLBACK_MODEL_LIMITS.maxTokens),
+    ...(catalogModel?.thinking?.effortOptions?.length
+      ? { effortOptions: [...catalogModel.thinking.effortOptions] }
+      : {}),
   };
 }
 
@@ -117,6 +122,9 @@ export function planCustomProviderResolution(input: {
     ...customProviderLimits(modelConfig, config),
     ...(configHeaders ? { configHeaders } : {}),
     ...(modelCompat ? { modelCompat } : {}),
+    ...(modelConfig.thinking?.effortOptions?.length
+      ? { effortOptions: [...modelConfig.thinking.effortOptions] }
+      : {}),
     ...(modelConfig.reasoning === true ? { thinkingCapable: true } : {}),
   };
 }

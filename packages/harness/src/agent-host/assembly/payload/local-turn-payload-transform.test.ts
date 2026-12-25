@@ -329,7 +329,7 @@ describe('buildLocalRequestPayloadTransform nested request patches', () => {
       },
       {},
     );
-    const payload: Record<string, unknown> = { messages: [], reasoning_effort: 'unset' };
+    const payload: Record<string, unknown> = { messages: [], reasoning_effort: 'high' };
 
     await expect(transform(payload, model)).resolves.toBe(payload);
     expect(payload).toEqual({ messages: [] });

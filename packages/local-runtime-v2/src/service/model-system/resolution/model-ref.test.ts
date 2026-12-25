@@ -652,11 +652,23 @@ describe('BYOK Think Effort selection', () => {
     ['anthropic-messages', { thinking: { type: 'adaptive' }, output_config: { effort: undefined } }],
     ['openai-completions', { reasoning_effort: undefined }],
     ['openai-responses', { reasoning: { effort: undefined } }],
-  ] as const)('maps the unset effort to a field-removing %s request patch', (api, requestPatch) => {
-    expect(resolveByokThinkingProtocol(api, 'unset', 'custom-model')).toMatchObject({
-      effort: 'unset',
+  ] as const)('maps the default effort to a field-removing %s request patch', (api, requestPatch) => {
+    expect(resolveByokThinkingProtocol(api, 'default', 'custom-model')).toMatchObject({
+      effort: 'default',
       enabled: true,
       requestPatch,
+    });
+  });
+
+  it('sends default literally when the model declares it', () => {
+    expect(
+      resolveByokThinkingProtocol('openai-completions', 'default', 'custom-model', undefined, [
+        'default',
+        'low',
+      ]),
+    ).toMatchObject({
+      effort: 'default',
+      requestPatch: { reasoning_effort: 'default' },
     });
   });
 
@@ -1107,9 +1119,10 @@ describe('Think Effort while thinking is on and nothing valid is stored', () => 
       sent(switchable({ effortOptions, defaultEffort: 'default' }), { variant: 'thinking' }),
     ).toBe('default');
     expect(sent(forcedOn({ effortOptions, defaultEffort: 'high' }))).toBe('high');
-    // Without a catalog default it is the middle option, `default` included in the count.
+    // Without a catalog default it is the middle option; the provider-default
+    // keyword sorts to the front, so it is never the midpoint itself.
     expect(sent({ reasoning: true, thinking: { effortOptions } })).toBe('low');
-    expect(sent(forcedOn({ effortOptions: ['low', 'default', 'high'] }))).toBe('default');
+    expect(sent(forcedOn({ effortOptions: ['low', 'default', 'high'] }))).toBe('low');
     expect(
       sent(forcedOn({ effortOptions, defaultEffort: 'default' }), { thinking: { effort: 'low' } }),
     ).toBe('low');

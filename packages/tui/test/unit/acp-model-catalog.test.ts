@@ -310,7 +310,7 @@ describe('ACP model catalog and per-model effort levels', () => {
           category: 'thought_level',
           currentValue: 'default',
           options: [
-            { value: 'default', name: 'Default' },
+            { value: 'default', name: '(default)' },
             { value: 'low', name: 'Low' },
             { value: 'medium', name: 'Medium' },
             { value: 'high', name: 'High' },

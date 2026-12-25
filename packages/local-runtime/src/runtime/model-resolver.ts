@@ -350,6 +350,7 @@ export class LocalModelResolver implements LocalModelResolverLike {
     runtimeProvider?: string;
     configHeaders?: Record<string, string>;
     catalogModel?: Model<Api>;
+    effortOptions?: readonly string[];
   }): LocalResolvedModelConfig {
     const { modelRef } = input;
     const effectiveContextWindow =
@@ -376,7 +377,7 @@ export class LocalModelResolver implements LocalModelResolverLike {
         : undefined;
     const protocolThinking =
       input.customProvider && providerApi && thinkingToggleOn
-        ? resolveModelThinkingProtocol(providerApi, selectedEffort, input.modelId)
+        ? resolveModelThinkingProtocol(providerApi, selectedEffort, input.modelId, input.effortOptions)
         : undefined;
     const hasOpenPlatformThinking = hasOpenPlatformThinkingVariants(modelRef);
     const isImplicitCustomProvider =

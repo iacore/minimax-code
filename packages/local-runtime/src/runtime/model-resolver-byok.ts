@@ -39,6 +39,7 @@ export interface ByokResolutionPlan {
   contextWindow: number;
   maxTokens: number;
   configHeaders?: Record<string, string>;
+  effortOptions?: readonly string[];
 }
 
 type ResolvedByokResolutionPlan = Omit<ByokResolutionPlan, 'apiKey' | 'authProvider'> & {
@@ -96,6 +97,9 @@ export function planMinimaxApiResolution(input: {
     maxTokens:
       catalogModel?.limit?.output ??
       (input.catalog.fromCatalog ? input.catalog.maxTokens : BYOK_FALLBACK_MODEL_LIMITS.maxTokens),
+    ...(catalogModel?.thinking?.effortOptions?.length
+      ? { effortOptions: [...catalogModel.thinking.effortOptions] }
+      : {}),
   };
 }
 
@@ -142,6 +146,9 @@ export function planCustomProviderResolution(input: {
     contextWindow: modelConfig.limit?.context ?? BYOK_FALLBACK_MODEL_LIMITS.contextWindow,
     maxTokens: modelConfig.limit?.output ?? BYOK_FALLBACK_MODEL_LIMITS.maxTokens,
     ...(configHeaders ? { configHeaders } : {}),
+    ...(modelConfig.thinking?.effortOptions?.length
+      ? { effortOptions: [...modelConfig.thinking.effortOptions] }
+      : {}),
   };
 }
 

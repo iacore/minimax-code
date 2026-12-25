@@ -25,22 +25,22 @@ describe("TuiModelPicker", () => {
     }
   });
 
-  it("renders the unset effort as (unset) while selecting the raw keyword", () => {
+  it("renders the provider-default effort as (default) while selecting the raw keyword", () => {
     const onSelect = vi.fn();
     const model = {
       providerId: "custom_provider:fireworks-ai",
       modelId: "auto",
       selected: true,
-      effortOptions: ["unset", "low", "high"],
+      effortOptions: ["default", "low", "high"],
     };
     const picker = new TuiModelPicker([model], onSelect, vi.fn());
     const rendered = stripAnsi(picker.render(80).join("\n"));
-    expect(rendered).toContain("(unset)");
-    expect(rendered).not.toContain("[ unset ]");
+    expect(rendered).toContain("(default)");
+    expect(rendered).not.toContain("[ default ]");
     picker.handleInput("\u001b[D");
-    expect(stripAnsi(picker.render(80).join("\n"))).toContain("[ (unset) ]");
+    expect(stripAnsi(picker.render(80).join("\n"))).toContain("[ (default) ]");
     picker.handleInput("\r");
-    expect(onSelect).toHaveBeenLastCalledWith(model, "unset");
+    expect(onSelect).toHaveBeenLastCalledWith(model, "default");
   });
 
   it("renders the none effort as off while selecting the raw keyword", () => {

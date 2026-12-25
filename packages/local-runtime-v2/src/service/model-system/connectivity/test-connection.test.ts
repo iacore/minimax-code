@@ -300,6 +300,33 @@ describe('ModelConnectionTester requests', () => {
   );
 
   it.each([
+    ['https://api.example.com/v1', undefined, undefined],
+    ['https://api.deepseek.com/v1', undefined, undefined],
+    ['https://api.example.com/v1', ['default', 'low'], 'default'],
+  ] as const)(
+    'applies the default effort keyword for %s with declared %j',
+    async (baseUrl, effortOptions, wire) => {
+      const fetchImpl = vi.fn(async () => openAiOkResponse());
+      const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch });
+
+      await expect(
+        tester.test(`default-${baseUrl}-${effortOptions?.join('-') ?? 'none'}`, {
+          api: 'openai-completions',
+          baseUrl,
+          apiKey: API_KEY,
+          modelId: 'm',
+          effort: 'default',
+          ...(effortOptions ? { effortOptions } : {}),
+        }),
+      ).resolves.toEqual({ ok: true });
+
+      const init = (fetchImpl.mock.calls[0] as unknown as [unknown, RequestInit])[1];
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      expect(body.reasoning_effort).toBe(wire);
+    },
+  );
+
+  it.each([
     ['anthropic-messages', 'on', messagesOkResponse, { thinking: { type: 'adaptive' } }],
     ['anthropic-messages', 'off', messagesOkResponse, { thinking: { type: 'disabled' } }],
     ['openai-completions', 'on', openAiOkResponse, { thinking: { type: 'adaptive' } }],

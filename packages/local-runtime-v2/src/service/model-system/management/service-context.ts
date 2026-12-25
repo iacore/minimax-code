@@ -458,6 +458,7 @@ export class ModelProviderServiceContext {
       apiKey,
       modelId: chosenModelId,
       ...(compat?.thinkingFormat ? { thinkingFormat: compat.thinkingFormat } : {}),
+      ...(effortOptions ? { effortOptions } : {}),
       ...(headers ? { headers } : {}),
       outputLimit,
     };
@@ -495,6 +496,7 @@ export class ModelProviderServiceContext {
       baseUrl: normalizeProviderBaseUrl('anthropic-messages', minimaxApiBaseUrl(config)),
       apiKey,
       modelId: chosenModelId,
+      ...(effortOptions ? { effortOptions } : {}),
       outputLimit,
     };
     return {

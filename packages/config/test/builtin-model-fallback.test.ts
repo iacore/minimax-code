@@ -44,8 +44,8 @@ describe("built-in model fallback", () => {
       contextWindowOptions: [512000, 1000000],
       contextWindowOptionHints: { "1000000": "higher_usage" },
       thinking: {
-        effortOptions: ["unset", "default", "low", "medium", "high", "xhigh", "max"],
-        defaultEffort: "unset",
+        effortOptions: ["default", "low", "medium", "high", "xhigh", "max"],
+        defaultEffort: "default",
       },
       thinking_config: { mode: "forced_on" },
       variants: { thinking: { thinking: { type: "adaptive" } } },

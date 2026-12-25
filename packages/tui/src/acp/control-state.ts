@@ -256,6 +256,6 @@ function contextWindowOption(
 
 function labelEffort(value: string): string {
   const label = formatTuiEffortLabel(value);
-  if (label === '(unset)') return label;
+  if (label === '(default)') return label;
   return label.length > 0 ? `${label.slice(0, 1).toUpperCase()}${label.slice(1)}` : label;
 }

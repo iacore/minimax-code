@@ -2,12 +2,12 @@
  * Canonical weak-to-strong rank for well-known reasoning effort keywords.
  *
  * Matched case-insensitively while preserving the caller's authored casing for
- * upstream provider payloads. Provider-default sentinels such as `default` are
- * intentionally omitted so they retain their declared position; synonyms at the
+ * upstream provider payloads. The provider-default keyword `default` ranks below
+ * every concrete level because it leaves the effort field unset; synonyms at the
  * same tier share a rank so stable sorting preserves their relative order.
  */
 const KNOWN_THINKING_EFFORT_RANKS: Readonly<Record<string, number>> = {
-  unset: 0,
+  default: 0,
   off: 1,
   none: 1,
   on: 2,
@@ -35,10 +35,26 @@ export function getKnownThinkingEffortRank(effort: string): number | undefined {
  * Keyword meaning "leave the request reasoning effort field unset" so the
  * provider's own default applies, while reasoning itself stays enabled.
  */
-export const UNSET_THINKING_EFFORT = 'unset';
+export const PROVIDER_DEFAULT_THINKING_EFFORT = 'default';
 
 export function isThinkingEffortUnset(value: unknown): boolean {
-  return typeof value === 'string' && value.trim().toLowerCase() === UNSET_THINKING_EFFORT;
+  return (
+    typeof value === 'string' &&
+    value.trim().toLowerCase() === PROVIDER_DEFAULT_THINKING_EFFORT
+  );
+}
+
+/**
+ * Whether a model's declared effort options include the provider-default
+ * keyword, so `default` is a concrete wire value for that model. Every other
+ * provider resolves the keyword to an unset effort field instead.
+ */
+export function declaresDefaultEffortOption(options: readonly string[] | undefined): boolean {
+  return (
+    options?.some(
+      (option) => option.trim().toLowerCase() === PROVIDER_DEFAULT_THINKING_EFFORT,
+    ) ?? false
+  );
 }
 
 /**

@@ -23,14 +23,14 @@ describe('thinking-effort keyword ordering', () => {
     for (const value of ['none', 'NONE', ' off ', 'Off']) {
       expect(isThinkingEffortDisabled(value)).toBe(true);
     }
-    for (const value of ['unset', 'minimal', '', 'disabled', undefined, 0]) {
+    for (const value of ['default', 'minimal', '', 'disabled', undefined, 0]) {
       expect(isThinkingEffortDisabled(value)).toBe(false);
     }
   });
 
-  it('sorts the unset sentinel below every concrete effort', () => {
-    expect(normalizeThinkingEffortList(['low', 'unset', 'high', 'none'])).toEqual([
-      'unset',
+  it('sorts the provider-default sentinel below every concrete effort', () => {
+    expect(normalizeThinkingEffortList(['low', 'default', 'high', 'none'])).toEqual([
+      'default',
       'none',
       'low',
       'high',
@@ -51,7 +51,7 @@ describe('thinking-effort keyword ordering', () => {
     expect(normalizeThinkingEffortList(['none', 'off', 'high'])).toEqual(['none', 'off', 'high']);
   });
 
-  it('preserves unrecognized vendor tiers and default sentinel in their original slots', () => {
+  it('preserves unrecognized vendor tiers in their original slots', () => {
     expect(sortThinkingEffortOptions(['custom-tier', 'turbo'])).toEqual(['custom-tier', 'turbo']);
     expect(sortThinkingEffortOptions(['default', 'high', 'medium', 'low'])).toEqual([
       'default',
@@ -60,8 +60,8 @@ describe('thinking-effort keyword ordering', () => {
       'high',
     ]);
     expect(sortThinkingEffortOptions(['low', 'default', 'high'])).toEqual([
-      'low',
       'default',
+      'low',
       'high',
     ]);
     expect(sortThinkingEffortOptions(['nano-tier', 'high', 'low', 'megathink'])).toEqual([

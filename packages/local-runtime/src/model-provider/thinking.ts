@@ -2,7 +2,11 @@ import type { ThinkingLevelMap } from '@earendil-works/pi-ai';
 import type { ThinkingLevel as PiThinkingLevel } from '@earendil-works/pi-agent-core';
 
 import type { ModelProviderApi } from './provider-request.js';
-import { isThinkingEffortDisabled, isThinkingEffortUnset } from '@mavis/shared/thinking-effort';
+import {
+  declaresDefaultEffortOption,
+  isThinkingEffortDisabled,
+  isThinkingEffortUnset,
+} from '@mavis/shared/thinking-effort';
 
 const PI_THINKING_LEVELS = new Set<string>(['minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 
@@ -88,6 +92,7 @@ export function resolveModelThinkingProtocol(
   api: ModelProviderApi,
   value: unknown,
   modelId?: unknown,
+  declaredOptions?: readonly string[],
 ): ModelThinkingProtocolConfig | undefined {
   const effort = normalizeModelThinkingEffort(value);
   if (!effort) return undefined;
@@ -139,7 +144,7 @@ export function resolveModelThinkingProtocol(
     return { ...disabledBase, requestPatch: { reasoning: { effort: 'none' } } };
   }
 
-  if (isThinkingEffortUnset(effort)) {
+  if (isThinkingEffortUnset(effort) && !declaresDefaultEffortOption(declaredOptions)) {
     const piLevel: PiThinkingLevel = 'high';
     const unsetBase = {
       effort,

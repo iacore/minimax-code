@@ -235,6 +235,7 @@ function buildTestRequest(
     target.effort,
     target.modelId,
     thinkingFormat,
+    target.effortOptions,
   );
   const requestPatch = target.minimaxM3ThinkingMode
     ? resolveMiniMaxM3ThinkingProtocol(target.api, target.minimaxM3ThinkingMode)

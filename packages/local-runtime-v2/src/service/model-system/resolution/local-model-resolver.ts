@@ -133,6 +133,8 @@ interface FinishResolveInput extends ModelIdentity {
   readonly runtimeProvider?: string;
   readonly configHeaders?: Record<string, string>;
   readonly modelCompat?: LocalModelCompatOverrides;
+  /** Declared effort options; a model listing `default` sends the literal keyword. */
+  readonly effortOptions?: readonly string[];
   readonly thinkingCapable?: true;
   readonly catalogModel?: Model<Api>;
   readonly authContext?: LocalRuntimeAuthContext;
@@ -578,7 +580,13 @@ function resolveConfiguredThinkingProtocol(
     api === 'openai-completions'
       ? (input.modelCompat?.thinkingFormat ?? detectCompletionsThinkingFormat(input.baseUrl))
       : undefined;
-  return resolveByokThinkingProtocol(api, selectedEffort, input.modelId, thinkingFormat);
+  return resolveByokThinkingProtocol(
+    api,
+    selectedEffort,
+    input.modelId,
+    thinkingFormat,
+    input.effortOptions,
+  );
 }
 
 function supportedByokThinkingApi(api: Api): Api | undefined {

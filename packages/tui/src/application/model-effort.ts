@@ -21,12 +21,12 @@ export function supportsTuiEffort(model: TuiModel | undefined): boolean {
 }
 
 /**
- * Display label for an effort option. `unset` leaves the effort field unset
- * and renders parenthesized; `none`/`off` both mean reasoning is off and
- * render as the canonical `off` keyword.
+ * Display label for an effort option. `default` leaves the effort field unset
+ * (the provider's own default applies) and renders parenthesized; `none`/`off`
+ * both mean reasoning is off and render as the canonical `off` keyword.
  */
 export function formatTuiEffortLabel(option: string): string {
-  if (isThinkingEffortUnset(option)) return '(unset)';
+  if (isThinkingEffortUnset(option)) return '(default)';
   if (isThinkingEffortDisabled(option)) return 'off';
   return option;
 }

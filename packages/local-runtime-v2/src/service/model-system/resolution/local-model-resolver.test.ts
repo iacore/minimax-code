@@ -1589,6 +1589,48 @@ describe('LocalModelResolver custom provider compat overrides', () => {
       reasoning_effort: undefined,
     });
   });
+
+  it('omits the effort field for the default keyword unless the model declares it', async () => {
+    const configs: Record<string, LocalModelConfig> = {
+      undeclared: { reasoning: true, thinking: { effortOptions: ['low', 'high'] } },
+      declared: { reasoning: true, thinking: { effortOptions: ['default', 'low', 'high'] } },
+    };
+    const resolver = new LocalModelResolver({
+      byokConfigGetter: () => ({
+        custom_provider: {
+          gateway: {
+            api: 'openai-completions',
+            options: { apiKey: 'gateway-key', baseURL: 'https://gateway.example/v1' },
+            models: configs,
+          },
+        },
+      }),
+    });
+
+    const undeclared = await resolver.resolveModel({
+      sessionId: 'session-default-effort-undeclared',
+      turnId: 'turn-default-effort-undeclared',
+      agentConfig: {
+        ...AGENT_CONFIG,
+        model: modelRefForModel('custom_provider:gateway', 'undeclared', configs.undeclared!, {
+          thinking: { effort: 'default' },
+        }),
+      },
+    });
+    expect(undeclared.thinkingRequestPatch).toEqual({ reasoning_effort: undefined });
+
+    const declared = await resolver.resolveModel({
+      sessionId: 'session-default-effort-declared',
+      turnId: 'turn-default-effort-declared',
+      agentConfig: {
+        ...AGENT_CONFIG,
+        model: modelRefForModel('custom_provider:gateway', 'declared', configs.declared!, {
+          thinking: { effort: 'default' },
+        }),
+      },
+    });
+    expect(declared.thinkingRequestPatch).toEqual({ reasoning_effort: 'default' });
+  });
 });
 
 describe('LocalModelResolver instruction roles', () => {

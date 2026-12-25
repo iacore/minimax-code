@@ -120,12 +120,19 @@ export async function resolveHeadlessModelSelection(
       `${reference} is not in this Session's model list, so --effort ${effort} cannot be validated. Check the provider and model id.`,
     );
   }
-  if (effortOptions.length === 0) {
+  /**
+   * The provider-default keyword applies to every model: a declared `default`
+   * option is selected as-is, and without one the keyword still stands because
+   * it only removes the effort field from the wire, which every API accepts.
+   */
+  const providerDefault = isThinkingEffortUnset(effort);
+  if (effortOptions.length === 0 && !providerDefault) {
     throw invocationError(
       `${reference} does not support reasoning effort selection, so --effort ${effort} cannot be applied.`,
     );
   }
-  const matchedEffort = matchDeclaredEffortOption(effortOptions, effort);
+  const matchedEffort =
+    matchDeclaredEffortOption(effortOptions, effort) ?? (providerDefault ? effort : undefined);
   if (!matchedEffort) {
     throw invocationError(
       `--effort ${effort} is not available for ${reference}. Available levels: ${effortOptions.join(', ')}.`,
@@ -141,8 +148,8 @@ export async function resolveHeadlessModelSelection(
 
 /**
  * Resolve the CLI keyword to the model's declared option spelling. `none` and
- * `off` are aliases for the same disabled state, and `unset` selects the
- * option displayed as `(unset)`.
+ * `off` are aliases for the same disabled state, and `default` selects the
+ * option displayed as `(default)`.
  */
 function matchDeclaredEffortOption(
   options: readonly string[],
