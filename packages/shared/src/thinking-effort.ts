@@ -7,6 +7,7 @@
  * same tier share a rank so stable sorting preserves their relative order.
  */
 const KNOWN_THINKING_EFFORT_RANKS: Readonly<Record<string, number>> = {
+  unset: 0,
   off: 1,
   none: 1,
   on: 2,
@@ -28,6 +29,16 @@ const KNOWN_THINKING_EFFORT_RANKS: Readonly<Record<string, number>> = {
 
 export function getKnownThinkingEffortRank(effort: string): number | undefined {
   return KNOWN_THINKING_EFFORT_RANKS[effort.trim().toLowerCase()];
+}
+
+/**
+ * Keyword meaning "leave the request reasoning effort field unset" so the
+ * provider's own default applies, while reasoning itself stays enabled.
+ */
+export const UNSET_THINKING_EFFORT = 'unset';
+
+export function isThinkingEffortUnset(value: unknown): boolean {
+  return typeof value === 'string' && value.trim().toLowerCase() === UNSET_THINKING_EFFORT;
 }
 
 /**

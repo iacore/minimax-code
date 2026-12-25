@@ -2,6 +2,7 @@ import type { ThinkingLevelMap } from '@earendil-works/pi-ai';
 import type { ThinkingLevel as PiThinkingLevel } from '@earendil-works/pi-agent-core';
 
 import type { ModelProviderApi } from './provider-request.js';
+import { isThinkingEffortUnset } from '@mavis/shared/thinking-effort';
 
 const PI_THINKING_LEVELS = new Set<string>(['minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 
@@ -111,6 +112,27 @@ export function resolveModelThinkingProtocol(
       return { ...base, completionsThinkingFormat: 'openai' };
     }
     return base;
+  }
+
+  if (isThinkingEffortUnset(effort)) {
+    const piLevel: PiThinkingLevel = 'high';
+    const unsetBase = {
+      effort,
+      piLevel,
+      thinkingLevelMap: { [piLevel]: effort },
+      minimumMaxTokens: 1,
+    } satisfies Omit<ModelThinkingProtocolConfig, 'requestPatch'>;
+    if (api === 'anthropic-messages') {
+      return {
+        ...unsetBase,
+        forceAdaptiveThinking: true,
+        requestPatch: { thinking: { type: 'adaptive' }, output_config: { effort: undefined } },
+      };
+    }
+    if (api === 'openai-completions') {
+      return { ...unsetBase, requestPatch: { reasoning_effort: undefined } };
+    }
+    return { ...unsetBase, requestPatch: { reasoning: { effort: undefined } } };
   }
 
   const piLevel = PI_THINKING_LEVELS.has(effort) ? (effort as PiThinkingLevel) : 'high';

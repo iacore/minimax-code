@@ -7,6 +7,7 @@ import {
   resolveMiniMaxM3ThinkingProtocol,
 } from '../resolution/model-ref.js';
 import { readSelectedThinkingEffort } from '../catalog/model-selection.js';
+import { isThinkingEffortUnset } from '@mavis/shared/thinking-effort';
 import { isRecord } from './payload-shape.js';
 
 export const OPENPLATFORM_THINKING_VARIANTS_CAPABILITY = 'openplatform_thinking_variants';
@@ -159,7 +160,8 @@ function shouldPreserveProviderEffort(options: {
 function patchMessagesApiOutputConfig(options: MessagesApiOutputConfigOptions): void {
   const { payload, model, thinkingOn, selectedEffort } = options;
   const outputConfig = isRecord(payload.output_config) ? { ...payload.output_config } : {};
-  const configuredEffort = thinkingOn ? selectedEffort : undefined;
+  const configuredEffort =
+    thinkingOn && selectedEffort && !isThinkingEffortUnset(selectedEffort) ? selectedEffort : undefined;
   if (configuredEffort) outputConfig.effort = configuredEffort;
   else if (
     !shouldPreserveProviderEffort({

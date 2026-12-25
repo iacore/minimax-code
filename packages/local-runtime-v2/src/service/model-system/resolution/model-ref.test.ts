@@ -614,6 +614,18 @@ describe('BYOK Think Effort selection', () => {
   });
 
   it.each([
+    ['anthropic-messages', { thinking: { type: 'adaptive' }, output_config: { effort: undefined } }],
+    ['openai-completions', { reasoning_effort: undefined }],
+    ['openai-responses', { reasoning: { effort: undefined } }],
+  ] as const)('maps the unset effort to a field-removing %s request patch', (api, requestPatch) => {
+    expect(resolveByokThinkingProtocol(api, 'unset', 'custom-model')).toMatchObject({
+      effort: 'unset',
+      enabled: true,
+      requestPatch,
+    });
+  });
+
+  it.each([
     ['anthropic-messages', { thinking: { type: 'adaptive' } }, { thinking: { type: 'disabled' } }],
     ['openai-completions', { thinking: { type: 'adaptive' } }, { thinking: { type: 'disabled' } }],
     ['openai-responses', { reasoning: { effort: 'minimal' } }, { reasoning: { effort: 'none' } }],

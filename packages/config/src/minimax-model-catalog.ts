@@ -31,7 +31,7 @@ export const MINIMAX_MODELS: Record<string, ModelConfig> = {
     contextWindowOptionHints: { '1000000': 'higher_usage' },
     options: { reasoningSummary: 'auto' },
     thinking: {
-      effortOptions: ['default', 'low', 'medium', 'high', 'xhigh', 'max'],
+      effortOptions: ['unset', 'default', 'low', 'medium', 'high', 'xhigh', 'max'],
       defaultEffort: 'default',
     },
     thinking_config: { mode: 'forced_on' },
@@ -71,7 +71,7 @@ export const MINIMAX_MODELS: Record<string, ModelConfig> = {
     contextWindowOptionHints: { '1000000': 'higher_usage' },
     options: { reasoningSummary: 'auto' },
     thinking: {
-      effortOptions: ['default', 'low', 'medium', 'high', 'xhigh', 'max'],
+      effortOptions: ['unset', 'default', 'low', 'medium', 'high', 'xhigh', 'max'],
       defaultEffort: 'default',
     },
     thinking_config: { mode: 'forced_on' },

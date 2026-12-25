@@ -18,6 +18,15 @@ describe('thinking-effort keyword ordering', () => {
     expect(normalizeThinkingEffortList(['on', 'off'])).toEqual(['off', 'on']);
   });
 
+  it('sorts the unset sentinel below every concrete effort', () => {
+    expect(normalizeThinkingEffortList(['low', 'unset', 'high', 'none'])).toEqual([
+      'unset',
+      'none',
+      'low',
+      'high',
+    ]);
+  });
+
   it('matches case-insensitively while preserving authored casing', () => {
     expect(normalizeThinkingEffortList(['MAX', 'High', 'Low'])).toEqual(['Low', 'High', 'MAX']);
     expect(getKnownThinkingEffortRank(' XHigh ')).toBe(getKnownThinkingEffortRank('x-high'));

@@ -4,6 +4,7 @@ import { isDefaultThinkingModelId, type Api, type Model } from '@earendil-works/
 import type { LLMModelConfig } from '@mavis/agent-core/pi-turn-runner';
 import { ThinkingLevel, ThinkingMode } from '@mavis/protocol';
 import { isCoordinatorAgent } from '@mavis/shared/agent-coordination';
+import { isThinkingEffortUnset } from '@mavis/shared/thinking-effort';
 
 import { CUSTOM_PROVIDER_ID_PREFIX, MINIMAX_API_PROVIDER_ID } from '@mavis/config';
 import type {
@@ -517,7 +518,7 @@ function patchThinkingPayload(
   }
   payload.thinking = { ...thinking };
   if (shouldPreserveCustomProviderTopEffort(payload, model)) return true;
-  if (selectedEffort && model.provider === MINIMAX_API_PROVIDER_ID) {
+  if (selectedEffort && !isThinkingEffortUnset(selectedEffort) && model.provider === MINIMAX_API_PROVIDER_ID) {
     // The MiniMax API-key path speaks the same Messages dialect as the managed
     // gateway; keep the selected `--effort` exactly like patchManagedThinkingPayload.
     payload.output_config = { ...readRecord(payload.output_config), effort: selectedEffort };
@@ -539,7 +540,8 @@ function patchManagedThinkingPayload(
     payload.thinking = { type: selection.enabled ? 'adaptive' : 'disabled' };
   const outputConfig = { ...readRecord(payload.output_config) };
   delete outputConfig.effort;
-  if (selection.enabled && selection.effort) outputConfig.effort = selection.effort;
+  if (selection.enabled && selection.effort && !isThinkingEffortUnset(selection.effort))
+    outputConfig.effort = selection.effort;
   if (Object.keys(outputConfig).length > 0) payload.output_config = outputConfig;
   else delete payload.output_config;
   return true;

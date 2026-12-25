@@ -9,6 +9,7 @@ import {
 } from '@mavis/protocol';
 import type { ConversationModelThinkingSelection } from '@mavis/conversation-contract';
 import {
+  isThinkingEffortUnset,
   normalizeThinkingEffortList,
   sortThinkingEffortOptions,
 } from '@mavis/shared/thinking-effort';
@@ -483,6 +484,35 @@ function resolveDisabledThinkingProtocol(
   return { ...base, requestPatch: { reasoning: { effort: 'none' } } };
 }
 
+/**
+ * The "unset" effort keeps reasoning enabled but removes the effort field
+ * from the wire request, so the provider's own default effort applies.
+ */
+function resolveUnsetThinkingProtocol(
+  api: Api,
+  effort: string,
+): ModelThinkingProtocolConfig | undefined {
+  if (!isThinkingEffortUnset(effort)) return undefined;
+  const piLevel: PiThinkingLevel = 'high';
+  const base = {
+    effort,
+    enabled: true,
+    piLevel,
+    thinkingLevelMap: { [piLevel]: effort },
+  } satisfies Omit<ModelThinkingProtocolConfig, 'requestPatch'>;
+  if (api === 'anthropic-messages') {
+    return {
+      ...base,
+      forceAdaptiveThinking: true,
+      requestPatch: { thinking: { type: 'adaptive' }, output_config: { effort: undefined } },
+    };
+  }
+  if (api === 'openai-completions') {
+    return { ...base, requestPatch: { reasoning_effort: undefined } };
+  }
+  return { ...base, requestPatch: { reasoning: { effort: undefined } } };
+}
+
 export function resolveModelThinkingProtocol(
   api: Api,
   value: unknown,
@@ -496,6 +526,9 @@ export function resolveModelThinkingProtocol(
 
   const disabledProtocol = resolveDisabledThinkingProtocol(api, effort);
   if (disabledProtocol) return disabledProtocol;
+
+  const unsetProtocol = resolveUnsetThinkingProtocol(api, effort);
+  if (unsetProtocol) return unsetProtocol;
 
   // Level names are case-insensitive (`LOW` is `low`); `effort` keeps the authored text.
   const level = effort.toLowerCase();
@@ -720,7 +753,8 @@ function canDisableModelThinking(
 
 function minimumEnabledEffort(options: readonly string[], fixedEffort: string | undefined) {
   const enabled = options.filter(
-    (effort) => !isThinkingEffortDisabled(effort) && effort !== 'default',
+    (effort) =>
+      !isThinkingEffortDisabled(effort) && effort !== 'default' && !isThinkingEffortUnset(effort),
   );
   const minimum = sortThinkingEffortOptions(enabled)[0];
   return minimum ?? (isThinkingEffortDisabled(fixedEffort) ? undefined : fixedEffort);

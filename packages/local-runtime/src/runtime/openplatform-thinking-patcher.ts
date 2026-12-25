@@ -7,6 +7,7 @@ import {
   resolveMiniMaxM3ThinkingProtocol,
 } from '../model-provider/thinking.js';
 import { readSelectedThinkingEffort } from '../model-provider/model-selection.js';
+import { isThinkingEffortUnset } from '@mavis/shared/thinking-effort';
 
 export const OPENPLATFORM_THINKING_VARIANTS_CAPABILITY = 'openplatform_thinking_variants';
 
@@ -125,7 +126,10 @@ export function buildOpenPlatformThinkingPatcher(modelRef: IModelRef | undefined
     }
     if (model.api !== 'anthropic-messages' || !Array.isArray(p.messages)) return undefined;
     p.thinking = { ...thinking };
-    const configuredEffort = thinkingOn ? selectedEffort : undefined;
+    const configuredEffort =
+      thinkingOn && selectedEffort && !isThinkingEffortUnset(selectedEffort)
+        ? selectedEffort
+        : undefined;
     const outputConfig = isRecord(p.output_config) ? { ...p.output_config } : {};
     const currentEffort = outputConfig.effort;
     const preserveProviderEffort =
