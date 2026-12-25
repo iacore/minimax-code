@@ -183,6 +183,10 @@ export function newAgent(turn: turnState): Agent {
     streamFn: turn.streamFn,
     getApiKey: (provider) => (provider === turn.llm.model.provider ? turn.llm.apiKey : undefined),
     toolExecution: 'parallel',
+    // A fenced ```ptc block inside the reasoning trace is a run_code program
+    // the model emitted mid-thinking: run it like a native call so the model
+    // may end generation right after </think> and still see the result.
+    syntheticToolCalls: (message) => thinkPtcToolCalls(message),
     ...(turn.input.toolConfig.missingToolMessage
       ? { missingToolMessage: turn.input.toolConfig.missingToolMessage }
       : {}),
@@ -202,6 +206,27 @@ export function newAgent(turn: turnState): Agent {
     ...(turn.llm.payloadTransform ? { onPayload: turn.llm.payloadTransform } : {}),
     ...(turn.llm.responseObserver ? { onResponse: turn.llm.responseObserver } : {}),
   });
+}
+
+/**
+ * A fenced ```ptc block inside the reasoning trace is a run_code program the
+ * model emitted mid-thinking: run it like a native call so the model may end
+ * generation right after </think> and still see the result.
+ */
+function thinkPtcToolCalls(message: AssistantMessage): AgentToolCall[] {
+	const calls: AgentToolCall[] = [];
+	for (const block of message.content) {
+		if (block.type !== 'thinking') continue;
+		for (const match of block.thinking.matchAll(/```ptc[ \t]*\r?\n([\s\S]*?)```/g)) {
+			calls.push({
+				type: 'toolCall',
+				id: `ptc-think-${crypto.randomUUID()}`,
+				name: 'run_code',
+				arguments: { code: match[1], description: 'PTC block emitted inside the reasoning trace' },
+			});
+		}
+	}
+	return calls;
 }
 
 /**

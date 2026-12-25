@@ -186,6 +186,7 @@ export const streamOpenAICompletions: StreamFunction<"openai-completions", OpenA
 			let textBlock: TextContent | null = null;
 			let thinkingBlock: ThinkingContent | null = null;
 			let hasFinishReason = false;
+			const finishedToolCallBlocks = new Set<StreamingToolCallBlock>();
 			const toolCallBlocksByIndex = new Map<number, StreamingToolCallBlock>();
 			const toolCallBlocksById = new Map<string, StreamingToolCallBlock>();
 			const blocks = output.content as StreamingBlock[];
@@ -210,6 +211,10 @@ export const streamOpenAICompletions: StreamFunction<"openai-completions", OpenA
 						partial: output,
 					});
 				} else if (block.type === "toolCall") {
+					if (finishedToolCallBlocks.has(block)) {
+						return;
+					}
+					finishedToolCallBlocks.add(block);
 					block.arguments = parseStreamingJson(block.partialArgs);
 					// Finalize in-place and strip the scratch buffers so replay only
 					// carries parsed arguments.
@@ -326,6 +331,7 @@ export const streamOpenAICompletions: StreamFunction<"openai-completions", OpenA
 						choice.delta.content !== undefined &&
 						choice.delta.content.length > 0
 					) {
+						if (lastToolCallBlock) closeToolCallIfComplete(lastToolCallBlock);
 						const block = ensureTextBlock();
 						block.text += choice.delta.content;
 						stream.push({
@@ -354,6 +360,7 @@ export const streamOpenAICompletions: StreamFunction<"openai-completions", OpenA
 					if (foundReasoningField) {
 						const delta = deltaFields[foundReasoningField];
 						if (typeof delta === "string" && delta.length > 0) {
+							if (lastToolCallBlock) closeToolCallIfComplete(lastToolCallBlock);
 							const thinkingSignature =
 								model.provider === "opencode-go" && foundReasoningField === "reasoning"
 									? "reasoning_content"
@@ -371,7 +378,11 @@ export const streamOpenAICompletions: StreamFunction<"openai-completions", OpenA
 
 					if (choice?.delta?.tool_calls) {
 						for (const toolCall of choice.delta.tool_calls) {
+							const previousToolCall = lastToolCallBlock;
 							const block = ensureToolCallBlock(toolCall);
+							if (previousToolCall && previousToolCall !== block) {
+								closeToolCallIfComplete(previousToolCall);
+							}
 							if (!block.id && toolCall.id) {
 								block.id = toolCall.id;
 								toolCallBlocksById.set(toolCall.id, block);

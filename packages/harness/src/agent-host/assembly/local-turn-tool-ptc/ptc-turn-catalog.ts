@@ -220,7 +220,7 @@ function buildPtcCatalog(
   // (the pilot lost three turns that way). Catalog order matches the run_code SDK.
   const childToolNames = listedChildTools.map((tool) => tool.def.name);
   const reminder = [
-    'PTC is enabled for this turn. Use run_code with await tools.<name>(args) for eligible ordinary tools and explicitly return a JSON result. Keep the visible control tools as direct calls. Do not call run_code from inside run_code.',
+    'PTC is enabled for this turn. Use run_code with await tools.<name>(args) for eligible ordinary tools and explicitly return a JSON result. Keep the visible control tools as direct calls. Do not call run_code from inside run_code. A fenced ```ptc block inside your reasoning runs as a run_code program the moment the fence closes — even mid-reasoning — and you SHOULD then end the turn (stop right after </think>, no text after it) to wait for the results, which arrive in the next request. Multiple PTC blocks run concurrently, so schedule every independent call as early as you can instead of waiting for earlier results.',
     ...(childToolNames.length > 0
       ? [
           `These tools are only callable inside run_code in this turn: ${childToolNames.join(', ')}.`,

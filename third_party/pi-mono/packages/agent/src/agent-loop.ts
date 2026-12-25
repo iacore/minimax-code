@@ -205,14 +205,64 @@ async function runLoop(
 				pendingMessages = [];
 			}
 
-			// Stream assistant response
-			const message = await streamAssistantResponse(currentContext, config, signal, emit, streamFn);
+			// Stream assistant response. Tool calls start executing the moment
+			// their block closes in the stream (`onToolCallClosed`), so a long
+			// PTC program runs while the model is still streaming the rest of
+			// the message; the batch phase below awaits the started outcomes.
+			const startedToolCalls = new Map<string, Promise<FinalizedToolCallOutcome>>();
+			let eagerStarted = 0;
+			const message = await streamAssistantResponse(currentContext, config, signal, emit, streamFn, {
+				startedToolCalls,
+				onToolCallClosed: (toolCall, partialMessage) => {
+					if (signal?.aborted || startedToolCalls.has(toolCall.id)) return;
+					const batchContext = withResolvedMissingTools(currentContext, [toolCall], config);
+					// Ordering: in sequential mode (forced or per-tool) only the
+					// message's first call may start eagerly; later calls must
+					// wait for it in the batch phase.
+					const sequentialMode =
+						config.toolExecution === "sequential" ||
+						(batchContext.tools ?? []).some(
+							(tool) => tool.name === toolCall.name && tool.executionMode === "sequential",
+							);
+					if (sequentialMode && eagerStarted > 0) return;
+					eagerStarted += 1;
+					startedToolCalls.set(
+						toolCall.id,
+						executeToolCall(batchContext, partialMessage, toolCall, config, signal, emit).catch(
+							(error): FinalizedToolCallOutcome => ({
+								toolCall,
+								result: createErrorToolResult(error instanceof Error ? error.message : String(error)),
+								isError: true,
+							}),
+						),
+					);
+				},
+			});
 			newMessages.push(message);
 
 			if (message.stopReason === "error" || message.stopReason === "aborted") {
-				await emit({ type: "turn_end", message, toolResults: [] });
+				// Eagerly started calls still finish; keep their results so the
+				// next request sees a valid tool_call / tool_result pairing.
+				const orphanResults: ToolResultMessage[] = [];
+				for (const started of startedToolCalls.values()) {
+					const toolResultMessage = createToolResultMessage(await started);
+					await emitToolResultMessage(toolResultMessage, emit);
+					orphanResults.push(toolResultMessage);
+				}
+				startedToolCalls.clear();
+				for (const result of orphanResults) {
+					currentContext.messages.push(result);
+					newMessages.push(result);
+				}
+				await emit({ type: "turn_end", message, toolResults: orphanResults });
 				await emit({ type: "agent_end", messages: newMessages });
 				return;
+			}
+
+			// PTC programs the model emitted inside its reasoning trace (a fenced
+			// block in a thinking block) become real tool calls on the message.
+			for (const call of (await config.syntheticToolCalls?.(message)) ?? []) {
+				message.content.push(call);
 			}
 
 			// Check for tool calls
@@ -221,7 +271,7 @@ async function runLoop(
 			const toolResults: ToolResultMessage[] = [];
 			hasMoreToolCalls = false;
 			if (toolCalls.length > 0) {
-				const executedToolBatch = await executeToolCalls(currentContext, message, config, signal, emit);
+				const executedToolBatch = await executeToolCalls(currentContext, message, config, signal, emit, startedToolCalls);
 				toolResults.push(...executedToolBatch.messages);
 				hasMoreToolCalls = !executedToolBatch.terminate;
 
@@ -292,12 +342,23 @@ async function runLoop(
  * Stream an assistant response from the LLM.
  * This is where AgentMessage[] gets transformed to Message[] for the LLM.
  */
+/**
+ * Eager tool execution: the stream hands each closed tool call to the loop
+ * while it is still streaming, so a long PTC program starts running before
+ * the assistant message (and its remaining reasoning) has finished. The batch
+ * phase awaits the pre-started outcomes instead of executing them again.
+ */
+interface EagerToolExecution {
+	onToolCallClosed: (toolCall: AgentToolCall, partialMessage: AssistantMessage) => void;
+}
+
 async function streamAssistantResponse(
 	context: AgentContext,
 	config: AgentLoopConfig,
 	signal: AbortSignal | undefined,
 	emit: AgentEventSink,
 	streamFn?: StreamFn,
+	eager?: EagerToolExecution,
 ): Promise<AssistantMessage> {
 	// Apply context transform if configured (AgentMessage[] → AgentMessage[])
 	let messages = context.messages;
@@ -356,6 +417,9 @@ async function streamAssistantResponse(
 						assistantMessageEvent: event,
 						message: { ...partialMessage },
 					});
+				}
+				if (event.type === "toolcall_end") {
+					eager?.onToolCallClosed(event.toolCall, event.partial);
 				}
 				break;
 
@@ -427,6 +491,7 @@ async function executeToolCalls(
 	config: AgentLoopConfig,
 	signal: AbortSignal | undefined,
 	emit: AgentEventSink,
+	startedToolCalls?: Map<string, Promise<FinalizedToolCallOutcome>>,
 ): Promise<ExecutedToolCallBatch> {
 	const toolCalls = assistantMessage.content.filter((c) => c.type === "toolCall");
 	const batchContext = withResolvedMissingTools(currentContext, toolCalls, config);
@@ -434,9 +499,9 @@ async function executeToolCalls(
 		(tc) => batchContext.tools?.find((t) => t.name === tc.name)?.executionMode === "sequential",
 	);
 	if (config.toolExecution === "sequential" || hasSequentialToolCall) {
-		return executeToolCallsSequential(batchContext, assistantMessage, toolCalls, config, signal, emit);
+		return executeToolCallsSequential(batchContext, assistantMessage, toolCalls, config, signal, emit, startedToolCalls);
 	}
-	return executeToolCallsParallel(batchContext, assistantMessage, toolCalls, config, signal, emit);
+	return executeToolCallsParallel(batchContext, assistantMessage, toolCalls, config, signal, emit, startedToolCalls);
 }
 
 /**
@@ -472,19 +537,27 @@ async function executeToolCallsSequential(
 	config: AgentLoopConfig,
 	signal: AbortSignal | undefined,
 	emit: AgentEventSink,
+	startedToolCalls?: Map<string, Promise<FinalizedToolCallOutcome>>,
 ): Promise<ExecutedToolCallBatch> {
 	const finalizedCalls: FinalizedToolCallOutcome[] = [];
 	const messages: ToolResultMessage[] = [];
 
 	for (const [toolIndex, toolCall] of toolCalls.entries()) {
-		const finalized = await executeToolCall(
-			currentContext,
-			assistantMessage,
-			toolCall,
-			config,
-			signal,
-			emit,
-		);
+		let finalized: FinalizedToolCallOutcome;
+		const started = startedToolCalls?.get(toolCall.id);
+		if (started) {
+			startedToolCalls!.delete(toolCall.id);
+			finalized = await started;
+		} else {
+			finalized = await executeToolCall(
+				currentContext,
+				assistantMessage,
+				toolCall,
+				config,
+				signal,
+				emit,
+			);
+		}
 		const toolResultMessage = createToolResultMessage(finalized);
 		await emitToolResultMessage(toolResultMessage, emit);
 		finalizedCalls.push(finalized);
@@ -530,10 +603,17 @@ async function executeToolCallsParallel(
 	config: AgentLoopConfig,
 	signal: AbortSignal | undefined,
 	emit: AgentEventSink,
+	startedToolCalls?: Map<string, Promise<FinalizedToolCallOutcome>>,
 ): Promise<ExecutedToolCallBatch> {
 	const finalizedCalls: FinalizedToolCallEntry[] = [];
 
 	for (const [toolIndex, toolCall] of toolCalls.entries()) {
+		const started = startedToolCalls?.get(toolCall.id);
+		if (started) {
+			startedToolCalls!.delete(toolCall.id);
+			finalizedCalls.push(await started);
+			continue;
+		}
 		await emit({
 			type: "tool_execution_start",
 			toolCallId: toolCall.id,

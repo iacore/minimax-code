@@ -291,6 +291,16 @@ export interface AgentLoopConfig extends SimpleStreamOptions {
 	resolveMissingTool?: (toolCall: AgentToolCall) => AgentTool<any> | undefined;
 
 	/**
+	 * Synthetic tool calls for an assistant message that carries none: programs
+	 * the model emitted inside its reasoning trace (e.g. a fenced PTC block in a
+	 * thinking block). Returned calls are appended to the message content before
+	 * tool execution, so their results pair with a real tool_call.
+	 *
+	 * Contract: must not throw or reject.
+	 */
+	syntheticToolCalls?: (message: AssistantMessage) => AgentToolCall[];
+
+	/**
 	 * Converts an unexpected provider tool call into a terminal text response.
 	 * Omit to preserve the normal missing-tool error/result loop.
 	 */
