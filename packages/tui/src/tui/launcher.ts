@@ -20,6 +20,7 @@ import {
   readTuiKeybindingOverrides,
   writeTuiKeybindingOverrides,
 } from '../host/tui-keybindings.js';
+import { readTuiModelCycle } from '../host/tui-model-cycle.js';
 import { createTuiApp, type CreateTuiAppOptions, type TuiApp } from './app.js';
 import type { CreatedTuiRuntime, CreateTuiRuntimeDependencies } from '../runtime/lifecycle.js';
 import { parseAdvisorOverride, parseHeadlessModelOverride } from '../headless/model-selection.js';
@@ -523,6 +524,7 @@ export async function launchTui(
           return readTuiClipboardImage({ signal });
         },
         keybindings: keybindings.registry,
+        modelCycle: () => readTuiModelCycle(dataDir).models,
         ...(process.platform === 'win32'
           ? {}
           : { requestProcessSuspend: () => process.kill(process.pid, 'SIGTSTP') }),

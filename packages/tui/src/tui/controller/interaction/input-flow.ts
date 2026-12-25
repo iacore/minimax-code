@@ -458,6 +458,10 @@ export class TuiInputFlow {
       void this.options.permissionModeFlow.cycle();
       return { consume: true };
     }
+    if (keyAction === 'cycle-model') {
+      void this.options.featureFlow.cycleModel();
+      return { consume: true };
+    }
     if (keyAction === 'toggle-plan') {
       if (this.options.interactionFlow.hasPending()) {
         this.options.setHint('Resolve the pending Agent interaction before changing Plan Mode.');

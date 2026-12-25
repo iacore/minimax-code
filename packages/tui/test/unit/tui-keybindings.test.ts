@@ -34,6 +34,7 @@ describe('TUI shell keybindings', () => {
     expect(resolveTuiKeybinding('\x14', context)).toBe('toggle-tasks');
     expect(resolveTuiKeybinding('\u001B[Z', context)).toBe('toggle-plan');
     expect(resolveTuiKeybinding('\u001bm', context)).toBe('cycle-permission');
+    expect(resolveTuiKeybinding('\x10', context)).toBe('cycle-model');
     expect(resolveTuiKeybinding('\u001B[5~', context)).toBeUndefined();
     expect(resolveTuiKeybinding('\u001B[6~', context)).toBeUndefined();
     expect(resolveTuiKeybinding('\u001B[F', context)).toBeUndefined();

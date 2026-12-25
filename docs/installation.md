@@ -134,6 +134,19 @@ Alternatively, merge this entry into `<data-dir>/tui/keybindings.json`, preservi
 
 For the default profile this is `~/.minimax/tui/keybindings.json`; [profiles and data-directory overrides](#accounts-and-data) change the path. Create the `tui` directory if needed. After editing the file, run `/reload` while idle with no pending interaction or queued message, or restart MCode. This replaces `Alt+M`; use `["alt+m", "ctrl+x"]` as the value to retain both bindings. `/hotkeys` shows the effective binding.
 
+### Cycle models with Ctrl+P
+
+`Ctrl+P` cycles the active Session model through a local list stored in `<data-dir>/tui/model-cycle.json` (for the default profile, `~/.minimax/tui/model-cycle.json`). The file is a JSON array of `<providerId>/<modelId>` entries, in the order they should be cycled; the model id may contain `/`:
+
+```json
+[
+  "custom_provider:relay/auto",
+  "custom_provider:relay/accounts/vendor/routers/fast"
+]
+```
+
+The roles in the list (for example a default and a fast model) are your local configuration and are not stored in `config.yaml`. Switching applies to the current Session without rewriting the saved default; on the welcome screen the selected entry becomes the default. An empty or missing file leaves `Ctrl+P` with a configuration hint. Entries are re-read on each press, so editing the file takes effect immediately. Rebind the shortcut through `/hotkeys` or `<data-dir>/tui/keybindings.json` using the binding ID `composer.cycle-model`.
+
 ### Verify the result
 
 With an idle composer and no open picker or permission prompt, note `/permission status`, press the configured shortcut, and check the status again. The mode should advance without inserting text. Restore your intended permission mode through `/permission` afterward. Confirm that `Shift+Tab` still toggles Plan mode and that pasting `µ` still inserts text.

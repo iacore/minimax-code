@@ -375,6 +375,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     onStartMiniMaxLogin: () => commandFlow.startMiniMaxLogin(), // Wired below.
     isStopped: () => stopped,
     hasLiveRun,
+    ...(options.modelCycle ? { modelCycle: options.modelCycle } : {}),
   });
   const businessEventTracker = createTuiBusinessEventTracker({
     telemetry: options.businessTelemetry,
