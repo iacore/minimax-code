@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   getKnownThinkingEffortRank,
+  isThinkingEffortDisabled,
   normalizeThinkingEffortList,
   sortThinkingEffortOptions,
 } from '../../src/thinking-effort.js';
@@ -16,6 +17,15 @@ describe('thinking-effort keyword ordering', () => {
       normalizeThinkingEffortList(['ultra', 'max', 'xhigh', 'high', 'medium', 'low', 'minimal', 'none']),
     ).toEqual(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
     expect(normalizeThinkingEffortList(['on', 'off'])).toEqual(['off', 'on']);
+  });
+
+  it('recognizes none/off as the disabled keyword regardless of casing or padding', () => {
+    for (const value of ['none', 'NONE', ' off ', 'Off']) {
+      expect(isThinkingEffortDisabled(value)).toBe(true);
+    }
+    for (const value of ['unset', 'minimal', '', 'disabled', undefined, 0]) {
+      expect(isThinkingEffortDisabled(value)).toBe(false);
+    }
   });
 
   it('sorts the unset sentinel below every concrete effort', () => {

@@ -9,6 +9,7 @@ import {
 } from '@mavis/protocol';
 import type { ConversationModelThinkingSelection } from '@mavis/conversation-contract';
 import {
+  isThinkingEffortDisabled,
   isThinkingEffortUnset,
   normalizeThinkingEffortList,
   sortThinkingEffortOptions,
@@ -16,6 +17,7 @@ import {
 
 import {
   LocalModelProviderError,
+  type LocalModelCompatOverrides,
   type LocalModelConfig,
   type MiniMaxM3ThinkingMode,
 } from '../contracts.js';
@@ -64,6 +66,10 @@ export interface LocalModelRefCapabilities extends IModelCapabilities {
   /** Whether signed thinking is bound to the exact preceding conversation; unset = inferred. */
   thinking_prefix_binding?: boolean;
 }
+
+export type CompletionsThinkingFormat = NonNullable<
+  LocalModelCompatOverrides['thinkingFormat']
+>;
 
 export interface ByokThinkingProtocol {
   readonly effort: string;
@@ -345,8 +351,9 @@ export function resolveByokThinkingProtocol(
   api: Api,
   value: unknown,
   modelId?: unknown,
+  thinkingFormat?: CompletionsThinkingFormat,
 ): ByokThinkingProtocol | undefined {
-  const protocol = resolveModelThinkingProtocol(api, value, modelId);
+  const protocol = resolveModelThinkingProtocol(api, value, modelId, thinkingFormat);
   if (!protocol) return undefined;
   return {
     effort: protocol.effort,
@@ -453,6 +460,7 @@ function resolveMiniMaxM3ModelThinkingProtocol(
 function resolveDisabledThinkingProtocol(
   api: Api,
   effort: string,
+  thinkingFormat?: CompletionsThinkingFormat,
 ): ModelThinkingProtocolConfig | undefined {
   if (!isThinkingEffortDisabled(effort)) return undefined;
   const piLevel: PiThinkingLevel = 'high';
@@ -472,16 +480,72 @@ function resolveDisabledThinkingProtocol(
     };
   }
   if (api === 'openai-completions') {
-    return {
-      ...base,
-      requestPatch: { reasoning_effort: 'none' },
-      completionsThinkingFormat: 'openai',
-    };
+    return { ...base, ...resolveDisabledCompletionsThinking(thinkingFormat) };
   }
   // Pi's Google transport sends the disabled thinkingConfig for a reasoning model
   // with no level: `thinkingBudget: 0` on Gemini 2.x, the lowest level on 3+.
   if (api === 'google-generative-ai') return { ...base, requestPatch: {} };
   return { ...base, requestPatch: { reasoning: { effort: 'none' } } };
+}
+
+/**
+ * OpenAI-compatible providers expose reasoning off through their own wire
+ * fields. Match Pi's `thinkingFormat` compat variants so the request patch
+ * speaks the provider's native disabled signal instead of always sending
+ * `reasoning_effort: "none"`.
+ */
+function resolveDisabledCompletionsThinking(
+  thinkingFormat: CompletionsThinkingFormat | undefined,
+): Pick<ModelThinkingProtocolConfig, 'requestPatch' | 'completionsThinkingFormat'> {
+  switch (thinkingFormat) {
+    case 'deepseek':
+    case 'zai':
+      return { requestPatch: { thinking: { type: 'disabled' }, reasoning_effort: undefined } };
+    case 'openrouter':
+      return { requestPatch: { reasoning: { effort: 'none' }, reasoning_effort: undefined } };
+    case 'together':
+      return { requestPatch: { reasoning: { enabled: false }, reasoning_effort: undefined } };
+    case 'qwen':
+      return { requestPatch: { enable_thinking: false, reasoning_effort: undefined } };
+    case 'qwen-chat-template':
+      return {
+        requestPatch: {
+          chat_template_kwargs: { enable_thinking: false, preserve_thinking: true },
+          reasoning_effort: undefined,
+        },
+      };
+    case 'string-thinking':
+      return { requestPatch: { thinking: 'none', reasoning_effort: undefined } };
+    case 'ant-ling':
+      // Ant Ling only sends `reasoning` for a mapped effort; omission is off.
+      return { requestPatch: { reasoning_effort: undefined } };
+    case 'openai':
+    case undefined:
+      return {
+        requestPatch: { reasoning_effort: 'none' },
+        completionsThinkingFormat: 'openai',
+      };
+  }
+}
+
+/** Mirror Pi's host-based `thinkingFormat` detection for OpenAI-compatible URLs. */
+export function detectCompletionsThinkingFormat(
+  baseUrl: string | undefined,
+): CompletionsThinkingFormat {
+  if (!baseUrl) return 'openai';
+  let host: string;
+  try {
+    host = new URL(baseUrl).hostname.toLowerCase();
+  } catch {
+    return 'openai';
+  }
+  const matches = (domain: string) => host === domain || host.endsWith(`.${domain}`);
+  if (matches('deepseek.com')) return 'deepseek';
+  if (matches('api.z.ai') || matches('open.bigmodel.cn')) return 'zai';
+  if (matches('api.together.ai') || matches('api.together.xyz')) return 'together';
+  if (matches('api.ant-ling.com')) return 'ant-ling';
+  if (matches('openrouter.ai')) return 'openrouter';
+  return 'openai';
 }
 
 /**
@@ -517,6 +581,7 @@ export function resolveModelThinkingProtocol(
   api: Api,
   value: unknown,
   modelId?: unknown,
+  thinkingFormat?: CompletionsThinkingFormat,
 ): ModelThinkingProtocolConfig | undefined {
   const effort = normalizeModelThinkingEffort(value);
   if (!effort) return undefined;
@@ -524,7 +589,7 @@ export function resolveModelThinkingProtocol(
   const miniMaxM3Protocol = resolveMiniMaxM3ModelThinkingProtocol(api, effort, modelId);
   if (miniMaxM3Protocol) return miniMaxM3Protocol;
 
-  const disabledProtocol = resolveDisabledThinkingProtocol(api, effort);
+  const disabledProtocol = resolveDisabledThinkingProtocol(api, effort, thinkingFormat);
   if (disabledProtocol) return disabledProtocol;
 
   const unsetProtocol = resolveUnsetThinkingProtocol(api, effort);
@@ -699,10 +764,7 @@ export function normalizeModelThinkingEffort(value: unknown): string | undefined
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
-export function isThinkingEffortDisabled(value: unknown): boolean {
-  const effort = normalizeModelThinkingEffort(value)?.toLowerCase();
-  return effort === 'none' || effort === 'off';
-}
+export { isThinkingEffortDisabled };
 
 /** Request-local auxiliary policy; never changes the saved conversation selection. */
 export function withMinimumModelThinking(

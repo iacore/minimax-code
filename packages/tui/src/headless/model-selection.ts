@@ -1,3 +1,4 @@
+import { isThinkingEffortDisabled, isThinkingEffortUnset } from '@mavis/shared/thinking-effort';
 import { normalizeTuiEffortOptions } from '../application/model-effort.js';
 import type {
   TuiAdvisorSelection,
@@ -124,7 +125,8 @@ export async function resolveHeadlessModelSelection(
       `${reference} does not support reasoning effort selection, so --effort ${effort} cannot be applied.`,
     );
   }
-  if (!effortOptions.includes(effort)) {
+  const matchedEffort = matchDeclaredEffortOption(effortOptions, effort);
+  if (!matchedEffort) {
     throw invocationError(
       `--effort ${effort} is not available for ${reference}. Available levels: ${effortOptions.join(', ')}.`,
     );
@@ -133,8 +135,29 @@ export async function resolveHeadlessModelSelection(
     providerId: base.providerId,
     modelId: base.modelId,
     ...(base.variant === undefined ? {} : { variant: base.variant }),
-    thinking: { effort },
+    thinking: { effort: matchedEffort },
   };
+}
+
+/**
+ * Resolve the CLI keyword to the model's declared option spelling. `none` and
+ * `off` are aliases for the same disabled state, and `unset` selects the
+ * option displayed as `(unset)`.
+ */
+function matchDeclaredEffortOption(
+  options: readonly string[],
+  requested: string,
+): string | undefined {
+  const normalized = requested.trim().toLowerCase();
+  const direct = options.find((option) => option.trim().toLowerCase() === normalized);
+  if (direct) return direct;
+  if (isThinkingEffortDisabled(requested)) {
+    return options.find((option) => isThinkingEffortDisabled(option));
+  }
+  if (isThinkingEffortUnset(requested)) {
+    return options.find((option) => isThinkingEffortUnset(option));
+  }
+  return undefined;
 }
 
 /**

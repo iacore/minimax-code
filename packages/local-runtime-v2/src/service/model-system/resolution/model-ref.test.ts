@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   capabilitiesFromModelConfig,
+  detectCompletionsThinkingFormat,
   modelLimitsFromConfig,
   modelRefForModel,
   withMinimumModelThinking,
@@ -600,17 +601,51 @@ describe('BYOK Think Effort selection', () => {
   });
 
   it.each([
-    ['anthropic-messages', { thinking: { type: 'disabled' }, output_config: undefined }],
-    ['openai-completions', { reasoning_effort: 'none' }],
-    ['openai-responses', { reasoning: { effort: 'none' } }],
-  ] as const)('maps none/off to an explicit %s request patch', (api, requestPatch) => {
-    for (const effort of ['none', 'off'] as const) {
-      expect(resolveByokThinkingProtocol(api, effort, 'custom-model')).toMatchObject({
-        effort,
-        enabled: false,
-        requestPatch,
-      });
-    }
+    ['anthropic-messages', undefined, { thinking: { type: 'disabled' }, output_config: undefined }],
+    ['openai-completions', undefined, { reasoning_effort: 'none' }],
+    ['openai-completions', 'openai', { reasoning_effort: 'none' }],
+    ['openai-completions', 'deepseek', { thinking: { type: 'disabled' }, reasoning_effort: undefined }],
+    ['openai-completions', 'zai', { thinking: { type: 'disabled' }, reasoning_effort: undefined }],
+    ['openai-completions', 'openrouter', { reasoning: { effort: 'none' }, reasoning_effort: undefined }],
+    ['openai-completions', 'together', { reasoning: { enabled: false }, reasoning_effort: undefined }],
+    ['openai-completions', 'qwen', { enable_thinking: false, reasoning_effort: undefined }],
+    [
+      'openai-completions',
+      'qwen-chat-template',
+      {
+        chat_template_kwargs: { enable_thinking: false, preserve_thinking: true },
+        reasoning_effort: undefined,
+      },
+    ],
+    ['openai-completions', 'string-thinking', { thinking: 'none', reasoning_effort: undefined }],
+    ['openai-completions', 'ant-ling', { reasoning_effort: undefined }],
+    ['openai-responses', undefined, { reasoning: { effort: 'none' } }],
+  ] as const)(
+    'maps none/off to an explicit %s (%s) request patch',
+    (api, thinkingFormat, requestPatch) => {
+      for (const effort of ['none', 'off'] as const) {
+        expect(
+          resolveByokThinkingProtocol(api, effort, 'custom-model', thinkingFormat),
+        ).toMatchObject({
+          effort,
+          enabled: false,
+          requestPatch,
+        });
+      }
+    },
+  );
+
+  it.each([
+    ['https://api.deepseek.com/v1', 'deepseek'],
+    ['https://api.z.ai/api/v1', 'zai'],
+    ['https://open.bigmodel.cn/api/paas/v4', 'zai'],
+    ['https://api.together.xyz/v1', 'together'],
+    ['https://openrouter.ai/api/v1', 'openrouter'],
+    ['https://api.ant-ling.com/v1', 'ant-ling'],
+    ['https://api.example.com/v1', 'openai'],
+    ['not-a-url', 'openai'],
+  ] as const)('detects %s as the %s thinking format', (baseUrl, expected) => {
+    expect(detectCompletionsThinkingFormat(baseUrl)).toBe(expected);
   });
 
   it.each([

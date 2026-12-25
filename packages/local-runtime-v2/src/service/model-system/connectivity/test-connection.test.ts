@@ -224,6 +224,82 @@ describe('ModelConnectionTester requests', () => {
   });
 
   it.each([
+    [
+      'anthropic-messages',
+      undefined,
+      'https://api.example.com/v1',
+      messagesOkResponse,
+      { thinking: { type: 'disabled' } },
+    ],
+    [
+      'openai-completions',
+      undefined,
+      'https://api.example.com/v1',
+      openAiOkResponse,
+      { reasoning_effort: 'none' },
+    ],
+    [
+      'openai-completions',
+      'deepseek',
+      'https://api.example.com/v1',
+      openAiOkResponse,
+      { thinking: { type: 'disabled' } },
+    ],
+    [
+      'openai-completions',
+      'qwen',
+      'https://api.example.com/v1',
+      openAiOkResponse,
+      { enable_thinking: false },
+    ],
+    [
+      'openai-completions',
+      undefined,
+      'https://api.deepseek.com/v1',
+      openAiOkResponse,
+      { thinking: { type: 'disabled' } },
+    ],
+    [
+      'openai-completions',
+      undefined,
+      'https://openrouter.ai/api/v1',
+      openAiOkResponse,
+      { reasoning: { effort: 'none' } },
+    ],
+    [
+      'openai-responses',
+      undefined,
+      'https://api.example.com/v1',
+      openAiResponsesOkResponse,
+      { reasoning: { effort: 'none' } },
+    ],
+  ] as const)(
+    'signals disabled effort with the protocol-specific %s payload',
+    async (api, thinkingFormat, baseUrl, response, expectedPatch) => {
+      const fetchImpl = vi.fn(async () => response());
+      const tester = new ModelConnectionTester({ fetchImpl: fetchImpl as unknown as typeof fetch });
+
+      await expect(
+        tester.test(`none-${api}-${thinkingFormat ?? 'default'}-${baseUrl}`, {
+          api,
+          baseUrl,
+          apiKey: API_KEY,
+          modelId: 'm',
+          effort: 'none',
+          ...(thinkingFormat ? { thinkingFormat } : {}),
+        }),
+      ).resolves.toEqual({ ok: true });
+
+      const init = (fetchImpl.mock.calls[0] as unknown as [unknown, RequestInit])[1];
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      expect(body).toMatchObject(expectedPatch);
+      if (!('reasoning_effort' in expectedPatch)) {
+        expect(body).not.toHaveProperty('reasoning_effort');
+      }
+    },
+  );
+
+  it.each([
     ['anthropic-messages', 'on', messagesOkResponse, { thinking: { type: 'adaptive' } }],
     ['anthropic-messages', 'off', messagesOkResponse, { thinking: { type: 'disabled' } }],
     ['openai-completions', 'on', openAiOkResponse, { thinking: { type: 'adaptive' } }],

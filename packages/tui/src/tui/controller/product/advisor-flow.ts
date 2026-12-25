@@ -8,7 +8,7 @@ import type { Component } from '../../rendering/component.js';
 import type { TuiInteractionSurface } from '../../shell/interaction-surface.js';
 import { TuiModelPicker } from '../../features/model/picker.js';
 import { contextWindowOptions, formatContextWindow } from '../../features/model/context-window.js';
-import { normalizeTuiEffortOptions } from '../../features/model/effort.js';
+import { formatTuiEffortLabel, normalizeTuiEffortOptions } from '../../features/model/effort.js';
 import { formatTuiActionFailure } from '../../../user-facing-failure.js';
 
 type AdvisorRuntime = Pick<
@@ -466,7 +466,9 @@ function describeSwitchChange(enabled: boolean, advisor: TuiAdvisor | undefined)
 function describeAdvisorChange(advisor: TuiAdvisor, sessionId: string | undefined): string {
   const scope = sessionId ? ' for this session and saved as the default' : ' as the default';
   if (!advisor.enabled || !advisor.providerId || !advisor.modelId) return `Advisor off${scope}.`;
-  const effort = advisor.thinking?.effort ? ` · Effort ${advisor.thinking.effort}` : '';
+  const effort = advisor.thinking?.effort
+    ? ` · Effort ${formatTuiEffortLabel(advisor.thinking.effort)}`
+    : '';
   const context = advisor.contextLimit
     ? ` · Context ${formatContextWindow(advisor.contextLimit)}`
     : '';

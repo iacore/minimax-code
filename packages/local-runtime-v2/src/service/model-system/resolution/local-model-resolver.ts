@@ -46,6 +46,7 @@ import {
 } from '../identity.js';
 import { parseProviderId } from './model-key.js';
 import {
+  detectCompletionsThinkingFormat,
   isMiniMaxM3ModelId,
   isMiniMaxM3ThinkingMode,
   type ByokThinkingProtocol,
@@ -572,7 +573,12 @@ function resolveConfiguredThinkingProtocol(
   const configurable = input.customProvider || input.api === 'openai-codex-responses';
   if (!configurable || (!thinkingToggleOn && !selectedEffort)) return undefined;
   const api = supportedByokThinkingApi(input.api);
-  return api ? resolveByokThinkingProtocol(api, selectedEffort, input.modelId) : undefined;
+  if (!api) return undefined;
+  const thinkingFormat =
+    api === 'openai-completions'
+      ? (input.modelCompat?.thinkingFormat ?? detectCompletionsThinkingFormat(input.baseUrl))
+      : undefined;
+  return resolveByokThinkingProtocol(api, selectedEffort, input.modelId, thinkingFormat);
 }
 
 function supportedByokThinkingApi(api: Api): Api | undefined {

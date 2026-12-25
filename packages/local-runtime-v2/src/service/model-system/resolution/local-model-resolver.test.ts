@@ -1512,6 +1512,83 @@ describe('LocalModelResolver custom provider compat overrides', () => {
 
     expect(resolved.model.compat).toBeUndefined();
   });
+
+  it.each([
+    ['deepseek', { thinking: { type: 'disabled' }, reasoning_effort: undefined }],
+    ['zai', { thinking: { type: 'disabled' }, reasoning_effort: undefined }],
+    ['qwen', { enable_thinking: false, reasoning_effort: undefined }],
+    ['openrouter', { reasoning: { effort: 'none' }, reasoning_effort: undefined }],
+    ['together', { reasoning: { enabled: false }, reasoning_effort: undefined }],
+  ] as const)(
+    'signals disabled thinking through the declared %s thinking format',
+    async (thinkingFormat, requestPatch) => {
+      const modelConfig: LocalModelConfig = {
+        reasoning: true,
+        thinking: { effortOptions: ['none', 'high'] },
+        compat: { thinkingFormat },
+      };
+      const resolver = new LocalModelResolver({
+        byokConfigGetter: () => ({
+          custom_provider: {
+            gateway: {
+              api: 'openai-completions',
+              options: { apiKey: 'gateway-key', baseURL: 'https://gateway.example/v1' },
+              models: { model: modelConfig },
+            },
+          },
+        }),
+      });
+
+      const resolved = await resolver.resolveModel({
+        sessionId: 'session-disabled-thinking-format',
+        turnId: 'turn-disabled-thinking-format',
+        agentConfig: {
+          ...AGENT_CONFIG,
+          model: modelRefForModel('custom_provider:gateway', 'model', modelConfig, {
+            thinking: { effort: 'none' },
+          }),
+        },
+      });
+
+      expect(resolved.model.reasoning).toBe(false);
+      expect(resolved.thinkingRequestPatch).toEqual(requestPatch);
+    },
+  );
+
+  it('detects the disabled thinking format from the base URL when compat is undeclared', async () => {
+    const modelConfig: LocalModelConfig = {
+      reasoning: true,
+      thinking: { effortOptions: ['none', 'high'] },
+    };
+    const resolver = new LocalModelResolver({
+      byokConfigGetter: () => ({
+        custom_provider: {
+          deepseek: {
+            api: 'openai-completions',
+            options: { apiKey: 'deepseek-key', baseURL: 'https://api.deepseek.com/v1' },
+            models: { model: modelConfig },
+          },
+        },
+      }),
+    });
+
+    const resolved = await resolver.resolveModel({
+      sessionId: 'session-disabled-thinking-host',
+      turnId: 'turn-disabled-thinking-host',
+      agentConfig: {
+        ...AGENT_CONFIG,
+        model: modelRefForModel('custom_provider:deepseek', 'model', modelConfig, {
+          thinking: { effort: 'none' },
+        }),
+      },
+    });
+
+    expect(resolved.model.reasoning).toBe(false);
+    expect(resolved.thinkingRequestPatch).toEqual({
+      thinking: { type: 'disabled' },
+      reasoning_effort: undefined,
+    });
+  });
 });
 
 describe('LocalModelResolver instruction roles', () => {

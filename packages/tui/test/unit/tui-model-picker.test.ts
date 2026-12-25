@@ -43,6 +43,23 @@ describe("TuiModelPicker", () => {
     expect(onSelect).toHaveBeenLastCalledWith(model, "unset");
   });
 
+  it("renders the none effort as off while selecting the raw keyword", () => {
+    const onSelect = vi.fn();
+    const model = {
+      providerId: "custom_provider:gemini",
+      modelId: "gemini-3.5-flash",
+      selected: true,
+      effortOptions: ["none", "low", "high"],
+    };
+    const picker = new TuiModelPicker([model], onSelect, vi.fn());
+    expect(stripAnsi(picker.render(80).join("\n"))).toContain("off");
+    expect(stripAnsi(picker.render(80).join("\n"))).not.toContain("none");
+    picker.handleInput("\u001b[D");
+    expect(stripAnsi(picker.render(80).join("\n"))).toContain("[ off ]");
+    picker.handleInput("\r");
+    expect(onSelect).toHaveBeenLastCalledWith(model, "none");
+  });
+
   it("switches M3 context independently of thinking and restores the saved choice", () => {
     const model = {
       providerId: "minimax",

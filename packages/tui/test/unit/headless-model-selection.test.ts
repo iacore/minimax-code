@@ -436,3 +436,45 @@ describe('resolveHeadlessModelSelection with Kimi K3 effort levels', () => {
     );
   });
 });
+
+describe('resolveHeadlessModelSelection effort aliases', () => {
+  const runtimeFor = (effortOptions: readonly string[]) =>
+    runtimeWith(catalog({ selected: true, effortOptions: [...effortOptions] }));
+
+  it.each([
+    [['none', 'low', 'high'], 'none', 'none'],
+    [['none', 'low', 'high'], 'off', 'none'],
+    [['off', 'low', 'high'], 'off', 'off'],
+    [['off', 'low', 'high'], 'none', 'off'],
+    [['none', 'low', 'high'], 'OFF', 'none'],
+    [['unset', 'low', 'high'], 'unset', 'unset'],
+  ] as const)(
+    'accepts --effort %s for declared %s and selects %s',
+    async (effortOptions, effort, expected) => {
+      await expect(
+        resolveHeadlessModelSelection({
+          model: 'provider/model',
+          effort,
+          session: session(),
+          runtime: runtimeFor(effortOptions),
+        }),
+      ).resolves.toEqual({
+        providerId: 'provider',
+        modelId: 'model',
+        thinking: { effort: expected },
+      });
+    },
+  );
+
+  it('rejects a disabled alias when the model declares no disabled level', async () => {
+    await expectInvocationError(
+      resolveHeadlessModelSelection({
+        model: 'provider/model',
+        effort: 'off',
+        session: session(),
+        runtime: runtimeFor(['low', 'high']),
+      }),
+      '--effort off is not available for provider/model. Available levels: low, high.',
+    );
+  });
+});

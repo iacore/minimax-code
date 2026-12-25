@@ -3988,6 +3988,7 @@
     "packages/local-runtime/test/unit/local-thread-goal-store.test.ts",
     "packages/local-runtime/test/unit/local-thread-goal-wiring.test.ts",
     "packages/local-runtime/test/unit/metrics-telemetry-privacy.test.ts",
+    "packages/local-runtime/test/unit/model-thinking-protocol.test.ts",
     "packages/local-runtime/test/unit/remote-token-counter-fallback.test.ts",
     "packages/local-runtime/test/unit/seed-builtin-shared-dir.test.ts",
     "packages/local-runtime/test/unit/session-diff-fallback.test.ts",

@@ -451,6 +451,7 @@ export interface ModelConnectionTestTarget {
   modelId: string;
   headers?: Record<string, string>;
   effort?: string;
+  thinkingFormat?: NonNullable<LocalModelCompatOverrides['thinkingFormat']>;
   minimaxM3ThinkingMode?: MiniMaxM3ThinkingMode;
   /**
    * Conversation identity for providers that route by it (OpenCode Go's

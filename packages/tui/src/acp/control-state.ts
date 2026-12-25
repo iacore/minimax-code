@@ -1,6 +1,7 @@
 import type * as acp from '@agentclientprotocol/sdk';
 
 import { formatContextWindow } from '../application/context-window.js';
+import { formatTuiEffortLabel } from '../application/model-effort.js';
 import {
   formatTuiPermissionMode,
   MINIMAX_CODE_PERMISSION_MODES,
@@ -254,6 +255,7 @@ function contextWindowOption(
 }
 
 function labelEffort(value: string): string {
-  if (value.trim().toLowerCase() === 'unset') return '(unset)';
-  return value.length > 0 ? `${value.slice(0, 1).toUpperCase()}${value.slice(1)}` : value;
+  const label = formatTuiEffortLabel(value);
+  if (label === '(unset)') return label;
+  return label.length > 0 ? `${label.slice(0, 1).toUpperCase()}${label.slice(1)}` : label;
 }

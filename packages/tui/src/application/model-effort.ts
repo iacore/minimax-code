@@ -1,3 +1,7 @@
+import {
+  isThinkingEffortDisabled,
+  isThinkingEffortUnset,
+} from '@mavis/shared/thinking-effort';
 import type { TuiModel } from '../runtime/port.js';
 
 /**
@@ -17,12 +21,14 @@ export function supportsTuiEffort(model: TuiModel | undefined): boolean {
 }
 
 /**
- * Display label for an effort option. The `unset` keyword means the request
- * leaves the effort field unset, so it renders parenthesized rather than as
- * a concrete effort value.
+ * Display label for an effort option. `unset` leaves the effort field unset
+ * and renders parenthesized; `none`/`off` both mean reasoning is off and
+ * render as the canonical `off` keyword.
  */
 export function formatTuiEffortLabel(option: string): string {
-  return option.trim().toLowerCase() === 'unset' ? '(unset)' : option;
+  if (isThinkingEffortUnset(option)) return '(unset)';
+  if (isThinkingEffortDisabled(option)) return 'off';
+  return option;
 }
 
 /**

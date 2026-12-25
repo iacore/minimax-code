@@ -45,7 +45,7 @@ import {
   normalizeModelThinkingEffortOptions,
   type MiniMaxM3ThinkingMode,
 } from '../resolution/model-ref.js';
-import { byokEffectiveOutputLimit } from '../resolution/model-resolver-byok.js';
+import { byokEffectiveOutputLimit, readModelCompat } from '../resolution/model-resolver-byok.js';
 import {
   mergeApiKeyDrafts,
   readApiKeys,
@@ -449,6 +449,7 @@ export class ModelProviderServiceContext {
     const api = normalizeApiFormat(provider?.api) ?? 'anthropic-messages';
     const model = provider?.models?.[chosenModelId];
     const effortOptions = normalizeModelThinkingEffortOptions(model?.thinking?.effortOptions);
+    const compat = readModelCompat(model?.compat);
     const headers = mergeProviderHeaders(provider?.options?.headers, model?.headers);
     const outputLimit = byokEffectiveOutputLimit(model);
     const target: ModelConnectionTestTarget = {
@@ -456,6 +457,7 @@ export class ModelProviderServiceContext {
       baseUrl: normalizeProviderBaseUrl(api, baseUrl),
       apiKey,
       modelId: chosenModelId,
+      ...(compat?.thinkingFormat ? { thinkingFormat: compat.thinkingFormat } : {}),
       ...(headers ? { headers } : {}),
       outputLimit,
     };

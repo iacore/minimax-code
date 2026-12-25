@@ -42,6 +42,16 @@ export function isThinkingEffortUnset(value: unknown): boolean {
 }
 
 /**
+ * Keyword meaning "turn reasoning off" rather than "run at this effort".
+ * Each wire protocol signals the disabled state in its own way.
+ */
+export function isThinkingEffortDisabled(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  const effort = value.trim().toLowerCase();
+  return effort === 'none' || effort === 'off';
+}
+
+/**
  * Sorts recognized effort keywords from lowest to highest while keeping
  * unrecognized vendor-specific or sentinel names in their original slot indices.
  */

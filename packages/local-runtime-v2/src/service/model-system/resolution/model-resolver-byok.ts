@@ -312,7 +312,7 @@ function readCompatEnum<T extends string>(value: unknown, allowed: readonly T[])
  * forwarded, because pi treats any present field as an explicit override and a truthy
  * string such as `"false"` would otherwise invert the intended behavior.
  */
-function readModelCompat(value: unknown): LocalModelCompatOverrides | undefined {
+export function readModelCompat(value: unknown): LocalModelCompatOverrides | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const source: Record<string, unknown> = { ...value };
   const compat: LocalModelCompatOverrides = {};

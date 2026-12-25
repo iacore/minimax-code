@@ -12,6 +12,7 @@ import { logger } from '@mavis/shared/local-runtime-logging';
 import { describeFetchFailure } from './fetch-failure.js';
 import { buildProviderHeaders, providerCompletionUrl } from './provider-request.js';
 import {
+  detectCompletionsThinkingFormat,
   resolveMiniMaxM3ThinkingProtocol,
   resolveModelThinkingProtocol,
 } from '../resolution/model-ref.js';
@@ -225,7 +226,16 @@ function buildTestRequest(
     }));
   }
   const messages = [{ role: 'user', content: 'ping' }];
-  const thinking = resolveModelThinkingProtocol(target.api, target.effort, target.modelId);
+  const thinkingFormat =
+    target.api === 'openai-completions'
+      ? (target.thinkingFormat ?? detectCompletionsThinkingFormat(target.baseUrl))
+      : undefined;
+  const thinking = resolveModelThinkingProtocol(
+    target.api,
+    target.effort,
+    target.modelId,
+    thinkingFormat,
+  );
   const requestPatch = target.minimaxM3ThinkingMode
     ? resolveMiniMaxM3ThinkingProtocol(target.api, target.minimaxM3ThinkingMode)
     : (thinking?.requestPatch ?? {});
