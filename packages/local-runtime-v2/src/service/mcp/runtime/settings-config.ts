@@ -331,6 +331,7 @@ export function assertStoredMcpServerConfig(config: Record<string, unknown>): vo
   assertOptionalBoolean(config, 'enabled');
   assertOptionalBoolean(config, 'configured');
   assertOptionalBoolean(config, 'builtin');
+  assertOptionalBoolean(config, 'eager');
   assertOptionalPositiveInteger(config, 'timeout');
   assertOptionalStoredTransport(config['type']);
   assertOptionalStoredTools(config['tools']);

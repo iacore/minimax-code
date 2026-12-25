@@ -64,6 +64,7 @@ export function projectNativeTools(input: {
             transport: inferTransport(config),
             builtin: config.builtin === true,
             configured: config.configured !== false,
+            eager: config.eager === true,
             source: nativeSource(matrix, config),
           },
         ]

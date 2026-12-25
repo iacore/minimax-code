@@ -90,6 +90,8 @@ export interface LocalMcpNativeToolInfo extends LocalMcpToolInfo {
   transport: string;
   builtin: boolean;
   configured: boolean;
+  /** The server opted out of progressive disclosure with `eager: true`. */
+  eager?: boolean;
   source: 'builtin-matrix' | 'builtin' | 'configured';
 }
 
@@ -104,6 +106,12 @@ export interface LocalMcpServerConfig {
   enabled?: boolean;
   configured?: boolean;
   builtin?: boolean;
+  /**
+   * Keep this server's tools inline in every Turn's tool list. Eager tools are
+   * stamped `loading: 'default'`, so MCP progressive disclosure never moves
+   * them behind `tool_search`, whatever the defer budget says.
+   */
+  eager?: boolean;
   description?: string;
   timeout?: number;
   metadata?: Record<string, unknown>;

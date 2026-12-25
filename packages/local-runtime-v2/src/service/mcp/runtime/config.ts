@@ -60,6 +60,7 @@ export function normalizeServerConfig(config: Record<string, unknown>): LocalMcp
     enabled: config['enabled'] !== false,
     configured: config['configured'] !== false,
     builtin: config['builtin'] === true,
+    eager: config['eager'] === true,
     ...normalizeServerMetadata(config),
   };
 }

@@ -1982,6 +1982,7 @@
     "packages/local-runtime-v2/src/service/mcp/runtime/config-file.ts",
     "packages/local-runtime-v2/src/service/mcp/runtime/config.ts",
     "packages/local-runtime-v2/src/service/mcp/runtime/configuration.repository.ts",
+    "packages/local-runtime-v2/src/service/mcp/runtime/eager.test.ts",
     "packages/local-runtime-v2/src/service/mcp/runtime/local-mcp.service.ts",
     "packages/local-runtime-v2/src/service/mcp/runtime/native-tool-projection.ts",
     "packages/local-runtime-v2/src/service/mcp/runtime/retired-cu.ts",

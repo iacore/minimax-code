@@ -708,6 +708,10 @@ export class LocalMcpService {
         description:
           tool.description ?? `Call MCP tool ${tool.toolName} on local MCP server ${tool.server}.`,
         schema: toTypeSchema(tool.inputSchema),
+        // `eager: true` opts this server out of progressive disclosure: the
+        // definition stays in every Turn's inline tool list instead of moving
+        // behind `tool_search` once the defer budget is exceeded.
+        ...(tool.eager ? { loading: 'default' as const } : {}),
       };
       return {
         def,
