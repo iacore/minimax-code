@@ -91,6 +91,8 @@ export interface CreateTuiAppOptions extends TuiUpdateOptions {
   exportTranscript?: TuiTranscriptExporter;
   requestProcessSuspend?: () => void;
   keybindings?: TuiKeybindingRegistry;
+  /** Local model list cycled by Ctrl+P; read on each press so /reload picks up edits. */
+  modelCycle?: () => readonly string[];
   getTuiKeybindingOverrides?: () => Readonly<Record<string, TuiKeybindingOverride>>;
   saveTuiKeybindingOverrides?: (
     overrides: Readonly<Record<string, TuiKeybindingOverride>>,

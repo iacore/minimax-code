@@ -87,6 +87,10 @@ import type {
 import { McodePluginApplication } from '../../../plugin/application.js';
 import type { McodePluginRuntimeAccess, McodePluginView } from '../../../plugin/contract.js';
 import { formatTuiActionFailure } from '../../../user-facing-failure.js';
+import {
+  nextTuiModelCycleEntry,
+  parseTuiModelCycleEntry,
+} from '../../../host/tui-model-cycle.js';
 import type { TuiTranscriptExporter } from '../../../host/transcript-export.js';
 import { TuiSessionForkFlow } from '../session-fork-flow.js';
 import { hyperlink } from '../../engine/public.js';
@@ -156,6 +160,8 @@ export interface TuiFeatureFlowOptions {
   readonly loadProviderTemplates?: () => Promise<readonly McodeProviderTemplate[]>;
   readonly isStopped?: () => boolean;
   readonly hasLiveRun?: () => boolean;
+  /** Local model list cycled by Ctrl+P; read on each press so /reload picks up edits. */
+  readonly modelCycle?: () => readonly string[];
 }
 
 export interface TuiSessionManagerOpenOptions {
@@ -292,6 +298,106 @@ export class TuiFeatureFlow {
 
   private currentSessionId(): string | undefined {
     return this.options.controller.snapshot().session?.sessionId;
+  }
+
+  /**
+   * Cycles the Session model through the local model list (Ctrl+P). The list is
+   * user configuration; the Session selection changes without rewriting the
+   * saved default. On the welcome screen the first pick becomes the default.
+   */
+  async cycleModel(): Promise<void> {
+    if (this.isStopped()) return;
+    const entries = this.options.modelCycle?.() ?? [];
+    if (entries.length === 0) {
+      this.options.append(
+        'No model list is configured. Add "<providerId>/<modelId>" entries to tui/model-cycle.json.',
+        'warning',
+      );
+      return;
+    }
+    const sessionId = this.currentSessionId();
+    const sessionGeneration = this.sessionGeneration;
+    let models: TuiModel[];
+    try {
+      models = await this.options.runtime.listModels(sessionId);
+    } catch (error) {
+      if (this.isCurrentSession(sessionId, sessionGeneration)) {
+        this.options.append(
+          formatTuiActionFailure(error, {
+            summary: "Couldn't load models.",
+            nextStep: 'Retry Ctrl+P.',
+          }),
+          'warning',
+        );
+      }
+      return;
+    }
+    if (!this.isCurrentSession(sessionId, sessionGeneration)) return;
+    const current = models.find((model) => model.selected);
+    const currentKey = current ? `${current.providerId}/${current.modelId}` : undefined;
+    const next = nextTuiModelCycleEntry(entries, currentKey);
+    const target = next ? parseTuiModelCycleEntry(next.entry) : undefined;
+    if (!next || !target) return;
+    const listed = models.find(
+      (model) => model.providerId === target.providerId && model.modelId === target.modelId,
+    );
+    if (!listed) {
+      this.options.append(
+        `Model ${target.key} is not in this Session's model list. Check tui/model-cycle.json.`,
+        'warning',
+      );
+      return;
+    }
+    if (sessionId) {
+      let switched: boolean;
+      try {
+        switched = await this.options.runtime.selectSessionModel(
+          { providerId: listed.providerId, modelId: listed.modelId },
+          sessionId,
+        );
+      } catch (error) {
+        if (this.isCurrentSession(sessionId, sessionGeneration)) {
+          this.options.append(
+            formatTuiActionFailure(error, {
+              summary: "Couldn't switch models.",
+              nextStep: 'Retry Ctrl+P.',
+              preservation: 'The previous model is still selected.',
+            }),
+            'error',
+          );
+          void this.modelState.refresh(sessionId);
+        }
+        return;
+      }
+      if (!this.isCurrentSession(sessionId, sessionGeneration)) return;
+      if (!switched) {
+        this.options.append(
+          "Couldn't switch models. The previous model is still selected. Retry Ctrl+P.",
+          'error',
+        );
+        void this.modelState.refresh(sessionId);
+        return;
+      }
+      await this.modelState.refresh(sessionId);
+    } else {
+      const selection = await this.modelState.select({
+        providerId: listed.providerId,
+        modelId: listed.modelId,
+      });
+      if (selection.status !== 'selected') {
+        if (selection.status === 'rejected') {
+          this.options.append("Couldn't switch models. Retry Ctrl+P.", 'error');
+        }
+        return;
+      }
+    }
+    this.options.controller.refreshStatusMetricsNow();
+    const position = `${next.index + 1}/${entries.length}`;
+    this.options.append(
+      `Model ${position}: ${listed.providerId}/${listed.modelId}${
+        listed.displayName ? ` · ${listed.displayName}` : ''
+      }`,
+    );
   }
 
   skillCommands(): readonly TuiCommand[] {

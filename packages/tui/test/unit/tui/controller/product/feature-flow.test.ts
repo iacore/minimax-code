@@ -22,6 +22,7 @@ function createHarness(
       readonly McodeProviderTemplate[]
     >;
     readonly hasLiveRun?: () => boolean;
+    readonly modelCycle?: () => readonly string[];
   } = {},
 ) {
   let activeSessionId: string | undefined = "session-a";
@@ -47,6 +48,7 @@ function createHarness(
       warnings: [],
     })),
     selectModel: vi.fn(),
+    selectSessionModel: vi.fn(async () => true),
     getSessionUsage: vi.fn(),
     getContextSnapshot: vi.fn(async () => ({ status: "empty" as const })),
     getRuntimeDiagnostics: vi.fn(),
@@ -153,6 +155,7 @@ function createHarness(
     setHint,
     onChanged: vi.fn(),
     ...(options.hasLiveRun ? { hasLiveRun: options.hasLiveRun } : {}),
+    ...(options.modelCycle ? { modelCycle: options.modelCycle } : {}),
     onNewSession: vi.fn(),
     onOpenSession,
     onArchivedCurrentSession: vi.fn(),
@@ -1366,5 +1369,48 @@ describe("TuiFeatureFlow", () => {
     expect(
       harness.append.mock.calls.filter(([, kind]) => kind === "warning"),
     ).toHaveLength(0);
+  });
+
+  it("cycles the Session model through the configured local model list without changing the default", async () => {
+    const harness = createHarness({
+      modelCycle: () => ["provider/auto", "provider/fast"],
+    });
+    harness.runtime.listModels.mockResolvedValue([
+      { ...model("auto"), selected: true },
+      model("fast"),
+    ]);
+
+    await harness.flow.cycleModel();
+
+    expect(harness.runtime.selectSessionModel).toHaveBeenCalledWith(
+      { providerId: "provider", modelId: "fast" },
+      "session-a",
+    );
+    expect(harness.runtime.selectModel).not.toHaveBeenCalled();
+    expect(harness.append).toHaveBeenCalledWith("Model 2/2: provider/fast · fast");
+  });
+
+  it("wraps to the first model list entry and explains an unconfigured list", async () => {
+    const configured = createHarness({
+      modelCycle: () => ["provider/auto", "provider/fast"],
+    });
+    configured.runtime.listModels.mockResolvedValue([
+      model("auto"),
+      { ...model("fast"), selected: true },
+    ]);
+    await configured.flow.cycleModel();
+    expect(configured.runtime.selectSessionModel).toHaveBeenCalledWith(
+      { providerId: "provider", modelId: "auto" },
+      "session-a",
+    );
+    expect(configured.append).toHaveBeenCalledWith("Model 1/2: provider/auto · auto");
+
+    const empty = createHarness();
+    await empty.flow.cycleModel();
+    expect(empty.runtime.listModels).not.toHaveBeenCalled();
+    expect(empty.append).toHaveBeenCalledWith(
+      'No model list is configured. Add "<providerId>/<modelId>" entries to tui/model-cycle.json.',
+      "warning",
+    );
   });
 });

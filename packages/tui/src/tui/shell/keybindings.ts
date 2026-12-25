@@ -25,6 +25,7 @@ export type TuiShellKeyAction =
   | 'toggle-plan'
   | 'toggle-side-session'
   | 'cycle-permission'
+  | 'cycle-model'
   | 'scroll-up'
   | 'scroll-down'
   | 'view-plan'
@@ -417,6 +418,14 @@ const DEFAULT_TUI_KEYBINDINGS: readonly TuiKeybindingDefinition[] = [
     when: 'composer',
     description: 'Permission mode: Ask, Auto, Full access',
     helpOrder: 11,
+  },
+  {
+    id: 'composer.cycle-model',
+    key: 'ctrl+p',
+    action: 'cycle-model',
+    when: 'composer',
+    description: 'Cycle through the configured model list',
+    helpOrder: 12,
   },
   {
     id: 'composer.restore-draft',

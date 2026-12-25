@@ -247,6 +247,7 @@ Run `mcode init .` to analyze the codebase and generate project guidance in `AGE
 | Reference a workspace file or directory | `@` |
 | Toggle Plan Mode / review full plan | `Shift+Tab` (`Ctrl+O` in Plan Review) |
 | Switch permission modes (`ask`, `auto`, `full`) | `Alt+M` (or `/permission`) |
+| Cycle the local model list (`tui/model-cycle.json`) | `Ctrl+P` |
 | Review local git changes / manage Goal or Tasks | `/review` · `/goal` · `/tasks` |
 | Inspect context, compact, fork, or rewind history | `/context` · `/compact` · `/fork` · `/rewind` |
 | Manage models, MCP servers, plugins, and preferences | `/model` · `/mcp` · `/plugins` · `/settings` |

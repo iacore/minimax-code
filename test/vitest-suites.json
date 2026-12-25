@@ -168,6 +168,7 @@
       "packages/tui/test/unit/tui-composer.test.ts",
       "packages/tui/test/unit/tui-delegation-flow.test.ts",
       "packages/tui/test/unit/tui-keybindings.test.ts",
+      "packages/tui/test/unit/tui-model-cycle.test.ts",
       "packages/tui/test/unit/tui-runtime-adapter.test.ts",
       "packages/tui/test/unit/tui/controller/product/chrome-flow.test.ts",
       "packages/tui/test/unit/tui/controller/product/command-flow.test.ts",
