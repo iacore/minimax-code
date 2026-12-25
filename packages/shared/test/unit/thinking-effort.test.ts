@@ -4,6 +4,7 @@ import {
   isThinkingEffortDisabled,
   normalizeThinkingEffortList,
   sortThinkingEffortOptions,
+  withProviderDefaultEffortOption,
 } from '../../src/thinking-effort.js';
 
 describe('thinking-effort keyword ordering', () => {
@@ -70,5 +71,23 @@ describe('thinking-effort keyword ordering', () => {
       'high',
       'megathink',
     ]);
+  });
+});
+
+describe('withProviderDefaultEffortOption', () => {
+  it('prepends the provider-default keyword when the model declares other options', () => {
+    expect(withProviderDefaultEffortOption(['none', 'low', 'high', 'max'])).toEqual([
+      'default',
+      'none',
+      'low',
+      'high',
+      'max',
+    ]);
+  });
+
+  it('keeps an empty option list empty and never duplicates the keyword', () => {
+    expect(withProviderDefaultEffortOption([])).toEqual([]);
+    expect(withProviderDefaultEffortOption(['default', 'low'])).toEqual(['default', 'low']);
+    expect(withProviderDefaultEffortOption(['low', 'Default'])).toEqual(['low', 'Default']);
   });
 });

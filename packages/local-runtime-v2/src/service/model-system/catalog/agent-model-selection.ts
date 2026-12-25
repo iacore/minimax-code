@@ -5,6 +5,10 @@ import {
   type ModelReference,
 } from '@mavis/config';
 import { ThinkingLevel } from '@mavis/protocol';
+import {
+  isThinkingEffortUnset,
+  withProviderDefaultEffortOption,
+} from '@mavis/shared/thinking-effort';
 
 import type { LocalConversationRuntimeConfig, LocalModelConfig } from '../contracts.js';
 import { MANAGED_MINIMAX_PROVIDER_ID } from '../identity.js';
@@ -660,10 +664,10 @@ function selectableEfforts(
     ? undefined
     : model.modelId;
   if (resolveMiniMaxM3ThinkingMode(nativeModelId, modelConfig)) return ['on', 'off'];
-  return (
-    normalizeModelThinkingEffortOptions(modelConfig?.thinking?.effortOptions) ??
-    managedSwitchEfforts(config, model, modelConfig)
-  );
+  const options = normalizeModelThinkingEffortOptions(modelConfig?.thinking?.effortOptions);
+  return options
+    ? withProviderDefaultEffortOption(options)
+    : managedSwitchEfforts(config, model, modelConfig);
 }
 
 /** 没有档位时，只有托管 MiniMax 模型还能用 on/off 开关思考；其他模型不接受任何强度。 */
@@ -869,7 +873,8 @@ function resolveListedEffort(
       : resolveDefaultThinkingEffort(options, input.modelConfig?.thinking?.defaultEffort);
   }
   if (requested === 'off' && !isOnOffThinkingOptions(options)) return 'off';
-  if (options.includes(requested)) return requested;
+  // The provider-default keyword applies even when the model does not declare it.
+  if (isThinkingEffortUnset(requested) || options.includes(requested)) return requested;
   return throwUnsupportedEffort(input, requested);
 }
 

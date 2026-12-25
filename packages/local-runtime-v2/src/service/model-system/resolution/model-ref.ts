@@ -248,7 +248,10 @@ function validateManagedEffort(
   if (snapshot?.effort === 'legacy') return;
   if (config.parameterErrors?.effortOptions) invalidManagedParameter('thinking.effort');
   if (snapshot) return;
-  if (!managedEffortOptions(config).includes(effort)) invalidManagedParameter('thinking.effort');
+  // The provider-default keyword applies even when the model does not declare it.
+  if (!isThinkingEffortUnset(effort) && !managedEffortOptions(config).includes(effort)) {
+    invalidManagedParameter('thinking.effort');
+  }
 }
 
 function validateManagedContext(config: LocalModelConfig, selection: ModelRefOverride): void {

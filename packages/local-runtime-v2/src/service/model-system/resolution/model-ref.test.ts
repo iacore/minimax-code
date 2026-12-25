@@ -1128,6 +1128,14 @@ describe('Think Effort while thinking is on and nothing valid is stored', () => 
     ).toBe('low');
   });
 
+  it('accepts the provider-default keyword when the model does not declare it', () => {
+    const thinking = { effortOptions: ['low', 'high'] };
+    expect(sent({ reasoning: true, thinking }, { thinking: { effort: 'default' } })).toBe(
+      'default',
+    );
+    expect(sent(forcedOn(thinking), { thinking: { effort: 'default' } })).toBe('default');
+  });
+
   it('sends the same level for a managed model', () => {
     const managed = (thinking: LocalModelConfig['thinking'], options: ModelRefOverride = {}) =>
       modelRefForModel('minimax', 'MiniMax-M3.1', forcedOn(thinking), { managed: true, ...options })

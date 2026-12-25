@@ -1,6 +1,7 @@
 import { logger } from '@mavis/shared/local-runtime-logging';
 import { readOptionalString } from '../../../infra/conversation/model-selection.js';
 import { ThinkingLevel, type IModelRef } from '@mavis/protocol';
+import { withProviderDefaultEffortOption } from '@mavis/shared/thinking-effort';
 import {
   isThinkingEffortDisabled,
   modelRefForModel,
@@ -234,7 +235,7 @@ function isAcceptedManagedStoredEffort(
   const options =
     normalizeModelThinkingEffortOptions(modelConfig.thinking?.effortOptions) ??
     (defaultEffort ? [defaultEffort] : []);
-  return options.includes(effort);
+  return withProviderDefaultEffortOption(options).includes(effort);
 }
 
 function isAcceptedUnmanagedStoredEffort(
@@ -245,7 +246,10 @@ function isAcceptedUnmanagedStoredEffort(
     return modelConfig.thinking_config?.mode !== 'forced_on';
   }
   const options = normalizeModelThinkingEffortOptions(modelConfig.thinking?.effortOptions);
-  return !options?.length || Boolean(matchEffortOption(options, effort));
+  return (
+    !options?.length ||
+    Boolean(matchEffortOption(withProviderDefaultEffortOption(options), effort))
+  );
 }
 
 function sanitizeStoredThinking(

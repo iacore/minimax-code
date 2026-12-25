@@ -239,7 +239,7 @@ describe('model catalog entry helpers', () => {
       contextWindowOptions: [100_000, 200_000],
       maxOutputTokens: 32_000,
       modalities: { input: ['text', 'image'], output: ['text'] },
-      effortOptions: ['low', 'high'],
+      effortOptions: ['default', 'low', 'high'],
       defaultEffort: 'high',
       supportedVariants: ['thinking', ''],
       variant: 'thinking',
@@ -295,7 +295,7 @@ describe('model catalog entry helpers', () => {
     });
     expect(effortOnly).toMatchObject({
       displayName: 'effort-only',
-      effortOptions: ['none', 'high'],
+      effortOptions: ['default', 'none', 'high'],
       defaultEffort: 'high',
       thinkingConfig: { mode: 'forced_on' },
     });
@@ -383,7 +383,7 @@ describe('model catalog capability and selection helpers', () => {
     expect(entry).toMatchObject({
       modelId: 'kimi-k3',
       displayName: 'Kimi K3',
-      effortOptions: ['low', 'high', 'max'],
+      effortOptions: ['default', 'low', 'high', 'max'],
       defaultEffort: 'high',
       thinkingConfig: { mode: 'forced_on' },
     });
@@ -399,7 +399,30 @@ describe('model catalog capability and selection helpers', () => {
       }),
     ).toMatchObject({
       modelId: 'gemini-4-carbon',
-      effortOptions: ['low', 'medium', 'high'],
+      effortOptions: ['default', 'low', 'medium', 'high'],
+    });
+  });
+
+  it('offers the provider-default effort for a custom model that does not declare it', () => {
+    const entry = buildModelEntry({
+      providerId: 'custom_provider:fireworks-ai',
+      modelId: 'auto',
+      model: {
+        name: 'Nexus Auto',
+        reasoning: true,
+        thinking: { effortOptions: ['none', 'low', 'high', 'max'] },
+      },
+      selected: true,
+      providerSource: 'custom_provider',
+      providerKind: 'custom',
+      providerName: 'Fireworks AI',
+    });
+    expect(entry).toMatchObject({
+      modelId: 'auto',
+      displayName: 'Nexus Auto',
+      effortOptions: ['default', 'none', 'low', 'high', 'max'],
+      defaultEffort: 'high',
+      thinkingConfig: { mode: 'forced_on' },
     });
   });
 

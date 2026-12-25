@@ -31,6 +31,7 @@ import {
   minimaxApiBaseUrl,
   minimaxApiModels,
 } from './minimax-api.js';
+import { withProviderDefaultEffortOption } from '@mavis/shared/thinking-effort';
 import {
   normalizeModelThinkingEffortOptions,
   resolveDefaultThinkingEffort,
@@ -367,9 +368,10 @@ function modelEffortFields(
   const fields: Partial<ModelProviderModelEntry> = {};
   const effortOptions = normalizeModelThinkingEffortOptions(model.thinking?.effortOptions);
   if (effortOptions) {
-    fields.effortOptions = effortOptions;
+    const selectable = withProviderDefaultEffortOption(effortOptions);
+    fields.effortOptions = selectable;
     const defaultEffort = model.thinking?.defaultEffort?.trim();
-    if (defaultEffort && effortOptions.includes(defaultEffort)) {
+    if (defaultEffort && selectable.includes(defaultEffort)) {
       fields.defaultEffort = defaultEffort;
     }
   }
@@ -392,12 +394,15 @@ function modelThinkingFields(input: BuildModelEntryInput): Partial<ModelProvider
   );
   const implicitThinking = configuredThinking ? undefined : implicitThinkingConfig(input);
   const thinkingConfig = configuredThinking ?? implicitThinking;
-  const effortOptions = normalizeModelThinkingEffortOptions(model.thinking?.effortOptions);
+  const declaredEffortOptions = normalizeModelThinkingEffortOptions(
+    model.thinking?.effortOptions,
+  );
+  const effortOptions = withProviderDefaultEffortOption(declaredEffortOptions ?? []);
   const configuredDefaultEffort = model.thinking?.defaultEffort?.trim();
   const defaultEffort =
     implicitThinking?.mode === 'forced_on' &&
-    (!configuredDefaultEffort || !effortOptions?.includes(configuredDefaultEffort))
-      ? resolveDefaultThinkingEffort(effortOptions, configuredDefaultEffort)
+    (!configuredDefaultEffort || !effortOptions.includes(configuredDefaultEffort))
+      ? resolveDefaultThinkingEffort(declaredEffortOptions, configuredDefaultEffort)
       : undefined;
   const supportedVariants = normalizeSupportedVariants(model.variants);
   const variant = selectedModelVariant(input, thinkingConfig);

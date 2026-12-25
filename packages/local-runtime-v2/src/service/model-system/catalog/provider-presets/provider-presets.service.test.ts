@@ -571,7 +571,7 @@ describe('models.dev reasoning effort metadata', () => {
           providerKind: 'custom',
           providerName: preset.name,
         }).effortOptions,
-      ).toEqual(['low', 'high', 'max']);
+      ).toEqual(['default', 'low', 'high', 'max']);
     }
     const moonshot = presets.find((candidate) => candidate.providerId === 'moonshotai');
     // A toggle-only or bare reasoning model can think, but declares no

@@ -21,6 +21,7 @@ import {
   minimaxApiBaseUrl,
   minimaxApiModels,
 } from './minimax-api.js';
+import { withProviderDefaultEffortOption } from '@mavis/shared/thinking-effort';
 import { normalizeModelThinkingEffortOptions } from './thinking.js';
 
 export {
@@ -201,7 +202,10 @@ export interface BuildModelEntryInput {
 
 export function buildModelEntry(input: BuildModelEntryInput): ModelProviderModelEntry {
   const { model } = input;
-  const effortOptions = normalizeModelThinkingEffortOptions(model.thinking?.effortOptions);
+  const declaredEffortOptions = normalizeModelThinkingEffortOptions(model.thinking?.effortOptions);
+  const effortOptions = declaredEffortOptions
+    ? withProviderDefaultEffortOption(declaredEffortOptions)
+    : undefined;
   const configuredDefaultEffort = model.thinking?.defaultEffort?.trim();
   const defaultEffort =
     configuredDefaultEffort && effortOptions?.includes(configuredDefaultEffort)

@@ -58,6 +58,17 @@ export function declaresDefaultEffortOption(options: readonly string[] | undefin
 }
 
 /**
+ * The effort options a model offers for selection: the declared options plus
+ * the provider-default keyword, which every protocol accepts by leaving the
+ * effort field unset. An empty list stays empty because a model without
+ * declared effort levels has no effort control to offer.
+ */
+export function withProviderDefaultEffortOption(options: readonly string[]): string[] {
+  if (options.length === 0 || declaresDefaultEffortOption(options)) return [...options];
+  return [PROVIDER_DEFAULT_THINKING_EFFORT, ...options];
+}
+
+/**
  * Keyword meaning "turn reasoning off" rather than "run at this effort".
  * Each wire protocol signals the disabled state in its own way.
  */

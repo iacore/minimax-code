@@ -299,6 +299,18 @@ describe('runtime default parameter sanitization', () => {
       contextWindow: 450_000,
       effort: 'off',
     });
+
+    const byokProviderDefault: LocalConversationRuntimeConfig = {
+      ...byokOffDefault,
+      defaultModelThinking: { effort: 'default' },
+    };
+    expect(
+      resolveEffectiveAgentModelSelection({ config: byokProviderDefault, sources: [] }),
+    ).toMatchObject({
+      providerId: 'custom_provider:work',
+      modelId: 'thinker',
+      effort: 'default',
+    });
   });
 });
 
@@ -321,8 +333,14 @@ function registerExplicitEffortTests(): void {
     expect(thrownBy(() => select({ model: 'target/replacement' }))).toMatchObject({
       code: 'MODEL_EFFORT_REQUIRED',
       message: expect.stringContaining(
-        'target/replacement from task-model-override requires an explicit thinking effort: minimal, medium.',
+        'target/replacement from task-model-override requires an explicit thinking effort: default, minimal, medium.',
       ),
+    });
+  });
+
+  it('accepts the provider-default effort even when the model does not declare it', () => {
+    expect(select({ model: 'target/replacement', effort: 'default' })).toMatchObject({
+      effort: 'default',
     });
   });
 

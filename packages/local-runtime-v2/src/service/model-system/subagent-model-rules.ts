@@ -12,6 +12,7 @@ import {
   type SubagentModelRuleDropReason,
   type SubagentModelRuleModelOptions,
 } from '@mavis/shared/subagent-model-rules';
+import { withProviderDefaultEffortOption } from '@mavis/shared/thinking-effort';
 
 import { createCommonConfigStore, type CommonConfigStore } from './common-config-store.js';
 import { modelConfigForRef } from './catalog/list-models.js';
@@ -110,7 +111,12 @@ function effortFacts(
 > {
   const managed =
     providerId === MANAGED_MINIMAX_PROVIDER_ID && config.minimaxModelSource !== 'minimax_api_key';
-  const effortOptions = normalizeModelThinkingEffortOptions(modelConfig.thinking?.effortOptions);
+  const declaredEffortOptions = normalizeModelThinkingEffortOptions(
+    modelConfig.thinking?.effortOptions,
+  );
+  const effortOptions = declaredEffortOptions
+    ? withProviderDefaultEffortOption(declaredEffortOptions)
+    : undefined;
   const thinkingMode = modelConfig.thinking_config?.mode;
   const defaultEffort = managed
     ? normalizeModelThinkingEffort(modelConfig.thinking?.defaultEffort)
