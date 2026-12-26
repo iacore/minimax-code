@@ -22,6 +22,10 @@ import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { withoutProxyEnvironment } from "./offline-environment.mjs";
 
 const cli = process.env.MCODE_TEST_CLI ?? fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+// The bundle uses bun:sqlite, so the CLI child is Bun, not Node.
+const bun = process.env.BUN_BIN ?? "bun";
+const preload = fileURLToPath(new URL("./network-deny.mjs", import.meta.url));
+const cliArgs = (...args) => ["--preload", preload, cli, ...args];
 // This case is 30+ serial CLI spawns, each booting the whole runtime, so its
 // wall-clock cost tracks machine speed rather than the transport it asserts.
 // A flat budget sized for an idle laptop turns any busy runner (parallel build,
@@ -199,7 +203,7 @@ test(
         ? [...args, "--diagnostics-dir", diagnosticsDir]
         : args;
       return new Promise((resolve, reject) => {
-        const child = spawn(process.execPath, [cli, ...commandArgs], {
+        const child = spawn(bun, cliArgs(...commandArgs), {
           cwd: workspaceDir,
           env: { ...withoutProxyEnvironment(environment), ...env },
           stdio: ["ignore", "pipe", "pipe"],
@@ -459,7 +463,7 @@ test(
     const beforeInvalidEffort = requests.length;
     await assert.rejects(run(["exec", "EFFORT_TEST", "--model", effortModel,
       "--effort", "medium", "--timeout", "20s", "--max-steps", "1"]),
-    /Available levels: low, high, max/);
+    /Available levels: default, low, high, max/);
     assert.equal(requests.length, beforeInvalidEffort, "Invalid effort must fail before transport");
     // Real Plugin packages exercise command execution and all three output adapters.
     const hookMarkers = ["minimax", "claude", "codex"].map((format) => {
@@ -721,9 +725,8 @@ test(
       }),
     );
     const child = spawn(
-      process.execPath,
-      [
-        cli,
+      bun,
+      cliArgs(
         "exec",
         "Edit a local file.",
         "--mode",
@@ -736,7 +739,7 @@ test(
         "30s",
         "--max-steps",
         "4",
-      ],
+      ),
       {
         cwd: workspaceDir,
         env: {
@@ -968,9 +971,8 @@ function cancellationTest(cancellation) {
       }),
     );
     child = spawn(
-      process.execPath,
-      [
-        cli,
+      bun,
+      cliArgs(
         "exec",
         "Reply with the synthetic fixture response.",
         "--no-ptc",
@@ -984,7 +986,7 @@ function cancellationTest(cancellation) {
         "30s",
         "--max-steps",
         "1",
-      ],
+      ),
       {
         cwd: workspaceDir,
         env: {

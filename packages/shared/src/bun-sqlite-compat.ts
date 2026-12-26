@@ -1,8 +1,10 @@
+import { createRequire } from 'node:module';
+
 /**
  * A better-sqlite3-shaped facade over Bun's built-in `bun:sqlite`.
  *
  * Under Bun (bun start, the AOT binary) there is no native module to load:
- * SQLite ships inside the runtime. Under Node (vitest, node dist/cli.js) the
+ * SQLite ships inside the runtime. Under Node (vitest) the
  * loaders keep loading better-sqlite3. Only the surface this codebase and
  * drizzle-orm's better-sqlite3 driver touch is implemented here:
  * prepare/exec/pragma/transaction/defaultSafeIntegers/close and the statement
@@ -51,8 +53,12 @@ export function isBunSqliteRuntime(): boolean {
  * this outside Bun: `bun:sqlite` does not exist under Node.
  */
 export function loadBunSqliteDatabaseConstructor(): unknown {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { Database } = require('bun:sqlite') as { Database: new (filename: string, options?: Record<string, unknown>) => BunDatabase };
+  // createRequire keeps `bun:sqlite` a runtime resolve: a bare `require` would
+  // be hoisted into a static ESM import, which breaks loading the bundle under
+  // Node (`Received protocol 'bun:'`).
+  const { Database } = createRequire(import.meta.url)('bun:sqlite') as {
+    Database: new (filename: string, options?: Record<string, unknown>) => BunDatabase;
+  };
 
   return class BunSqliteCompatDatabase {
     private readonly db: BunDatabase;
@@ -84,17 +90,21 @@ export function loadBunSqliteDatabaseConstructor(): unknown {
       if (this.safeIntegers) stmt.safeIntegers(true);
       let raw = false;
       let pluck = false;
-      const shape = (row: Record<string, unknown> | undefined | null) => {
-        if (row === undefined || row === null) return row;
+      const shape = (row: Record<string, unknown>) => {
         if (pluck) return Object.values(row)[0];
-        return raw ? Object.values(row) : row;
+        // bun:sqlite rows have a null prototype; better-sqlite3 rows are plain objects.
+        return raw ? Object.values(row) : { ...row };
       };
       const api = {
         run: (...params: unknown[]) => {
           const result = stmt.run(...params);
           return { changes: result.changes, lastInsertRowid: result.lastInsertRowid };
         },
-        get: (...params: unknown[]) => shape(stmt.get(...params)),
+        // bun:sqlite returns null for no row; better-sqlite3 returns undefined.
+        get: (...params: unknown[]) => {
+          const row = stmt.get(...params);
+          return row === undefined || row === null ? undefined : shape(row);
+        },
         all: (...params: unknown[]) => stmt.all(...params).map(shape),
         // drizzle's bun-sqlite session calls .values(...); raw bun:sqlite has it.
         values: (...params: unknown[]) => stmt.values(...params),
@@ -144,6 +154,15 @@ export function loadBunSqliteDatabaseConstructor(): unknown {
         return first === undefined ? undefined : Object.values(first)[0];
       }
       return rows;
+    }
+
+    /**
+     * better-sqlite3's online backup API; bun:sqlite has no backup method, so
+     * VACUUM INTO writes the same consistent snapshot to a new file.
+     */
+    async backup(filename: string): Promise<{ totalPages: number; remainingPages: number }> {
+      this.db.exec(`VACUUM INTO '${filename.replaceAll("'", "''")}'`);
+      return { totalPages: 0, remainingPages: 0 };
     }
 
     transaction<A extends unknown[], R>(fn: (...args: A) => R) {

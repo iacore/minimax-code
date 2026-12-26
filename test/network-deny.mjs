@@ -49,10 +49,25 @@ Object.defineProperty(globalThis, 'fetch', {
     if (typeof value === 'function' && value !== installedFetch) installedFetch = withOfflinePolicy(value);
   },
 });
+function isAllowed(o, hostKey, portKey) {
+  if (!allowed) return false;
+  const expectedPort = allowed.port || (allowed.protocol === 'https:' ? '443' : '80');
+  return o && typeof o === 'object' && o[hostKey] === allowed.hostname && String(o[portKey]) === expectedPort;
+}
 Socket.prototype.connect = function (...args) {
   const options = Array.isArray(args[0]) ? args[0][0] : args[0];
-  if (allowed && options && typeof options === 'object' && options.host === allowed.hostname && String(options.port) === allowed.port) {
+  if (isAllowed(options, 'host', 'port')) {
     return Reflect.apply(originalConnect, this, args);
   }
   return denied();
 };
+// Bun's native TCP client does not go through node:net.
+if (typeof globalThis.Bun?.connect === 'function') {
+  const originalBunConnect = globalThis.Bun.connect;
+  globalThis.Bun.connect = function (options, ...rest) {
+    if (isAllowed(options, 'hostname', 'port')) {
+      return Reflect.apply(originalBunConnect, this, [options, ...rest]);
+    }
+    return denied();
+  };
+}

@@ -12,6 +12,10 @@ import { cliBuildVersion } from '../scripts/lib/cli-release.mjs';
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const cli = process.env.MCODE_TEST_CLI ?? path.join(root, "dist/cli.js");
+// The bundle uses bun:sqlite, so the CLI child is Bun, not Node.
+const bun = process.env.BUN_BIN ?? "bun";
+const preload = fileURLToPath(new URL("./network-deny.mjs", import.meta.url));
+const cliArgs = (...args) => ["--preload", preload, cli, ...args];
 // Full runtime startup can exceed 15s on Windows CI (ACP took 22s).
 // Match the ACP startup budget; lightweight help/validation stays at 15s.
 const runtimeTimeoutMs = process.platform === "win32" ? 30000 : 15000;
@@ -57,7 +61,7 @@ test("CLI version and command help work outside the source directory", (t) => {
     [["--help"], "terminal coding agent"],
     [["exec", "--help"], "prompt"],
   ]) {
-    const result = spawnSync(process.execPath, [cli, ...args], {
+    const result = spawnSync(bun, cliArgs(...args), {
       ...options,
       encoding: "utf8",
       timeout: 15000,
@@ -85,7 +89,7 @@ test("CLI defaults to the shared user config without migrating the old source di
     USERPROFILE: home,
     MCODE_DISABLE_TELEMETRY: "1",
   });
-  const result = spawnSync(process.execPath, [cli, "telemetry", "status"], {
+  const result = spawnSync(bun, cliArgs("telemetry", "status"), {
     ...options,
     encoding: "utf8",
     timeout: runtimeTimeoutMs,
@@ -97,7 +101,7 @@ test("CLI defaults to the shared user config without migrating the old source di
   assert.equal(readFileSync(oldConfig, "utf8"), oldContents);
 });
 test("provider configuration loads from an isolated data directory", (t) => {
-  const result = spawnSync(process.execPath, [cli, "provider", "list"], {
+  const result = spawnSync(bun, cliArgs("provider", "list"), {
     ...fixture(t),
     encoding: "utf8",
     timeout: runtimeTimeoutMs,
@@ -118,7 +122,7 @@ test("config permission failures preserve private reads and terminate unsafe sta
     assert.equal(result.status, 0, result.stderr);
   };
   const list = () => {
-    const result = spawnSync(process.execPath, [cli, "provider", "list"], {
+    const result = spawnSync(bun, cliArgs("provider", "list"), {
       ...options,
       encoding: "utf8",
       timeout: 15000,
@@ -183,7 +187,7 @@ test("offline smoke children ignore ambient proxy variables", async (t) => {
       });
       const options = fixture(t, environment);
       for (const key of proxyNames) assert.equal(options.env[key], "");
-      const result = spawnSync(process.execPath, [cli, "provider", "list"], {
+      const result = spawnSync(bun, cliArgs("provider", "list"), {
         ...options,
         encoding: "utf8",
         timeout: runtimeTimeoutMs,
@@ -207,7 +211,7 @@ test(
   "ACP starts the real runtime and answers initialize over stdio",
   { timeout: 45000 },
   async (t) => {
-    const child = spawn(process.execPath, [cli, "acp"], {
+    const child = spawn(bun, cliArgs("acp"), {
       ...fixture(t),
       stdio: ["pipe", "pipe", "pipe"],
     });
@@ -288,7 +292,7 @@ test("internal environment overrides are rejected", (t) => {
     ["--lane", "internal"],
     ["--env", "test"],
   ]) {
-    const result = spawnSync(process.execPath, [cli, ...args], {
+    const result = spawnSync(bun, cliArgs(...args), {
       ...options,
       encoding: "utf8",
       timeout: 15000,
@@ -308,7 +312,7 @@ test("local plugin browsing remains available with managed services offline", (t
     ["plugin", "list", "--marketplace", "local", "--json"],
     ["plugin", "list", "--available", "--marketplace", "local", "--json"],
   ]) {
-    const result = spawnSync(process.execPath, [cli, ...args], {
+    const result = spawnSync(bun, cliArgs(...args), {
       ...options,
       encoding: "utf8",
       timeout: runtimeTimeoutMs,
@@ -322,7 +326,7 @@ test("local plugin browsing remains available with managed services offline", (t
 
  test("managed commands remain discoverable without logging in", (t) => {
   for (const args of [["login", "--help"], ["logout", "--help"], ["update", "--help"], ["acp", "login", "--help"], ["provider", "use", "--help"]]) {
-    const result = spawnSync(process.execPath, [cli, ...args], { ...fixture(t), encoding: "utf8", timeout: 15000 });
+    const result = spawnSync(bun, cliArgs(...args), { ...fixture(t), encoding: "utf8", timeout: 15000 });
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /Usage:/);
   }
@@ -345,7 +349,7 @@ test("provider add rejects invalid token limits without saving a provider", asyn
       if (seeded) writeFileSync(configPath, "logLevel: info\ndefaultModel: minimax/MiniMax-M3\n", { mode: 0o600 });
       for (const flag of ["--context-limit", "--output-limit"]) {
         for (const value of ["0", "-1", "1.5", "NaN", "Infinity", "9007199254740992"]) {
-          const result = spawnSync(process.execPath, [cli, ...args, `${flag}=${value}`], {
+          const result = spawnSync(bun, cliArgs(...args, `${flag}=${value}`), {
             ...options, encoding: "utf8", timeout: 15000,
           });
           assert.equal(result.error, undefined, result.stderr);
