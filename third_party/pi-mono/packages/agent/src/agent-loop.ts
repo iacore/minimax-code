@@ -215,6 +215,9 @@ async function runLoop(
 				startedToolCalls,
 				onToolCallClosed: (toolCall, partialMessage) => {
 					if (signal?.aborted || startedToolCalls.has(toolCall.id)) return;
+					// Tool calls normalizeUnexpectedToolCall strips once the response finalizes
+					// must never start eagerly before that check.
+					if (config.unexpectedToolCallFallback?.trim()) return;
 					const batchContext = withResolvedMissingTools(currentContext, [toolCall], config);
 					// Ordering: in sequential mode (forced or per-tool) only the
 					// message's first call may start eagerly; later calls must
