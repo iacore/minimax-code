@@ -58,7 +58,11 @@ Verified against the current compiler. Work around them; do not rely on them.
 - `export { x } from './mod'` miscompiles to `from('./mod')` — import then
   export, or re-export with `export *`.
 - Implicit returns are not inserted inside `try`/`catch` blocks — write an
-  explicit `return`.
+  explicit `return`. A `try` statement auto-returns its last statement only
+  in tail position (same as `if`); a statement-position `try` keeps its body
+  as statements. lean4civet 17dcf51 briefly applied implicit return to every
+  `try`/`catch` body (`Codegen.lean` try used `braced ... true`), breaking
+  every statement-position `try`; fixed to the `if` rule (tail-only IR).
 - `ident / ident` at statement start can misparse as a regex — parenthesize
   the numerator or hoist it into a `const`.
 - An indented arrow body that starts with a bare identifier call (`foo(x)`)
