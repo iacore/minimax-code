@@ -1,0 +1,36 @@
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { withRequestToolsDisabled } from '../../../src/pi-turn-runner/llm.js'
+
+export function ptcOnlyRequestTests(describe, expect, it)
+  const here = dirname(fileURLToPath(import.meta.url))
+  const ptcSection = readFileSync(
+    join(here, '../../../../local-runtime-v2/assets/agents/_v2/PTC_TOOL_CALLS.md.hbs'),
+    'utf8',
+  )
+  describe('PTC-only provider request', () =>
+    const suite = 'PTC-only provider request'
+    it('sends no tool definitions through the API', async () =>
+      let captured
+      const inner = async (model, context, options) =>
+        captured = context
+      const wrapped = withRequestToolsDisabled(inner)
+      const context = {
+        systemPrompt: 'sys',
+        messages: [],
+        tools: [{ name: 'run_code', description: 'run', parameters: {} }],
+      }
+      await wrapped({}, context, {})
+      expect(captured.tools).toEqual([])
+    )
+    it('keeps the harness PTC section PTC-only and silent about missing tools', () =>
+      const section = ptcSection
+      expect(section).toContain('PTC is enabled for this turn.')
+      expect(section).toContain('```ptc')
+      expect(section).toContain('MUST')
+      expect(section).not.toContain('visible control tools')
+      expect(section).not.toContain('No tools')
+      expect(section).not.toContain('no tools')
+    )
+  )

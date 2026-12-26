@@ -270,6 +270,8 @@
     "packages/agent-core/test/unit/image-fixtures.ts",
     "packages/agent-core/test/unit/pi-turn-runner/llm-retry.test.ts",
     "packages/agent-core/test/unit/pi-turn-runner/llm-stream-timeout.test.ts",
+    "packages/agent-core/test/unit/pi-turn-runner/ptc-only-request.civet",
+    "packages/agent-core/test/unit/pi-turn-runner/ptc-only-request.test.ts",
     "packages/agent-core/test/unit/pi-turn-runner/request-image-limit.test.ts",
     "packages/agent-core/test/unit/tools/input-validation.test.ts",
     "packages/agent-extension/package.json",

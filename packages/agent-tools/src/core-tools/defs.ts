@@ -147,6 +147,7 @@ function prepareBashArguments(args: unknown): LocalBashToolArgs {
 export const LocalBashToolDef = {
   name: 'bash',
   executionMode: 'sequential',
+  interruptOnSteer: true,
   description: [
     'Executes a shell command and returns its output.',
     '',

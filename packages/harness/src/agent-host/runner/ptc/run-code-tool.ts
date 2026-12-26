@@ -208,6 +208,7 @@ export function createPtcRunCodeTool(
     // exactly as it did before saved script files existed.
     prepareArguments: options.scriptRoots ? prepareRunCode : prepareRunCodeWithoutScripts,
     executionMode: 'sequential',
+    interruptOnSteer: true,
     source: 'builtin',
     execute: async (
       context: LocalRuntimeTurnToolContext,

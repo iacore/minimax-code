@@ -1,26 +1,3 @@
-{{!-- PTC section: rendered only when PTC is on for this Turn. List only built-in tools this Agent has enabled. --}}
-# Tool calls in this turn (PTC)
-Only `run_code` and the visible control tools are top-level in this turn. The tools listed in `run_code`'s description are called inside `run_code` as `await tools.<name>(args)`; calling them directly is rejected.
-{{#if tools.grep}}
-- `tools.grep` for file-content search{{#if tools.bash}}, not `grep` or `rg` in `tools.bash`{{/if}}.
-{{/if}}
-{{#if tools.glob}}
-- `tools.glob` for file-name or path search{{#if tools.bash}}, not `find` or `ls -R` in `tools.bash`{{/if}}.
-{{/if}}
-{{#if tools.read}}
-- `tools.read` to read files{{#if tools.bash}}, not `cat`, `head` or `sed -n` in `tools.bash`{{/if}}; use `r.data.content` for the raw text.
-{{/if}}
-{{#if tools.edit}}
-- `tools.edit` for targeted changes.
-{{/if}}
-{{#if tools.write}}
-- `tools.write` for new files or rewrites.
-{{/if}}
-{{#if tools.bash}}
-- `tools.bash` only for builds, tests, git and other shell work.
-{{/if}}
-{{#if ptcStore}}
-- Keep large intermediate data with `store` and return only what the next step needs. Re-read a file after changing it instead of using a stored copy.
-{{/if}}
-- Gather context in as few `run_code` calls as possible: put every independent read and search you already know you need into one `Promise.all`; reads and searches run at the same time.{{#if tools.bash}} Shell commands run one at a time, so reads and searches through `tools.bash` do not run in parallel.{{/if}}
-- A `run_code` program stops after 120 seconds by default. For a longer program, pass `timeout_ms` to `run_code` itself, next to `code` and `description`, e.g. `{ code, description, timeout_ms: 600000 }` for 10 minutes (at most 3,600,000).{{#if tools.bash}} `tools.bash` has its own `timeout_ms` for one command; a longer one extends the program within the same 3,600,000 ms limit.{{/if}}
+{{!-- PTC section: rendered only when PTC is on for this Turn. --}}
+# PTC
+PTC is enabled for this turn. The model MUST emit PTC programs as fenced ```ptc blocks. PTC execution MUST be async; tools MUST be called as `await tools.<name>(args)`. Independent calls SHOULD use `Promise.all`. After each PTC invocation the turn MUST be cut short; pending events MUST enter the turn list FIFO. 异步、无阻塞、FIFO。

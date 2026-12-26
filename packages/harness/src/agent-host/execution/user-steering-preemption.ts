@@ -55,12 +55,12 @@ export function isBunnyMainConversationTurn(
 }
 
 /**
- * Bunny's main conversation answers a user who types while it is generating
- * without waiting for that generation to end: on each admitted user steering
- * the provider call in flight is cancelled and resent with the new message.
- * A running tool is never interrupted; its steering joins the next call as
- * before. Machine steering (task reports, schedules, background completions,
- * peers) never preempts, and other Agents and child task Sessions do not opt in.
+ * Any conversation answers a user who types while it is generating without
+ * waiting for that generation to end: on each admitted user steering the
+ * provider call in flight is cancelled and resent with the new message.
+ * Tools that opt into `interruptOnSteer` are interrupted as well, so running
+ * code never blocks the next assistant turn. Machine steering (task reports,
+ * schedules, background completions, peers) never preempts.
  *
  * When cancelling or preparing the resend fails the steering stays queued as
  * before and the user gets an immediate receipt instead.
@@ -76,7 +76,6 @@ export function startUserSteeringPreemption(
    */
   sideEvents?: TurnSideEventRouter,
 ): UserSteeringPreemption | undefined {
-  if (!isBunnyMainConversationTurn(input)) return undefined;
   const { control } = input;
   const steeringSignal = control.steeringSignal;
   const hasPendingUserSteering = control.hasPreemptingUserSteering ?? control.hasPendingUserSteering;

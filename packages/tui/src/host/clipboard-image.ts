@@ -143,7 +143,11 @@ export async function readTuiClipboardImage(
   try {
     clipboard = options.clipboard ?? (await (options.loadClipboard ?? loadNativeClipboard)());
   } catch (error) {
-    if (!localWsl) throw classifyClipboardImageError(error, 'native-reader');
+    // Linux has an xclip/wl-paste fallback below, so a missing or unloadable
+    // optional native module must not block reading the clipboard there.
+    if (!localWsl && platform !== 'linux') {
+      throw classifyClipboardImageError(error, 'native-reader');
+    }
   }
 
   const clipboardFilePaths = await (

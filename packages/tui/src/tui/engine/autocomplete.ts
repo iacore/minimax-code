@@ -327,10 +327,12 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 		const atPrefix = this.extractAtPrefix(textBeforeCursor);
 		if (atPrefix) {
 			const { rawPrefix, isQuotedPrefix } = parsePathPrefix(atPrefix);
-			const suggestions = await this.getFuzzyFileSuggestions(rawPrefix, {
-				isQuotedPrefix,
-				signal: options.signal,
-			});
+			const suggestions = this.completesAtPathFromDirectory(rawPrefix)
+				? this.getFileSuggestions(atPrefix)
+				: await this.getFuzzyFileSuggestions(rawPrefix, {
+						isQuotedPrefix,
+						signal: options.signal,
+					});
 			if (suggestions.length === 0) return null;
 
 			return {
@@ -505,6 +507,17 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 			cursorLine,
 			cursorCol: beforePrefix.length + cursorOffset,
 		};
+	}
+
+	// Absolute and home paths complete by listing the addressed directory, which
+	// works without an fd executable; other paths use the fuzzy scanner when present.
+	private completesAtPathFromDirectory(rawPrefix: string): boolean {
+		if (!this.fdPath) return true;
+		return (
+			rawPrefix.startsWith("/") ||
+			rawPrefix.startsWith("~") ||
+			/^[A-Za-z]:[\\/]/.test(rawPrefix)
+		);
 	}
 
 	// Extract @ prefix for fuzzy file suggestions

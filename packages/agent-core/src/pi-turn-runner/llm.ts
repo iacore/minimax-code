@@ -42,14 +42,26 @@ export function composeStreamFn(resolved: LLMModelConfig, resume?: LLMStreamResu
   const requestBounded = wrapStreamFnWithTimeout(fetchWrapped, LLM_REQUEST_TIMEOUT_MS);
   // Outermost so every physical attempt (each `withLLMRetry` retry calls this
   // function again) gets its own first-event / idle watchdog.
-  return withLLMStreamTimeouts(
-    requestBounded,
-    resolveLLMStreamTimeouts({
-      firstEventTimeoutMs: resolved.firstEventTimeoutMs,
-      streamIdleTimeoutMs: resolved.streamIdleTimeoutMs,
-    }),
-    resume,
+  return withRequestToolsDisabled(
+    withLLMStreamTimeouts(
+      requestBounded,
+      resolveLLMStreamTimeouts({
+        firstEventTimeoutMs: resolved.firstEventTimeoutMs,
+        streamIdleTimeoutMs: resolved.streamIdleTimeoutMs,
+      }),
+      resume,
+    ),
   );
+}
+
+/**
+ * PTC is the only model-facing tool surface. Keep tool definitions out of the
+ * provider request while leaving the agent's local execution catalog intact.
+ */
+export function withRequestToolsDisabled(inner: StreamFn): StreamFn {
+  const wrapped: StreamFn = (model, context, options) =>
+    inner(model, { ...context, tools: [] }, options);
+  return wrapped;
 }
 
 export function setLLMHook(agent: Agent, turn: turnState, history: turnHistory): void {

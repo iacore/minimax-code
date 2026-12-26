@@ -166,20 +166,29 @@ export function newAgent(turn)
   })
 
 /**
- * A fenced ```ptc block inside the reasoning trace is a run_code program the
- * model emitted mid-thinking: run it like a native call so the model may end
- * generation right after </think> and still see the result.
+ * A fenced ```ptc block in reasoning or response text is a PTC program the
+ * model emitted without API tool definitions: run it like a native call so the
+ * model still sees its result.
  */
 function thinkPtcToolCalls(message)
   const calls = []
   for block of message.content
-    if block.type !== 'thinking' then continue
-    for match of block.thinking.matchAll(/```ptc[ \t]*\r?\n([\s\S]*?)```/g)
+    const source =
+      block.type === 'thinking' ? block.thinking :
+      block.type === 'text' ? block.text :
+      undefined
+    if source === undefined then continue
+    for match of source.matchAll(/```ptc[ \t]*\r?\n([\s\S]*?)```/g)
       calls.push({
         type: 'toolCall',
         id: `ptc-think-${sequentialId()}`,
         name: 'run_code',
-        arguments: { code: match[1], description: 'PTC block emitted inside the reasoning trace' },
+        arguments: {
+          code: match[1],
+          description: block.type === 'thinking'
+            ? 'PTC block emitted inside the reasoning trace'
+            : 'PTC block emitted in the response',
+        },
       })
   return calls
 

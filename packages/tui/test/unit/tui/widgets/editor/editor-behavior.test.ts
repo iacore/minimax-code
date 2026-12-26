@@ -742,6 +742,113 @@ describe('Editor behavior', () => {
     expect(submitted).toEqual(['abcdefgh']);
   });
 
+  it.each(['@~', '@/', '@/home/user/'])(
+    'triggers autocomplete for %s when the cursor is at the end',
+    async (prefix) => {
+      const provider = {
+        triggerCharacters: ['@'],
+        getSuggestions: vi.fn(async (lines: string[], _line: number, col: number) => {
+          const before = (lines[0] ?? '').slice(0, col);
+          return before === prefix
+            ? { prefix: before, items: [{ value: `${before}entry/`, label: 'ENTRY' }] }
+            : null;
+        }),
+        applyCompletion: vi.fn(),
+      };
+      const { editor } = createEditor();
+      editor.setAutocompleteProvider(provider);
+      for (const character of prefix) editor.handleInput(character);
+      await vi.waitFor(() =>
+        expect(stripTerminalSequences(editor.render(80).join('\n'))).toContain('ENTRY'),
+      );
+      expect(editor.getText()).toBe(prefix);
+      editor.dispose();
+    },
+  );
+
+  it.each(['@', '/'])('keeps the %s autocomplete menu open on Escape', async (trigger) => {
+    const { editor } = createEditor();
+    editor.setAutocompleteProvider({
+      triggerCharacters: [trigger],
+      getSuggestions: async () => ({
+        prefix: trigger,
+        items: [{ value: `${trigger}keep`, label: 'KEEP_MENU' }],
+      }),
+      applyCompletion: vi.fn(),
+    });
+    editor.handleInput(trigger);
+    await vi.waitFor(() =>
+      expect(stripTerminalSequences(editor.render(80).join('\n'))).toContain('KEEP_MENU'),
+    );
+    editor.handleInput('\x1b');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(stripTerminalSequences(editor.render(80).join('\n'))).toContain('KEEP_MENU');
+    expect(editor.getText()).toBe(trigger);
+    editor.dispose();
+  });
+
+  it('keeps autocomplete open after Tab when the new cursor position has suggestions', async () => {
+    const provider = {
+      triggerCharacters: ['@'],
+      getSuggestions: vi.fn(async (lines: string[], line: number, col: number) => {
+        const before = (lines[line] ?? '').slice(0, col);
+        if (before === '@') {
+          return { prefix: '@', items: [{ value: '@src/', label: 'SRC_ITEM' }] };
+        }
+        if (before === '@src/') {
+          return { prefix: '@src/', items: [{ value: '@src/main.ts', label: 'MAIN_ITEM' }] };
+        }
+        return null;
+      }),
+      applyCompletion: vi.fn(
+        (_lines: string[], _line: number, _col: number, item: { value: string }) => ({
+          lines: [item.value],
+          cursorLine: 0,
+          cursorCol: item.value.length,
+        }),
+      ),
+    };
+    const { editor } = createEditor();
+    editor.setAutocompleteProvider(provider);
+    editor.handleInput('@');
+    await vi.waitFor(() =>
+      expect(stripTerminalSequences(editor.render(80).join('\n'))).toContain('SRC_ITEM'),
+    );
+    editor.handleInput('\t');
+    await vi.waitFor(() =>
+      expect(stripTerminalSequences(editor.render(80).join('\n'))).toContain('MAIN_ITEM'),
+    );
+    expect(editor.getText()).toBe('@src/');
+    editor.dispose();
+  });
+
+  it('ties autocomplete visibility to the text immediately before the cursor', async () => {
+    const provider = {
+      triggerCharacters: ['@'],
+      getSuggestions: vi.fn(async (lines: string[], line: number, col: number) => {
+        const before = (lines[line] ?? '').slice(0, col);
+        return before === '@/home/user/'
+          ? { prefix: before, items: [{ value: '@/home/user/a', label: 'AT_END_ITEM' }] }
+          : null;
+      }),
+      applyCompletion: vi.fn(),
+    };
+    const { editor } = createEditor();
+    editor.setAutocompleteProvider(provider);
+    editor.setText('@/home/user/x');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(stripTerminalSequences(editor.render(80).join('\n'))).not.toContain('AT_END_ITEM');
+    editor.handleInput('\x1b[D');
+    await vi.waitFor(() =>
+      expect(stripTerminalSequences(editor.render(80).join('\n'))).toContain('AT_END_ITEM'),
+    );
+    editor.handleInput('\x1b[D');
+    await vi.waitFor(() =>
+      expect(stripTerminalSequences(editor.render(80).join('\n'))).not.toContain('AT_END_ITEM'),
+    );
+    editor.dispose();
+  });
+
   it('debounces attachment autocomplete while typing', async () => {
     vi.useFakeTimers();
     const provider = {

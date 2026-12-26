@@ -18,7 +18,7 @@ import { TuiHistorySearchPanel } from '../../src/tui/features/history/search-pan
 import { TuiQueueFlow } from '../../src/tui/controller/run/queue-flow.js';
 import { TuiRunProjection } from '../../src/tui/state/run-projection.js';
 import { TuiCommandFlow } from '../../src/tui/controller/product/command-flow.js';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -178,6 +178,47 @@ describe('Plugin mentions from Composer to durable text', () => {
     expect(provider.applyCompletion(['@'], 0, 1, filesOnly!.items[0]!, '@').lines[0]).toContain(
       'notes.md',
     );
+  });
+
+  it('completes @~, @/ and absolute @ paths from the filesystem without fd', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'mention-path-test-'));
+    const previousHome = process.env.HOME;
+    const previousUserProfile = process.env.USERPROFILE;
+    try {
+      await mkdir(join(directory, 'nested'));
+      await writeFile(join(directory, 'note.md'), 'note');
+      const provider = createTuiAutocomplete([], [], '/workspace', {
+        listWorkspaceFileTree: async () => [],
+      });
+      const request = { signal: new AbortController().signal };
+      const displayDir = directory.replaceAll('\\', '/');
+
+      const absolute = await provider.getSuggestions(
+        [`@${displayDir}/`],
+        0,
+        displayDir.length + 2,
+        request,
+      );
+      expect(absolute?.items.map((item) => item.value)).toEqual(
+        expect.arrayContaining([`@${displayDir}/nested/`, `@${displayDir}/note.md`]),
+      );
+
+      const root = await provider.getSuggestions(['@/'], 0, 2, request);
+      expect(root?.items.every((item) => item.value.startsWith('@/'))).toBe(true);
+
+      process.env.HOME = directory;
+      process.env.USERPROFILE = directory;
+      const home = await provider.getSuggestions(['@~'], 0, 2, request);
+      expect(home?.items.map((item) => item.value)).toEqual(
+        expect.arrayContaining(['@~/nested/', '@~/note.md']),
+      );
+    } finally {
+      if (previousHome === undefined) delete process.env.HOME;
+      else process.env.HOME = previousHome;
+      if (previousUserProfile === undefined) delete process.env.USERPROFILE;
+      else process.env.USERPROFILE = previousUserProfile;
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it('renders a label, submits stable identity, and preserves history through multiple recalls', async () => {

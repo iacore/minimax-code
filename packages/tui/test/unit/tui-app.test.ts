@@ -3182,7 +3182,6 @@ describe("createTuiApp", () => {
     ["clear-to-scrollback terminal", ClearToScrollbackTerminal],
   ] as const)("autocomplete viewport restoration on %s", (_terminalName, Terminal) => {
     it.each([
-      ["Escape", "\x1b", "/"],
       ["Tab", "\t", "/help "],
       ["Backspace", "\x7f", ""],
       ["no matches", "zzzzzz", "/zzzzzz"],
@@ -3230,7 +3229,7 @@ describe("createTuiApp", () => {
     });
   });
 
-  it("dismisses autocomplete in a short document without clearing native history", async () => {
+  it("keeps autocomplete open on Escape and dismisses it without clearing native history", async () => {
     const terminal = new VirtualTerminal(80, 100);
     const app = createTuiApp({ runtime: createRuntime(), terminal, version: "0.2.0", workspaceDir: "/workspace" });
     const write = vi.spyOn(terminal, "write");
@@ -3247,7 +3246,14 @@ describe("createTuiApp", () => {
       terminal.sendInput("\x1b");
       app.tui.renderNow();
       await terminal.flush();
-      expect(terminal.getViewport().join("\n")).not.toContain("Show available commands");
+      expect(terminal.getViewport().join("\n")).toContain("Show available commands");
+      expect(write.mock.calls.map(([data]) => data).join("")).not.toContain("\x1b[3J");
+      terminal.sendInput("\x7f");
+      await vi.waitFor(async () => {
+        app.tui.renderNow();
+        await terminal.flush();
+        expect(terminal.getViewport().join("\n")).not.toContain("Show available commands");
+      });
       expect(write.mock.calls.map(([data]) => data).join("")).not.toContain("\x1b[3J");
     } finally {
       await app.stop();

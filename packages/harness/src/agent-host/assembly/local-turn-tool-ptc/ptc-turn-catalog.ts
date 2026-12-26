@@ -216,17 +216,8 @@ function buildPtcCatalog(
     ptcMcpInvokeRefusalTool(),
     ...(coordinator ? coordinatorHiddenToolRefusalTools() : []),
   ];
-  // Name the hidden tools so the model does not spend a turn calling one directly
-  // (the pilot lost three turns that way). Catalog order matches the run_code SDK.
-  const childToolNames = listedChildTools.map((tool) => tool.def.name);
-  const reminder = [
-    'PTC is enabled for this turn. Call run_code to run JavaScript that calls the other tools as await tools.<name>(args), and return a JSON result. Keep the visible control tools as direct calls; do not call run_code from inside run_code. A fenced ```ptc block in your reasoning runs as a run_code program when the fence closes. Put independent calls in one Promise.all so they run concurrently.',
-    ...(childToolNames.length > 0
-      ? [
-          `These tools are only callable inside run_code in this turn: ${childToolNames.join(', ')}.`,
-        ]
-      : []),
-  ].join(' ');
+  const reminder =
+    'PTC is enabled for this turn. The model MUST emit PTC programs as fenced ```ptc blocks; PTC execution MUST be async and tools MUST be called as await tools.<name>(args). Independent calls SHOULD use Promise.all. Events MUST enter the turn list FIFO; nothing SHOULD block. 事件入队 FIFO，无阻塞。';
   // The same string goes into the user prompt prefix and onto run_code, so the
   // executor can put it back verbatim after compaction drops that user message.
   // The long tail is callable but stays out of this list and the run_code SDK:

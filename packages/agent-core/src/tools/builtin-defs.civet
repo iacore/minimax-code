@@ -77,6 +77,7 @@ export const EditToolDef = {
 export const BashToolDef = {
   name: 'bash',
   executionMode: 'sequential',
+  interruptOnSteer: true,
   description: 'Execute a bash command. Returns combined stdout + stderr after the command exits. Supports an optional timeout in seconds. ' +
     'IMPORTANT: each invocation is stateless with respect to the working directory — every command starts from the same fixed default directory in a fresh shell, NOT from where a previous command left off. ' +
     'A `cd` (e.g. `cd ..`) only affects that single command and does NOT change the cwd of the next call. ' +

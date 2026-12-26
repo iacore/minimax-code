@@ -781,6 +781,10 @@ export class Editor implements Component, Focusable {
 
     // Handle autocomplete mode
     if (this.autocompleteState && this.autocompleteList) {
+      // Escape must not dismiss the completion menu; visibility follows the cursor.
+      if (matchesKey(data, 'escape')) {
+        return;
+      }
       if (kb.matches(data, 'tui.select.cancel')) {
         this.cancelAutocomplete();
         return;
@@ -811,7 +815,11 @@ export class Editor implements Component, Focusable {
           this.setCursorCol(result.cursorCol);
           this.cancelAutocomplete();
           if (this.onChange) this.onChange(this.getText());
-          if (selected.continueCompletion) this.handleSlashCommandCompletion();
+          if (selected.continueCompletion) {
+            this.handleSlashCommandCompletion();
+          } else {
+            this.refreshAutocompleteAtCursor({ immediate: true });
+          }
         }
         return;
       }
@@ -849,7 +857,11 @@ export class Editor implements Component, Focusable {
           } else {
             this.cancelAutocomplete();
             if (this.onChange) this.onChange(this.getText());
-            if (selected.continueCompletion) this.handleSlashCommandCompletion();
+            if (selected.continueCompletion) {
+              this.handleSlashCommandCompletion();
+            } else {
+              this.refreshAutocompleteAtCursor({ immediate: true });
+            }
             return;
           }
         }
@@ -921,10 +933,12 @@ export class Editor implements Component, Focusable {
     }
     if (kb.matches(data, 'tui.editor.cursorWordLeft')) {
       this.moveWordBackwards();
+      this.refreshAutocompleteAtCursor();
       return;
     }
     if (kb.matches(data, 'tui.editor.cursorWordRight')) {
       this.moveWordForwards();
+      this.refreshAutocompleteAtCursor();
       return;
     }
 
@@ -1354,8 +1368,8 @@ export class Editor implements Component, Focusable {
           this.tryTriggerAutocomplete();
         }
       }
-      // Also auto-trigger when typing letters in a slash command or symbol completion context
-      else if (/[a-zA-Z0-9.\-_]/.test(char)) {
+      // Also auto-trigger when typing path/name characters in a slash command or symbol completion context
+      else if (/[a-zA-Z0-9.\-_/~]/.test(char)) {
         const currentLine = this.state.lines[this.state.cursorLine] || '';
         const textBeforeCursor = currentLine.slice(0, this.state.cursorCol);
         // Check if we're in a slash command (with or without space for arguments)
@@ -1434,17 +1448,20 @@ export class Editor implements Component, Focusable {
           ? `[paste #${pasteId} +${pastedLines.length} lines]`
           : `[paste #${pasteId} ${totalChars} chars]`;
       this.insertTextAtCursorInternal(marker);
+      this.refreshAutocompleteAtCursor();
       return;
     }
 
     if (pastedLines.length === 1) {
-      // Single line - insert atomically (do not trigger autocomplete during paste)
+      // Single line - insert atomically, then evaluate completion for the new cursor
       this.insertTextAtCursorInternal(filteredText);
+      this.refreshAutocompleteAtCursor();
       return;
     }
 
     // Multi-line paste - use direct state manipulation
     this.insertTextAtCursorInternal(filteredText);
+    this.refreshAutocompleteAtCursor();
   }
 
   private addNewLine(): void {
@@ -1580,21 +1597,7 @@ export class Editor implements Component, Focusable {
     }
 
     // Update or re-trigger autocomplete after backspace
-    if (this.autocompleteState) {
-      this.updateAutocomplete();
-    } else {
-      // If autocomplete was cancelled (no matches), re-trigger if we're in a completable context
-      const autocompleteLine = this.state.lines[this.state.cursorLine] || '';
-      const textBeforeCursor = autocompleteLine.slice(0, this.state.cursorCol);
-      // Slash command context
-      if (this.providerRequestsAutocomplete() || this.isInSlashCommandContext(textBeforeCursor)) {
-        this.tryTriggerAutocomplete();
-      }
-      // Symbol-based completion context like @, #, or provider triggers
-      else if (this.autocompleteTriggerPattern.test(textBeforeCursor)) {
-        this.tryTriggerAutocomplete();
-      }
-    }
+    this.refreshAutocompleteAtCursor();
   }
 
   /**
@@ -1761,12 +1764,14 @@ export class Editor implements Component, Focusable {
   private moveToLineStart(): void {
     this.lastAction = null;
     this.setCursorCol(0);
+    this.refreshAutocompleteAtCursor();
   }
 
   private moveToLineEnd(): void {
     this.lastAction = null;
     const currentLine = this.state.lines[this.state.cursorLine] || '';
     this.setCursorCol(currentLine.length);
+    this.refreshAutocompleteAtCursor();
   }
 
   private deleteToStartOfLine(): void {
@@ -1802,6 +1807,7 @@ export class Editor implements Component, Focusable {
     if (this.onChange) {
       this.onChange(this.getText());
     }
+    this.refreshAutocompleteAtCursor();
   }
 
   private deleteToEndOfLine(): void {
@@ -1834,6 +1840,7 @@ export class Editor implements Component, Focusable {
     if (this.onChange) {
       this.onChange(this.getText());
     }
+    this.refreshAutocompleteAtCursor();
   }
 
   private deleteWordBackwards(): void {
@@ -1879,6 +1886,7 @@ export class Editor implements Component, Focusable {
     if (this.onChange) {
       this.onChange(this.getText());
     }
+    this.refreshAutocompleteAtCursor();
   }
 
   private deleteWordForward(): void {
@@ -1921,6 +1929,7 @@ export class Editor implements Component, Focusable {
     if (this.onChange) {
       this.onChange(this.getText());
     }
+    this.refreshAutocompleteAtCursor();
   }
 
   private handleForwardDelete(): void {
@@ -1957,20 +1966,7 @@ export class Editor implements Component, Focusable {
     }
 
     // Update or re-trigger autocomplete after forward delete
-    if (this.autocompleteState) {
-      this.updateAutocomplete();
-    } else {
-      const autocompleteLine = this.state.lines[this.state.cursorLine] || '';
-      const textBeforeCursor = autocompleteLine.slice(0, this.state.cursorCol);
-      // Slash command context
-      if (this.providerRequestsAutocomplete() || this.isInSlashCommandContext(textBeforeCursor)) {
-        this.tryTriggerAutocomplete();
-      }
-      // Symbol-based completion context like @, #, or provider triggers
-      else if (this.autocompleteTriggerPattern.test(textBeforeCursor)) {
-        this.tryTriggerAutocomplete();
-      }
-    }
+    this.refreshAutocompleteAtCursor();
   }
 
   /**
@@ -2091,17 +2087,11 @@ export class Editor implements Component, Focusable {
       }
     }
 
-    // Keep an open autocomplete picker in sync with the new cursor
-    // position: cursor movement changes the text before the cursor, so a
-    // picker computed for the old position is stale. Re-query so it
-    // refreshes — or closes when the new position yields no suggestions —
-    // mirroring insertCharacter()/handleBackspace(). Without this, arrowing
-    // left from `/cmd ` back into the command name leaves the argument
-    // picker showing against a `/cmd` prefix (and a Tab there would
-    // concatenate the stale suggestion onto the partial command name).
-    if (this.autocompleteState) {
-      this.updateAutocomplete();
-    }
+    // Keep the autocomplete picker in sync with the new cursor position:
+    // cursor movement changes the text before the cursor, so a picker computed
+    // for the old position is stale. Re-query so it opens, refreshes, or closes
+    // purely from what precedes the cursor.
+    this.refreshAutocompleteAtCursor();
   }
 
   /**
@@ -2121,6 +2111,7 @@ export class Editor implements Component, Focusable {
     );
 
     this.moveToVisualLine(visualLines, currentVisualLine, targetVisualLine);
+    this.refreshAutocompleteAtCursor();
   }
 
   private moveWordBackwards(): void {
@@ -2222,6 +2213,7 @@ export class Editor implements Component, Focusable {
     if (this.onChange) {
       this.onChange(this.getText());
     }
+    this.refreshAutocompleteAtCursor();
   }
 
   /**
@@ -2266,6 +2258,7 @@ export class Editor implements Component, Focusable {
     if (this.onChange) {
       this.onChange(this.getText());
     }
+    this.refreshAutocompleteAtCursor();
   }
 
   private pushUndoSnapshot(): void {
@@ -2291,6 +2284,7 @@ export class Editor implements Component, Focusable {
     if (this.onChange) {
       this.onChange(this.getText());
     }
+    this.refreshAutocompleteAtCursor();
   }
 
   /**
@@ -2321,6 +2315,7 @@ export class Editor implements Component, Focusable {
       if (idx !== -1) {
         this.state.cursorLine = lineIdx;
         this.setCursorCol(idx);
+        this.refreshAutocompleteAtCursor();
         return;
       }
     }
@@ -2682,6 +2677,29 @@ export class Editor implements Component, Focusable {
   private updateAutocomplete(): void {
     if (!this.autocompleteState || !this.autocompleteProvider) return;
     this.requestAutocomplete({ force: this.autocompleteState === 'force', explicitTab: false });
+  }
+
+  /**
+   * Re-evaluate the completion menu for the current cursor position. The menu is
+   * visible whenever the provider offers suggestions at that position and hidden
+   * otherwise, regardless of which key or edit moved the cursor there.
+   */
+  private refreshAutocompleteAtCursor(options: { immediate?: boolean } = {}): void {
+    if (!this.autocompleteProvider) return;
+    if (this.autocompleteState) {
+      this.updateAutocomplete();
+      return;
+    }
+    if (
+      this.autocompleteProvider.shouldAutoTriggerCompletion?.(
+        this.state.lines,
+        this.state.cursorLine,
+        this.state.cursorCol,
+      ) === false
+    ) {
+      return;
+    }
+    this.requestAutocomplete({ force: false, explicitTab: options.immediate ?? false });
   }
 }
 
