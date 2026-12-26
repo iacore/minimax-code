@@ -1,3 +1,9 @@
 ```sh
 bun i -g . && cairn
+
+# in mcode
+/model
+# setup Nexus Auto or Deepseek Flash
+# choose Deepseek maybe ultrafast
 ```
+
