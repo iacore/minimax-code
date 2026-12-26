@@ -38,7 +38,10 @@ export const BROWSER_PROGRAM_GUEST_SETUP = String.raw`
   };
   globalThis.setInterval = noInterval('setInterval');
   globalThis.clearInterval = noInterval('clearInterval');
-  delete globalThis.process;
+  // The program shares this Bun process with the worker, so process cannot be
+  // deleted outright: the stdio streams need process.nextTick to keep reading.
+  // Replace it with a stub that keeps them alive and hides the worker's process.
+  globalThis.process = { nextTick: (fn, ...args) => queueMicrotask(() => fn(...args)) };
   delete globalThis.require;
   delete globalThis.fetch;
   // Models call other tools from inside a program (seen in evaluation); say why that cannot work.

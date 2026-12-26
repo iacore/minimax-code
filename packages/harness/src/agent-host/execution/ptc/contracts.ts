@@ -471,6 +471,8 @@ export interface PtcProgramStore {
 interface PtcGuestStartMessage {
   readonly type: 'start';
   readonly code: string;
+  /** Named JSON values exposed to the program as the frozen `inputs` global. */
+  readonly inputsJson?: string;
   readonly toolNames: readonly string[];
   /** Absent: the Worker installs no module loader, so `import()` fails as before. */
   readonly scriptRoots?: PtcScriptRoots;

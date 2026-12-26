@@ -89,22 +89,34 @@ export class LocalTaskOutputTool implements ToolImpl<
     input: LocalTaskOutputToolInput,
     signal?: AbortSignal,
   ): Promise<ToolResult> {
+    // Pass either task_id (read one task's output) or task_ids (wait on several together).
+    if (input.task_ids) return this.waitForTasks(ctx, input.task_ids, input.wait_ms, signal);
+    if (input.task_id === undefined) return taskArgumentMissing();
+    return this.readOne(ctx, input.task_id, input, signal);
+  }
+
+  private async readOne(
+    ctx: LocalRuntimeToolContext,
+    taskId: string,
+    input: LocalTaskOutputToolInput,
+    signal?: AbortSignal,
+  ): Promise<ToolResult> {
     const requestedWaitMs = input.wait_ms;
     const effectiveWaitMs = Math.min(requestedWaitMs ?? 0, MAX_TASK_OUTPUT_WAIT_MS);
     const waitMsClamped =
       requestedWaitMs !== undefined && requestedWaitMs > MAX_TASK_OUTPUT_WAIT_MS;
-    const task = await this.adapter.get(ctx, input.task_id);
+    const task = await this.adapter.get(ctx, taskId);
     if (!task) {
-      this.lastReads.delete(taskReadKey(ctx, input.task_id));
-      this.clearPtcTaskStreak(ctx, input.task_id);
-      return notFound(LocalTaskOutputToolDef.name, input.task_id, {
+      this.lastReads.delete(taskReadKey(ctx, taskId));
+      this.clearPtcTaskStreak(ctx, taskId);
+      return notFound(LocalTaskOutputToolDef.name, taskId, {
         effective_wait_ms: effectiveWaitMs,
         wait_ms_clamped: waitMsClamped,
       });
     }
 
     const ptcChild = isPtcChildCall(ctx);
-    const priorPtcStreak = ptcChild ? this.getPtcTaskStreak(ctx, input.task_id) : undefined;
+    const priorPtcStreak = ptcChild ? this.getPtcTaskStreak(ctx, taskId) : undefined;
     let preRead: LocalTaskOutputReadResult | undefined;
     if (
       priorPtcStreak &&
@@ -112,7 +124,7 @@ export class LocalTaskOutputTool implements ToolImpl<
       !signal?.aborted &&
       isActiveTaskStatus(task.status)
     ) {
-      const probe = await this.adapter.readOutput(ctx, input.task_id, {
+      const probe = await this.adapter.readOutput(ctx, taskId, {
         offset: priorPtcStreak.nextOffset,
         waitMs: 0,
         ...(signal ? { signal } : {}),
@@ -127,14 +139,14 @@ export class LocalTaskOutputTool implements ToolImpl<
         !hasNewOutput
       ) {
         const nextCount = priorPtcStreak.noProgressCount + 1;
-        this.setPtcTaskStreak(ctx, input.task_id, {
+        this.setPtcTaskStreak(ctx, taskId, {
           status: probeStatus,
           nextOffset: priorPtcStreak.nextOffset,
           noProgressCount: nextCount,
         });
         return pollingNoProgressError(
           LocalTaskOutputToolDef.name,
-          input.task_id,
+          taskId,
           probeStatus,
           priorPtcStreak.nextOffset,
           nextCount,
@@ -151,14 +163,14 @@ export class LocalTaskOutputTool implements ToolImpl<
 
     const read =
       preRead ??
-      (await this.adapter.readOutput(ctx, input.task_id, {
+      (await this.adapter.readOutput(ctx, taskId, {
         ...(input.offset === undefined ? {} : { offset: input.offset }),
         waitMs: effectiveWaitMs,
         ...(signal ? { signal } : {}),
       }));
     const status = read.status ?? task.status;
     if (!signal?.aborted && ptcChild) {
-      this.recordPtcTaskRead(ctx, input.task_id, status, read.nextOffset);
+      this.recordPtcTaskRead(ctx, taskId, status, read.nextOffset);
     }
     const snapshot = read.task ?? task;
     const execution = readBashExecutionOutcome(snapshot.metadata?.bashDetails);
@@ -178,13 +190,13 @@ export class LocalTaskOutputTool implements ToolImpl<
       signal?.aborted || !waitMsClamped || read.timedOut !== true
         ? ''
         : '<task_output_hint>Your requested wait_ms exceeded 30000 ms and was capped at 30000 ms (30 seconds). This output read reached its wait limit; the background task was not stopped. Use wait_ms=30000 or less for future reads.</task_output_hint>\n';
-    const hint = signal?.aborted ? '' : this.pollingHint(ctx, input.task_id, { ...read, status });
+    const hint = signal?.aborted ? '' : this.pollingHint(ctx, taskId, { ...read, status });
     const outcome = execution
       ? `<bash_status>${formatBashExecutionOutcome(execution)}</bash_status>\n`
       : '';
     const text = `<task_output status="${status}">\n${receipt}${waitLimitHint}${persistenceHint}${hint}${outcome}${body}\n</task_output>`;
     const result = ok(LocalTaskOutputToolDef.name, text, {
-      task_id: input.task_id,
+      task_id: taskId,
       status,
       ...(execution ? { execution } : {}),
       ...(output ? { output } : {}),
@@ -199,6 +211,67 @@ export class LocalTaskOutputTool implements ToolImpl<
       ...(read.summary ? { summary: read.summary } : {}),
     });
     return result;
+  }
+
+  /**
+   * Waits until every listed task reaches a terminal status or wait_ms elapses
+   * (default 30000 for the batch form), then reports each task's status
+   * metadata and output byte count. Reading bodies stays a per-task task_output
+   * call, so one huge log cannot bury the others.
+   */
+  private async waitForTasks(
+    ctx: LocalRuntimeToolContext,
+    taskIds: readonly string[],
+    requestedWaitMs: number | undefined,
+    signal?: AbortSignal,
+  ): Promise<ToolResult> {
+    const ids = [...new Set(taskIds)];
+    const requested = requestedWaitMs ?? MAX_TASK_OUTPUT_WAIT_MS;
+    const effectiveWaitMs = Math.min(requested, MAX_TASK_OUTPUT_WAIT_MS);
+    const waitMsClamped = requested > MAX_TASK_OUTPUT_WAIT_MS;
+    const deadlineAtMs = Date.now() + effectiveWaitMs;
+    let timedOut = false;
+    // Poll task states; each wait is bounded, so this loop ends with the wait.
+    while (!signal?.aborted) {
+      const tasks = await Promise.all(ids.map((id) => this.adapter.get(ctx, id)));
+      // A missing task is terminal for the wait: it can never settle later.
+      if (tasks.every((task) => !task || !isActiveTaskStatus(task.status))) break;
+      const remainingMs = deadlineAtMs - Date.now();
+      if (remainingMs <= 0) {
+        timedOut = true;
+        break;
+      }
+      await delay(Math.min(250, remainingMs), signal);
+    }
+    const tasks = await Promise.all(ids.map((id) => this.adapter.get(ctx, id)));
+    const summaries = ids.map((id, index) => {
+      const task = tasks[index];
+      if (!task) return { task_id: id, status: 'not_found' as const };
+      const outputBytes = taskOutputBytes(task);
+      return {
+        task_id: id,
+        kind: task.kind,
+        status: task.status,
+        ...(outputBytes !== undefined ? { output_bytes: outputBytes } : {}),
+        ...(task.endedAt ? { ended_at: task.endedAt } : {}),
+        ...(task.lastError ? { last_error: task.lastError.message } : {}),
+      };
+    });
+    const lines = summaries
+      .map((summary) => {
+        const bytes = 'output_bytes' in summary ? summary.output_bytes : undefined;
+        return `  <task task_id="${summary.task_id}" status="${summary.status}"${bytes !== undefined ? ` output_bytes="${bytes}"` : ''} />`;
+      })
+      .join('\n');
+    const text = `<task_output status="batch">\n${lines}\n</task_output>`;
+    return ok(LocalTaskOutputToolDef.name, text, {
+      task_ids: ids,
+      tasks: summaries,
+      effective_wait_ms: effectiveWaitMs,
+      wait_ms_clamped: waitMsClamped,
+      timed_out: timedOut,
+      ...(signal?.aborted ? { aborted: true } : {}),
+    });
   }
 
   private pollingHint(
@@ -446,6 +519,40 @@ function pollingNoProgressError(
       data,
     },
   );
+}
+
+/** Output bytes the task has produced, when the task kind reports them. */
+function taskOutputBytes(task: BackgroundTask): number | undefined {
+  const bytes = task.metadata?.outputBytes;
+  return typeof bytes === 'number' && bytes >= 0 ? bytes : undefined;
+}
+
+/** Resolves after `ms`, or immediately on abort. */
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (ms <= 0 || signal?.aborted) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(finish, ms);
+    function finish(): void {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', finish);
+      resolve();
+    }
+    signal?.addEventListener('abort', finish, { once: true });
+  });
+}
+
+function taskArgumentMissing(): ToolResult {
+  const text = 'Pass task_id (read one task output) or task_ids (wait on several tasks together).';
+  return {
+    tool_name: LocalTaskOutputToolDef.name,
+    text,
+    content: [{ type: 'text', text }],
+    details: { error: 'TASK_ARGUMENT_MISSING' },
+    isError: true,
+  };
 }
 
 function notFound(

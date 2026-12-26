@@ -14,11 +14,12 @@ export function attachPluginCapabilityAttribution(tools, index)
   const out = []
   for tool of tools
     const name = tool.def.name
-    const relevant =
+    const relevant = (
       index.directTools.has(name) ||
       (name === 'mcp_invoke' && (index.deferredTools.size > 0 || (index.hostReferences?.size ?? 0) > 0)) ||
       (name === 'skill' && index.skills.size > 0) ||
       (name === 'bash' && (index.appProviders?.size ?? 0) > 0)
+    )
     if relevant
       out.push({ ...tool, toolCallProvenanceResolver: resolver })
     else

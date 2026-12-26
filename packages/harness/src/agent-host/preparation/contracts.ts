@@ -403,6 +403,10 @@ export interface ResolvedAdvisorModel {
    * main model is then not offered the `advisor` tool. Absent is tool mode.
    */
   readonly reviewEverySteps?: number;
+  /** Proactive cadence: `step` (default) counts assistant steps, `time` uses wall time. */
+  readonly reviewSchedule?: 'step' | 'time';
+  /** Milliseconds between two time-based proactive reviews. */
+  readonly reviewIntervalMs?: number;
 }
 
 /** A preparation after the harness added the credential of its model. */

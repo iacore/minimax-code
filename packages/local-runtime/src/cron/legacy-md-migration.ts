@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import yaml from 'js-yaml';
+import { Result, Schema } from 'effect';
 import {
   CronConfigSchema,
   CronFrontmatterSchema,
@@ -243,16 +244,16 @@ function parseMdCron(content: string): CronConfig | undefined {
     return undefined;
   }
 
-  const fm = CronFrontmatterSchema.safeParse(parsedYaml);
-  if (!fm.success) return undefined;
+  const fm = Schema.decodeUnknownResult(CronFrontmatterSchema)(parsedYaml);
+  if (Result.isFailure(fm)) return undefined;
 
-  const full = CronConfigSchema.safeParse({ ...fm.data, prompt: body });
-  if (!full.success) return undefined;
+  const full = Schema.decodeUnknownResult(CronConfigSchema)({ ...fm.success, prompt: body });
+  if (Result.isFailure(full)) return undefined;
 
   // Normalize legacy aliases the same way the old FsCronStore did on read:
   //   - session.mode='main' → 'root' (handled by StoredSessionConfigSchema)
   //   - report_to_main (legacy) → report_to_root when canonical is unset
-  const data = full.data;
+  const data = full.success;
   return {
     ...data,
     session: normalizeSessionConfig(data.session),

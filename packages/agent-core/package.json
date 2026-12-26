@@ -75,7 +75,6 @@
     "@earendil-works/pi-coding-agent": "workspace:*",
     "@sinclair/typebox": "^0.34.0",
     "mediabunny": "1.64.0",
-    "zod": "^3",
     "typebox": "1.1.38"
   },
   "devDependencies": {

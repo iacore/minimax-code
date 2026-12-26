@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { extractMcodeToolsArtifact, MCODE_TOOLS_ARTIFACT } from '../scripts/lib/mcode-tools-artifact.mjs';
 
@@ -53,22 +54,37 @@ test('the built image preview worker processes a synthetic PNG and exits cleanly
   assert.deepEqual([...Buffer.from(preview, 'base64').subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
 });
 
-test('the built PTC QuickJS worker runs a program with a tool call', { timeout: 15000 }, async (t) => {
-  const { Worker } = await import('node:worker_threads');
-  const worker = new Worker(new URL('../dist/quickjs-worker.js', import.meta.url));
-  t.after(() => worker.terminate());
+test('the built PTC bun guest runs a program with a tool call', { timeout: 15000 }, async (t) => {
+  const child = spawn(
+    process.env.BUN_BIN ?? 'bun',
+    [fileURLToPath(new URL('../dist/bun-worker.js', import.meta.url))],
+    { stdio: ['pipe', 'pipe', 'pipe'] },
+  );
+  t.after(() => child.kill());
   const result = await new Promise((resolve, reject) => {
-    worker.once('error', reject);
-    worker.on('message', (message) => {
+    child.once('error', reject);
+    createInterface({ input: child.stdout }).on('line', (line) => {
+      if (!line.trim()) return;
+      const message = JSON.parse(line);
       if (message.type === 'ready') {
-        worker.postMessage({
-          type: 'start',
-          code: 'const r = await tools.echo({ n: 41 }); return r.n + 1;',
-          toolNames: ['echo'],
-          limits: { maxConsoleBytes: 1024, maxHeapBytes: 32 * 1024 * 1024, maxComputeMs: 5000, maxToolCalls: 4 },
-        });
+        child.stdin.write(
+          JSON.stringify({
+            type: 'start',
+            code: 'const r = await tools.echo({ n: 41 }); return r.n + 1;',
+            toolNames: ['echo'],
+            limits: {
+              maxConsoleBytes: 1024,
+              maxHeapBytes: 32 * 1024 * 1024,
+              maxComputeMs: 5000,
+              maxToolCalls: 4,
+              maxBridgeMessageBytes: 1024 * 1024,
+            },
+          }) + '\n',
+        );
       } else if (message.type === 'tool_call') {
-        worker.postMessage({ type: 'tool_result', requestId: message.requestId, resultJson: message.argsJson });
+        child.stdin.write(
+          JSON.stringify({ type: 'tool_result', requestId: message.requestId, resultJson: message.argsJson }) + '\n',
+        );
       } else if (message.type === 'completed' || message.type === 'failed') {
         resolve(message);
       }
@@ -78,22 +94,34 @@ test('the built PTC QuickJS worker runs a program with a tool call', { timeout: 
   assert.equal(result.valueJson, '42');
 });
 
-test('the built Browser program QuickJS worker runs a program and exits cleanly', { timeout: 15000 }, async (t) => {
-  const { Worker } = await import('node:worker_threads');
-  const worker = new Worker(new URL('../dist/browser-program-worker.js', import.meta.url));
-  t.after(() => worker.terminate());
-  const result = await new Promise((resolve, reject) => {
-    worker.once('error', reject);
-    worker.on('message', (message) => {
+test('the built Browser program bun guest runs a program and exits cleanly', { timeout: 15000 }, async (t) => {
+  const child = spawn(
+    process.env.BUN_BIN ?? 'bun',
+    [fileURLToPath(new URL('../dist/browser-program-worker.js', import.meta.url))],
+    { stdio: ['pipe', 'pipe', 'pipe'] },
+  );
+  t.after(() => child.kill());
+  const done = new Promise((resolve, reject) => {
+    child.once('error', reject);
+    createInterface({ input: child.stdout }).on('line', (line) => {
+      if (!line.trim()) return;
+      const message = JSON.parse(line);
       if (message.type === 'done') resolve(message);
     });
-    worker.postMessage({
+  });
+  child.stdin.write(
+    JSON.stringify({
       type: 'start',
       code: 'return 6 * 7;',
       maxHeapBytes: 32 * 1024 * 1024,
       deadlineAt: Date.now() + 5000,
-    });
-  });
+    }) + '\n',
+  );
+  const result = await done;
   assert.equal(result.ok, true, JSON.stringify(result.error));
   assert.equal(result.valueJson, '42');
+  // SIGTERM ends the one-program guest cleanly.
+  const exited = new Promise((resolve) => child.once('exit', (code) => resolve(code)));
+  child.kill('SIGTERM');
+  assert.equal(await exited, 0);
 });

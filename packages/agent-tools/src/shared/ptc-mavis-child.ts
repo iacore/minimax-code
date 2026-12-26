@@ -1,6 +1,6 @@
 import type { RuntimeTool, ToolDefinition, ToolResult } from '@mavis/agent-core/tools';
 import type { TSchema } from '@sinclair/typebox';
-import { z } from 'zod';
+import type { AST } from 'effect/SchemaAST';
 
 /**
  * Shared PTC mavis split machinery: what a `mavis_*` run_code tool stands for,
@@ -126,83 +126,151 @@ export function describeProperties(
   return schema;
 }
 
+type ObjectsAst = Extract<AST, { _tag: 'Objects' }>;
+type ArraysAst = Extract<AST, { _tag: 'Arrays' }>;
+type LiteralAst = Extract<AST, { _tag: 'Literal' }>;
+type CheckAst = ObjectsAst['checks'] extends readonly (infer T)[] | undefined ? T : never;
+
 /**
- * zod (v3) to JSON Schema for exactly the constructs of the mavis command
+ * Effect Schema to JSON Schema for exactly the constructs of the mavis command
  * schemas. Anything else throws, so a schema change that this cannot express
  * fails the unit test instead of drifting from what the executor accepts.
  * Refinements (cross-field rules such as mcp update's) cannot be expressed;
  * the tool description states them and the executor still enforces them.
  */
-export function zodToJsonSchema(schema: z.ZodTypeAny): JsonSchema {
-  if (schema instanceof z.ZodEffects) {
-    if (schema._def.effect.type !== 'refinement') throw unsupported('a transform');
-    return zodToJsonSchema(schema._def.schema);
-  }
-  if (schema instanceof z.ZodObject) return objectSchema(schema);
-  if (schema instanceof z.ZodString) return stringSchema(schema);
-  if (schema instanceof z.ZodNumber) return numberSchema(schema);
-  if (schema instanceof z.ZodBoolean) return { type: 'boolean' };
-  if (schema instanceof z.ZodNull) return { type: 'null' };
-  if (schema instanceof z.ZodEnum) return { type: 'string', enum: [...schema.options] };
-  if (schema instanceof z.ZodLiteral) return { const: schema.value };
-  if (schema instanceof z.ZodArray)
-    return { type: 'array', items: zodToJsonSchema(schema.element) };
-  if (schema instanceof z.ZodRecord) {
-    if (!(schema.keySchema instanceof z.ZodString)) throw unsupported('a non-string record key');
-    return { type: 'object', additionalProperties: zodToJsonSchema(schema.valueSchema) };
-  }
-  if (schema instanceof z.ZodUnion || schema instanceof z.ZodDiscriminatedUnion) {
-    const options = schema.options as readonly z.ZodTypeAny[];
-    return { anyOf: options.map((option) => zodToJsonSchema(option)) };
-  }
-  throw unsupported(schema.constructor.name);
+export function schemaToJsonSchema(schema: { readonly ast: AST }): JsonSchema {
+  return emitAst(schema.ast);
 }
 
-function objectSchema(schema: z.ZodObject<z.ZodRawShape>): JsonSchema {
-  if (!(schema._def.catchall instanceof z.ZodNever)) throw unsupported('an object catchall');
+function emitAst(ast: AST): JsonSchema {
+  switch (ast._tag) {
+    case 'Objects':
+      return emitObjects(ast);
+    case 'String':
+      return emitChecks(ast.checks, { type: 'string' });
+    case 'Number':
+      return emitChecks(ast.checks, { type: 'number' });
+    case 'Boolean':
+      return { type: 'boolean' };
+    case 'Null':
+      return { type: 'null' };
+    case 'Literal':
+      return { const: ast.literal };
+    case 'Arrays':
+      return emitArray(ast);
+    case 'Union':
+      return emitUnion(ast.types);
+    case 'Unknown':
+    case 'Any':
+      return {};
+    default:
+      throw unsupported(ast._tag);
+  }
+}
+
+function emitObjects(ast: ObjectsAst): JsonSchema {
   const properties: Record<string, JsonSchema> = {};
   const required: string[] = [];
-  for (const [key, value] of Object.entries(schema.shape)) {
-    const field = value as z.ZodTypeAny;
-    const optional = field instanceof z.ZodOptional;
-    properties[key] = zodToJsonSchema(optional ? field.unwrap() : field);
-    if (!optional) required.push(key);
+  for (const prop of ast.propertySignatures) {
+    const name = prop.name as string;
+    const optional = prop.type.context?.isOptional === true;
+    const members = optional
+      ? unionMembers(prop.type).filter((member) => member._tag !== 'Undefined')
+      : unionMembers(prop.type);
+    properties[name] =
+      members.length === 1 ? emitAst(members[0]!) : emitUnion(members);
+    if (!optional) required.push(name);
   }
-  // zod strips unknown keys of a non-strict object, so they are accepted, not rejected.
+  const additional = restSchema(ast);
+  if (ast.propertySignatures.length === 0 && additional !== undefined) {
+    return { type: 'object', additionalProperties: additional };
+  }
+  const strict = ((ast.annotations ?? {}) as Record<string, unknown>).mavisStrict === true;
   return {
     type: 'object',
     properties,
     ...(required.length > 0 ? { required } : {}),
-    ...(schema._def.unknownKeys === 'strict' ? { additionalProperties: false } : {}),
+    ...(strict
+      ? { additionalProperties: false }
+      : additional !== undefined
+        ? { additionalProperties: additional }
+        : {}),
   };
 }
 
-function stringSchema(schema: z.ZodString): JsonSchema {
-  const result: JsonSchema = { type: 'string' };
-  for (const check of schema._def.checks) {
-    if (check.kind === 'min') result.minLength = check.value;
-    else if (check.kind === 'max') result.maxLength = check.value;
-    // A transform, not a constraint: JSON Schema has no way to say it, and the
-    // executor still trims. The argument's own line says so where it matters.
-    else if (check.kind === 'trim') continue;
-    else throw unsupported(`string check ${check.kind}`);
-  }
-  return result;
+/** The index signature as JSON Schema; undefined keeps the object open. */
+function restSchema(ast: ObjectsAst): JsonSchema | false | undefined {
+  const signature = ast.indexSignatures[0];
+  if (!signature) return undefined;
+  if (signature.type._tag === 'Never') return false;
+  if (signature.type._tag === 'Unknown' || signature.type._tag === 'Any') return undefined;
+  return emitAst(signature.type);
 }
 
-function numberSchema(schema: z.ZodNumber): JsonSchema {
-  const result: JsonSchema = { type: 'number' };
-  for (const check of schema._def.checks) {
-    if (check.kind === 'int') result.type = 'integer';
-    else if (check.kind === 'min')
-      result[check.inclusive ? 'minimum' : 'exclusiveMinimum'] = check.value;
-    else if (check.kind === 'max')
-      result[check.inclusive ? 'maximum' : 'exclusiveMaximum'] = check.value;
-    else throw unsupported(`number check ${check.kind}`);
+function emitUnion(types: readonly AST[]): JsonSchema {
+  if (types.every((member) => member._tag === 'Literal' && typeof member.literal === 'string')) {
+    return { type: 'string', enum: types.map((member) => (member as LiteralAst).literal) };
   }
-  return result;
+  return { anyOf: types.map(emitAst) };
+}
+
+function unionMembers(ast: AST): readonly AST[] {
+  return ast._tag === 'Union' ? ast.types : [ast];
+}
+
+function emitArray(ast: ArraysAst): JsonSchema {
+  const item =
+    ast.elements.length === 0 && ast.rest.length === 1 ? ast.rest[0] : undefined;
+  if (!item) throw unsupported('a tuple');
+  return emitChecks(ast.checks, { type: 'array', items: emitAst(item) }, true);
+}
+
+function emitChecks(
+  checks: readonly CheckAst[] | undefined,
+  schema: JsonSchema,
+  arrayLength = false,
+): JsonSchema {
+  for (const check of checks ?? []) applyCheck(check, schema, arrayLength);
+  return schema;
+}
+
+function applyCheck(check: CheckAst, schema: JsonSchema, arrayLength: boolean): void {
+  const annotations = (check as { annotations?: Record<string, unknown> }).annotations;
+  const representation = annotations?.representation as
+    | { id?: string; payload?: Record<string, unknown> | null }
+    | undefined;
+  const id = representation?.id;
+  const payload = representation?.payload;
+  switch (id) {
+    case 'effect/schema/isInt':
+      schema.type = 'integer';
+      return;
+    case 'effect/schema/isMinLength':
+      schema[arrayLength ? 'minItems' : 'minLength'] = payload?.minLength;
+      return;
+    case 'effect/schema/isMaxLength':
+      schema[arrayLength ? 'maxItems' : 'maxLength'] = payload?.maxLength;
+      return;
+    case 'effect/schema/isPattern':
+      schema.pattern = payload?.source;
+      return;
+    case 'effect/schema/isGreaterThan':
+      schema.exclusiveMinimum = payload?.exclusiveMinimum;
+      return;
+    case 'effect/schema/isGreaterThanOrEqualTo':
+      schema.minimum = payload?.minimum;
+      return;
+    case 'effect/schema/isLessThan':
+      schema.exclusiveMaximum = payload?.exclusiveMaximum;
+      return;
+    case 'effect/schema/isLessThanOrEqualTo':
+      schema.maximum = payload?.maximum;
+      return;
+    default:
+      return;
+  }
 }
 
 function unsupported(construct: string): Error {
-  return new Error(`zodToJsonSchema: ${construct} is not supported`);
+  return new Error(`schemaToJsonSchema: ${construct} is not supported`);
 }

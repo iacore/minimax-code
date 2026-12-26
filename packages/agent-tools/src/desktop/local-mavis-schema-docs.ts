@@ -1,5 +1,5 @@
 /**
- * Argument documentation for a tool whose schema is a command's zod schema
+ * Argument documentation for a tool whose schema is a command's schema
  * converted to JSON Schema: the schema says the shape, this says what each
  * argument means. Shared by the namespaced mavis tools and the coordinator's
  * own tools.

@@ -1,4 +1,5 @@
-import { z } from 'zod';
+import { Schema } from 'effect';
+import type { AST } from 'effect/SchemaAST';
 
 import type {
   LocalMavisAgentAdapter,
@@ -45,16 +46,60 @@ export interface LocalMavisCommandContext {
   currentModel?: string;
 }
 
-export type LocalMavisCommandHandler<T extends z.ZodTypeAny = z.ZodTypeAny> = (
+export type CommandSchema = Schema.ConstraintDecoder<unknown>;
+
+export type LocalMavisCommandHandler<T extends Schema.Top = any> = (
   ctx: LocalMavisCommandContext,
-  args: z.infer<T>,
+  args: T['Type'],
   signal?: AbortSignal,
 ) => Promise<LocalMavisOutput>;
 
-export const optionalString = z.string().optional();
-export const optionalNumber = z.number().int().nonnegative().optional();
-export const optionalBoolean = z.boolean().optional();
-export const idString = z.string().min(1, 'ID must be a non-empty string');
+export const optionalString = Schema.optional(Schema.String);
+export const optionalNumber = Schema.optional(
+  Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
+);
+export const optionalBoolean = Schema.optional(Schema.Boolean);
+export const idString = Schema.String.check(
+  Schema.isMinLength(1, { message: 'ID must be a non-empty string' }),
+);
+
+const STRICT_PARSE_OPTIONS = { errors: 'all', onExcessProperty: 'error' } as const;
+const OPEN_PARSE_OPTIONS = { errors: 'all' } as const;
+
+/** A struct that rejects unknown keys. */
+export function strictObject<Fields extends Schema.Struct.Fields>(fields: Fields) {
+  return Schema.Struct(fields).annotate({ mavisStrict: true });
+}
+
+/** A struct with no fields that rejects every key. */
+export const emptyStrictObject = Schema.Record(Schema.String, Schema.Never);
+
+/** True when the schema or a nested member is a strict object. */
+export function isClosedSchema(ast: AST): boolean {
+  switch (ast._tag) {
+    case 'Objects':
+      if (((ast.annotations ?? {}) as Record<string, unknown>).mavisStrict === true) return true;
+      return (
+        ast.propertySignatures.some((prop) => isClosedSchema(prop.type)) ||
+        ast.indexSignatures.some((signature) => isClosedSchema(signature.type))
+      );
+    case 'Union':
+      return ast.types.some(isClosedSchema);
+    case 'Arrays':
+      return [...ast.elements, ...ast.rest].some(isClosedSchema);
+    default:
+      return false;
+  }
+}
+
+/** Decodes command arguments, collecting every issue and rejecting excess keys on closed schemas. */
+export function decodeCommandArgs<S extends Schema.ConstraintDecoder<unknown>>(
+  schema: S,
+  input: unknown,
+) {
+  const options = isClosedSchema(schema.ast) ? STRICT_PARSE_OPTIONS : OPEN_PARSE_OPTIONS;
+  return Schema.decodeUnknownResult(schema, options)(input);
+}
 
 export function success(command: string, response: unknown): LocalMavisSuccess {
   return { ok: true, command, response };

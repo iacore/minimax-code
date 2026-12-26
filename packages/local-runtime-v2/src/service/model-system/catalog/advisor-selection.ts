@@ -34,6 +34,10 @@ export interface ResolvedAdvisorModel {
   readonly maxOutputTokens: number;
   /** Proactive mode only: assistant steps between two reviews; the Turn then offers no tool. */
   readonly reviewEverySteps?: number;
+  /** Proactive cadence: `step` (default) counts assistant steps, `time` uses wall time. */
+  readonly reviewSchedule?: 'step' | 'time';
+  /** Milliseconds between two time-based proactive reviews. */
+  readonly reviewIntervalMs?: number;
 }
 
 /** A stored parameter an execution read set aside because the model no longer accepts it. */

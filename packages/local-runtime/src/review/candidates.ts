@@ -1,7 +1,7 @@
 
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { z } from 'zod';
+import { Result, Schema } from 'effect';
 
 import {
   createReviewAnchor,
@@ -25,111 +25,104 @@ import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 const execFileAsync = promisify(execFile);
 
-const lineTargetSchema = z
-  .object({
-    type: z.literal('line-range'),
-    path: z.string().min(1),
-    side: z.enum(['old', 'new']),
-    startLine: z.number().int().positive(),
-    endLine: z.number().int().positive(),
-  })
-  .strict()
-  .refine((value) => value.endLine >= value.startLine, {
-    message: 'endLine must be greater than or equal to startLine',
-  });
+const STRICT_DECODE = { onExcessProperty: 'error', errors: 'all' } as const;
 
-const fileTargetSchema = z
-  .object({
-    type: z.literal('file'),
-    path: z.string().min(1),
-    state: z.literal('deleted'),
-  })
-  .strict();
+const lineTargetSchema = Schema.Struct({
+  type: Schema.Literal('line-range'),
+  path: Schema.String.check(Schema.isMinLength(1)),
+  side: Schema.Literals(['old', 'new']),
+  startLine: Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0)),
+  endLine: Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0)),
+}).check(
+  Schema.makeFilter((value) =>
+    value.endLine >= value.startLine
+      ? undefined
+      : { path: [], issue: 'endLine must be greater than or equal to startLine' },
+  ),
+);
 
-const relatedChangeSchema = z
-  .object({
-    path: z.string().min(1),
-    side: z.enum(['old', 'new']),
-    startLine: z.number().int().positive(),
-    endLine: z.number().int().positive(),
-  })
-  .strict()
-  .refine((value) => value.endLine >= value.startLine, {
-    message: 'endLine must be greater than or equal to startLine',
-  });
+const fileTargetSchema = Schema.Struct({
+  type: Schema.Literal('file'),
+  path: Schema.String.check(Schema.isMinLength(1)),
+  state: Schema.Literal('deleted'),
+});
 
-const findingSchema = z
-  .object({
-    priority: z.enum(['P0', 'P1', 'P2', 'P3']),
-    target: z.union([lineTargetSchema, fileTargetSchema]),
-    relatedChange: relatedChangeSchema.optional(),
-    title: z.string(),
-    content: z.string(),
-  })
-  .strict();
+const relatedChangeSchema = Schema.Struct({
+  path: Schema.String.check(Schema.isMinLength(1)),
+  side: Schema.Literals(['old', 'new']),
+  startLine: Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0)),
+  endLine: Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0)),
+}).check(
+  Schema.makeFilter((value) =>
+    value.endLine >= value.startLine
+      ? undefined
+      : { path: [], issue: 'endLine must be greater than or equal to startLine' },
+  ),
+);
 
-const reviewCandidateSchema = z.discriminatedUnion('verdict', [
-  z
-    .object({
-      type: z.literal('code_review_candidates'),
-      version: z.literal(2),
-      summary: z.string(),
-      verdict: z.literal('pass'),
-      findings: z.array(z.unknown()).length(0),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('code_review_candidates'),
-      version: z.literal(2),
-      summary: z.string(),
-      verdict: z.literal('needs-changes'),
-      findings: z.array(z.unknown()).min(1),
-    })
-    .strict(),
+const findingSchema = Schema.Struct({
+  priority: Schema.Literals(['P0', 'P1', 'P2', 'P3']),
+  target: Schema.Union([lineTargetSchema, fileTargetSchema]),
+  relatedChange: Schema.optional(relatedChangeSchema),
+  title: Schema.String,
+  content: Schema.String,
+});
+
+const reviewCandidateSchema = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal('code_review_candidates'),
+    version: Schema.Literal(2),
+    summary: Schema.String,
+    verdict: Schema.Literal('pass'),
+    findings: Schema.Array(Schema.Unknown).check(Schema.isMaxLength(0)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal('code_review_candidates'),
+    version: Schema.Literal(2),
+    summary: Schema.String,
+    verdict: Schema.Literal('needs-changes'),
+    findings: Schema.Array(Schema.Unknown).check(Schema.isMinLength(1)),
+  }),
 ]);
 
-const correctionSchema = z.discriminatedUnion('action', [
-  z
-    .object({
-      candidateKey: z.string().regex(/^finding_\d+$/u),
-      action: z.literal('replace'),
-      finding: z.unknown(),
-    })
-    .strict(),
-  z
-    .object({
-      candidateKey: z.string().regex(/^finding_\d+$/u),
-      action: z.literal('drop'),
-    })
-    .strict(),
+const candidateKeySchema = Schema.String.check(Schema.isPattern(/^finding_\d+$/u));
+const correctionSchema = Schema.Union([
+  Schema.Struct({
+    candidateKey: candidateKeySchema,
+    action: Schema.Literal('replace'),
+    finding: Schema.Unknown,
+  }),
+  Schema.Struct({
+    candidateKey: candidateKeySchema,
+    action: Schema.Literal('drop'),
+  }),
 ]);
 
-const correctionsSchema = z
-  .object({
-    type: z.literal('code_review_candidate_corrections'),
-    version: z.literal(1),
-    corrections: z.array(correctionSchema).min(1),
-  })
-  .strict()
-  .superRefine((value, context) => {
+const correctionsSchema = Schema.Struct({
+  type: Schema.Literal('code_review_candidate_corrections'),
+  version: Schema.Literal(1),
+  corrections: Schema.Array(correctionSchema).check(Schema.isMinLength(1)),
+}).check(
+  Schema.makeFilter((value) => {
+    const issues: Array<{ path: ReadonlyArray<PropertyKey>; issue: string }> = [];
     const keys = new Set<string>();
     for (const correction of value.corrections) {
       if (keys.has(correction.candidateKey)) {
-        context.addIssue({
-          code: z.ZodIssueCode.custom,
+        issues.push({
           path: ['corrections'],
-          message: `Duplicate candidateKey: ${correction.candidateKey}`,
+          issue: `Duplicate candidateKey: ${correction.candidateKey}`,
         });
       }
       keys.add(correction.candidateKey);
     }
-  });
+    return issues.length > 0 ? issues : undefined;
+  }),
+);
 
-export type ReviewCandidates = z.infer<typeof reviewCandidateSchema>;
+export type ReviewCandidates = Schema.Schema.Type<typeof reviewCandidateSchema>;
 export type ReviewChangeCandidates = Extract<ReviewCandidates, { verdict: 'needs-changes' }>;
-export type ReviewFindingCandidate = z.infer<typeof findingSchema>;
-export type ReviewCandidateCorrections = z.infer<typeof correctionsSchema>;
+export type ReviewFindingCandidate = Schema.Schema.Type<typeof findingSchema>;
+export type ReviewCandidateCorrections = Schema.Schema.Type<typeof correctionsSchema>;
 
 export interface ReviewProjectionContext {
   workspace: string;
@@ -176,11 +169,15 @@ export interface ReviewCorrectionApplication {
 }
 
 export function parseReviewCandidateText(text: string): ReviewCandidates {
-  return reviewCandidateSchema.parse(parseReviewCandidateXml(text));
+  return Schema.decodeUnknownSync(reviewCandidateSchema, STRICT_DECODE)(
+    parseReviewCandidateXml(text),
+  );
 }
 
 export function parseReviewCandidateCorrections(text: string): ReviewCandidateCorrections {
-  return correctionsSchema.parse(parseReviewCandidateCorrectionsXml(text));
+  return Schema.decodeUnknownSync(correctionsSchema, STRICT_DECODE)(
+    parseReviewCandidateCorrectionsXml(text),
+  );
 }
 
 export async function parseAndProjectReviewCandidates(
@@ -211,8 +208,8 @@ export async function projectReviewCandidates(
   const invalid: InvalidReviewFinding[] = [];
   for (const [index, rawFinding] of candidates.findings.entries()) {
     const candidateKey = `finding_${index + 1}`;
-    const parsed = findingSchema.safeParse(rawFinding);
-    if (!parsed.success) {
+    const parsed = Schema.decodeUnknownResult(findingSchema, STRICT_DECODE)(rawFinding);
+    if (Result.isFailure(parsed)) {
       const xmlParseError = getReviewCandidateFindingParseError(rawFinding);
       invalid.push({
         candidateKey,
@@ -223,9 +220,7 @@ export async function projectReviewCandidates(
           error: new Error(
             xmlParseError
               ? `Invalid finding schema: ${xmlParseError}`
-              : `Invalid finding schema: ${parsed.error.issues
-                  .map((issue) => `${issue.path.join('.') || 'finding'}: ${issue.message}`)
-                  .join('; ')}`,
+              : `Invalid finding schema: ${parsed.failure.message}`,
           ),
         }),
       });
@@ -233,7 +228,7 @@ export async function projectReviewCandidates(
     }
 
     try {
-      annotations.push(await projectReviewFinding(parsed.data, context));
+      annotations.push(await projectReviewFinding(parsed.success, context));
     } catch (error) {
       invalid.push({
         candidateKey,
@@ -275,13 +270,13 @@ export async function applyReviewCandidateCorrections(
       explicitlyDropped += 1;
       continue;
     }
-    const parsed = findingSchema.safeParse(correction.finding);
-    if (!parsed.success) {
+    const parsed = Schema.decodeUnknownResult(findingSchema, STRICT_DECODE)(correction.finding);
+    if (Result.isFailure(parsed)) {
       failedCorrections += 1;
       continue;
     }
     try {
-      annotations.push(await projectReviewFinding(parsed.data, context));
+      annotations.push(await projectReviewFinding(parsed.success, context));
     } catch {
       failedCorrections += 1;
     }

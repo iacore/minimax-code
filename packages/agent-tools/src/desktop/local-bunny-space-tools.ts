@@ -5,7 +5,7 @@ import type { BunnyMavisCommandName } from './local-mavis-bunny.js';
 import { BUNNY_MAVIS_COMMAND_SCHEMAS, SPACE_CONTEXT_SUMMARY_MAX } from './local-mavis-bunny.js';
 import { BUNNY_MAVIS_COMMAND_DOCS, mavisRecoveryInstruction } from './local-mavis-commands.js';
 import { describeProperties } from './local-mavis-schema-docs.js';
-import { zodToJsonSchema } from './local-mavis-ptc.js';
+import { schemaToJsonSchema } from './local-mavis-ptc.js';
 import {
   dispatchBunnyCommand,
   endsTurnAfterWrite,
@@ -22,7 +22,7 @@ import type {
  * The task-space coordinator's (Bunny's) own operations, one top-level tool each.
  *
  * They used to be subcommands of the composite mavis tool, which no Agent lists
- * any more. Each tool keeps its operation's zod schema (converted to the JSON
+ * any more. Each tool keeps its operation's schema (converted to the JSON
  * Schema the model reads), its handler and its { ok, command, ... } result, so a
  * call behaves exactly as the subcommand did.
  *
@@ -177,13 +177,13 @@ export function buildLocalBunnySpaceTools(
 
 let cachedSchemas: ReadonlyMap<string, ToolDefinition['schema']> | undefined;
 
-/** The operation's zod schema as JSON Schema, with one line per argument. */
+/** The operation's schema as JSON Schema, with one line per argument. */
 function toolSchema(spec: BunnySpaceToolSpec): ToolDefinition['schema'] {
   cachedSchemas ??= new Map(
     BUNNY_SPACE_TOOL_SPECS.map((entry) => [
       entry.name,
       describeProperties(
-        zodToJsonSchema(BUNNY_MAVIS_COMMAND_SCHEMAS[entry.command]),
+        schemaToJsonSchema(BUNNY_MAVIS_COMMAND_SCHEMAS[entry.command]),
         entry.name,
         entry.fields,
       ) as ToolDefinition['schema'],

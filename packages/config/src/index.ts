@@ -34,6 +34,7 @@ export {
   parseAdvisorRemotePolicy,
   resolveAdvisorJoin,
   resolveAdvisorReviewEverySteps,
+  resolveAdvisorReviewTiming,
   type AdvisorJoin,
   type AdvisorMode,
   type AdvisorRemotePolicy,

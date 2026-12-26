@@ -206,11 +206,16 @@ async function runProgram(
     new (...args: string[]) => (
       ...args: unknown[]
     ) => Promise<unknown>;
-  const program = new AsyncFunction('tools', 'store', 'load', 'console', message.code);
+  // Named JSON values from the call, exposed as a frozen read-only global.
+  const inputs = Object.freeze(
+    (message.inputsJson ? JSON.parse(message.inputsJson) : {}) as Record<string, unknown>,
+  );
+  const program = new AsyncFunction('tools', 'store', 'load', 'console', 'inputs', message.code);
   let value: unknown;
   try {
-    value = await program(tools, store, load, consoleObject);
+    value = await program(tools, store, load, consoleObject, inputs);
   } finally {
+    globalThis.inputs = inputs;
     if (hasStore) {
       globalThis.tools = tools;
       globalThis.store = store;

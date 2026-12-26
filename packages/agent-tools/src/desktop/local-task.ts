@@ -6,6 +6,8 @@ import {
 } from '@mavis/agent-core/tools';
 import type { AgentToolUpdateCallback } from '@earendil-works/pi-agent-core';
 
+import { isCoordinatorAgent } from '@mavis/shared/agent-coordination';
+
 import { LocalTaskToolDef, type LocalTaskToolInput } from './builtin-defs.js';
 import { formatLocalTaskParentReport } from './task-verification.js';
 import type {
@@ -46,10 +48,18 @@ export class LocalTaskTool implements ToolImpl<
       };
     }
 
+    // A helper verifier launched from the coordinator's main conversation never
+    // blocks it: verification always runs in the background, even when the call
+    // asks for the foreground (run_in_background: false).
+    const verifierFromCoordinator =
+      input.agent_name === 'verifier' &&
+      isCoordinatorAgent(ctx.coordination) &&
+      ctx.canConsumeBackgroundTaskOutput === true;
     const runInBackground =
-      input.run_in_background === undefined
+      verifierFromCoordinator ||
+      (input.run_in_background === undefined
         ? ctx.canConsumeBackgroundTaskOutput === true
-        : input.run_in_background;
+        : input.run_in_background);
     if (runInBackground) {
       const started = await this.adapter.startBackground(ctx, input, signal);
       if (started.status !== 'started' || !started.taskId) {

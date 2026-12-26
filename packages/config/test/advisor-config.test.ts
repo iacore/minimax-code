@@ -8,9 +8,67 @@ import {
   resolveAdvisorEnabled,
   resolveAdvisorJoin,
   resolveAdvisorReviewEverySteps,
+  resolveAdvisorReviewTiming,
   type AdvisorSwitchConfigView,
 } from '../src/advisor-config.js';
 import { withEffectiveAdvisor } from '../src/advisor-switch.js';
+
+describe('resolveAdvisorReviewTiming', () => {
+  it('returns undefined in tool mode', () => {
+    expect(resolveAdvisorReviewTiming({})).toBeUndefined();
+    expect(resolveAdvisorReviewTiming({ advisor: { mode: 'tool' } })).toBeUndefined();
+  });
+
+  it('defaults to step-based reviews with the built-in interval', () => {
+    expect(resolveAdvisorReviewTiming({ advisor: { mode: 'proactive' } })).toEqual({
+      reviewEverySteps: 10,
+      reviewSchedule: 'step',
+      reviewIntervalMs: 240_000,
+    });
+  });
+
+  it('honors time-based scheduling and a custom interval', () => {
+    expect(
+      resolveAdvisorReviewTiming({
+        advisor: { mode: 'proactive', reviewSchedule: 'time', reviewIntervalMs: 60_000 },
+      }),
+    ).toEqual({
+      reviewEverySteps: 10,
+      reviewSchedule: 'time',
+      reviewIntervalMs: 60_000,
+    });
+  });
+
+  it('ignores invalid schedule and interval values', () => {
+    expect(
+      resolveAdvisorReviewTiming({
+        advisor: { mode: 'proactive', reviewSchedule: 'weekly', reviewIntervalMs: 0 },
+      }),
+    ).toEqual({
+      reviewEverySteps: 10,
+      reviewSchedule: 'step',
+      reviewIntervalMs: 240_000,
+    });
+  });
+});
+
+describe('parseAdvisorConfigFields review timing', () => {
+  it('keeps reviewSchedule and reviewIntervalMs', () => {
+    expect(
+      parseAdvisorConfigFields({
+        advisor: { mode: 'proactive', reviewSchedule: 'time', reviewIntervalMs: 90_000 },
+      }).advisor,
+    ).toEqual({ mode: 'proactive', reviewSchedule: 'time', reviewIntervalMs: 90_000 });
+  });
+
+  it('drops malformed timing fields without dropping the mode', () => {
+    expect(
+      parseAdvisorConfigFields({
+        advisor: { mode: 'proactive', reviewSchedule: 'hourly', reviewIntervalMs: 'fast' },
+      }).advisor,
+    ).toEqual({ mode: 'proactive' });
+  });
+});
 
 const PRESET = 'cn-prod';
 const OFFICIAL = {
@@ -153,19 +211,25 @@ describe('resolveAdvisorJoin', () => {
     expect(resolveAdvisorJoin(undefined, undefined)).toEqual({
       mode: 'tool',
       reviewEverySteps: ADVISOR_REVIEW_DEFAULT_EVERY_STEPS,
+      reviewSchedule: 'step',
+      reviewIntervalMs: 240_000,
     });
   });
 
   it('fills each field the user never chose from the policy', () => {
-    expect(resolveAdvisorJoin({}, remote)).toEqual({ mode: 'proactive', reviewEverySteps: 4 });
+    expect(resolveAdvisorJoin({}, remote)).toEqual({ mode: 'proactive', reviewEverySteps: 4, reviewSchedule: 'step', reviewIntervalMs: 240_000 });
     // Choosing only the mode keeps the policy's interval, and the other way round.
     expect(resolveAdvisorJoin({ mode: 'proactive' }, { defaultReviewEverySteps: 7 })).toEqual({
       mode: 'proactive',
       reviewEverySteps: 7,
+      reviewSchedule: 'step',
+      reviewIntervalMs: 240_000,
     });
     expect(resolveAdvisorJoin({ reviewEverySteps: 3 }, remote)).toEqual({
       mode: 'proactive',
       reviewEverySteps: 3,
+      reviewSchedule: 'step',
+      reviewIntervalMs: 240_000,
     });
   });
 
@@ -173,6 +237,8 @@ describe('resolveAdvisorJoin', () => {
     expect(resolveAdvisorJoin({ mode: 'tool', reviewEverySteps: 12 }, remote)).toEqual({
       mode: 'tool',
       reviewEverySteps: 12,
+      reviewSchedule: 'step',
+      reviewIntervalMs: 240_000,
     });
   });
 
@@ -180,6 +246,8 @@ describe('resolveAdvisorJoin', () => {
     expect(resolveAdvisorJoin({ enabled: true } as { mode?: unknown }, remote)).toEqual({
       mode: 'proactive',
       reviewEverySteps: 4,
+      reviewSchedule: 'step',
+      reviewIntervalMs: 240_000,
     });
   });
 
@@ -187,11 +255,15 @@ describe('resolveAdvisorJoin', () => {
     expect(resolveAdvisorJoin({ mode: 'often', reviewEverySteps: 0 }, remote)).toEqual({
       mode: 'proactive',
       reviewEverySteps: 4,
+      reviewSchedule: 'step',
+      reviewIntervalMs: 240_000,
     });
     const invalid = { defaultMode: 'often', defaultReviewEverySteps: -1 } as never;
     expect(resolveAdvisorJoin({}, invalid)).toEqual({
       mode: 'tool',
       reviewEverySteps: ADVISOR_REVIEW_DEFAULT_EVERY_STEPS,
+      reviewSchedule: 'step',
+      reviewIntervalMs: 240_000,
     });
   });
 });
@@ -206,7 +278,7 @@ describe('withEffectiveAdvisor', () => {
         { ...base, advisor: { enabled: true } },
         { defaultMode: 'proactive', defaultReviewEverySteps: 5 },
       ).advisor,
-    ).toEqual({ enabled: false, mode: 'proactive', reviewEverySteps: 5 });
+    ).toEqual({ enabled: false, mode: 'proactive', reviewEverySteps: 5, reviewSchedule: 'step', reviewIntervalMs: 240_000 });
   });
 
   it('keeps the built-in default without a policy and the explicit choice over one', () => {
@@ -214,11 +286,13 @@ describe('withEffectiveAdvisor', () => {
       enabled: false,
       mode: 'tool',
       reviewEverySteps: ADVISOR_REVIEW_DEFAULT_EVERY_STEPS,
+      reviewSchedule: 'step',
+      reviewIntervalMs: 240_000,
     });
     expect(
       withEffectiveAdvisor({ ...base, advisor: { mode: 'tool' } }, { defaultMode: 'proactive' })
         .advisor,
-    ).toEqual({ enabled: false, mode: 'tool', reviewEverySteps: ADVISOR_REVIEW_DEFAULT_EVERY_STEPS });
+    ).toEqual({ enabled: false, mode: 'tool', reviewEverySteps: ADVISOR_REVIEW_DEFAULT_EVERY_STEPS, reviewSchedule: 'step', reviewIntervalMs: 240_000 });
   });
 
   it('gives the same answer when an effective snapshot is filled again', () => {

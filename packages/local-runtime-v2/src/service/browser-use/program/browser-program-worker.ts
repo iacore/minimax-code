@@ -20,8 +20,12 @@ const replies = new Map<number, (resultJson: string) => void>();
 let started = false;
 let opRoundTripMs = 0;
 
+// The guest setup deletes globalThis.process to harden the program scope, so the
+// worker keeps its own stdout writer from before that setup runs.
+const writeStdout = process.stdout.write.bind(process.stdout);
+
 function post(message: BrowserProgramOutboundMessage): void {
-  process.stdout.write(`${JSON.stringify(message)}\n`);
+  writeStdout(`${JSON.stringify(message)}\n`);
 }
 
 createInterface({ input: process.stdin }).on('line', (line) => {
@@ -44,8 +48,10 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   resolve(message.resultJson);
 });
 
-process.on('SIGTERM', () => process.exit(0));
-process.on('SIGINT', () => process.exit(0));
+// Captured before the guest setup replaces the `process` global.
+const shutdownExit = process.exit.bind(process);
+process.on('SIGTERM', () => shutdownExit(0));
+process.on('SIGINT', () => shutdownExit(0));
 
 let nextOpId = 0;
 

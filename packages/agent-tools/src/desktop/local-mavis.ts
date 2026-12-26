@@ -8,10 +8,10 @@ import {
   type ToolResult,
 } from '@mavis/agent-core/tools';
 import { createDefaultTokenEstimator } from '@mavis/context-manager';
-import { z } from 'zod';
+import { Result, Schema } from 'effect';
 
 import { normalizeMavisCommand } from '../shared/mavis-operation-classifier.js';
-import { serializeZodIssues } from '../shared/zod-issue-json.js';
+import { serializeSchemaIssues } from '../shared/schema-issue-json.js';
 import {
   CRON_CREATE_ME_REJECTED_MESSAGE,
   isCronDedicatedSessionTarget,
@@ -41,6 +41,7 @@ import {
   LocalMavisCronValidationError,
 } from './local-mavis-cron-adapter.js';
 import {
+  decodeCommandArgs,
   failure,
   idString,
   LocalMavisRuntimeError,
@@ -49,7 +50,9 @@ import {
   optionalNumber,
   optionalString,
   requireSessionAdapter,
+  strictObject,
   success,
+  type CommandSchema,
   type LocalMavisCommandContext,
   type LocalMavisCommandHandler,
   type LocalMavisFailure,
@@ -71,187 +74,186 @@ import type {
 export const DESKTOP_MANAGEMENT_MAX_TOKENS = 16_000;
 const MAVIS_TOKEN_ESTIMATOR = createDefaultTokenEstimator();
 
-const pageParamSchema = z.object({
+const pageParamSchema = Schema.Struct({
   search: optionalString,
   offset: optionalNumber,
   limit: optionalNumber,
   include_primary: optionalBoolean,
 });
 
-const agentGetSchema = z.object({ agent_name: z.string().min(1) });
-const agentCreateSchema = z
-  .object({
-    name: optionalString,
-    display_name: optionalString,
-    system_prompt: optionalString,
-    persona: optionalString,
-    description: optionalString,
-    avatar: optionalString,
-    default_workspace_dir: optionalString,
-  })
-  .refine((value) => Boolean(value.name?.trim()) || Boolean(value.display_name?.trim()), {
-    message: 'agent create requires either `name` or `display_name`',
-  });
-const agentUpdateSchema = z.object({
-  agent_name: z.string().min(1),
+const agentGetSchema = Schema.Struct({ agent_name: Schema.String.check(Schema.isMinLength(1)) });
+const agentCreateSchema = Schema.Struct({
+  name: optionalString,
+  display_name: optionalString,
+  system_prompt: optionalString,
+  persona: optionalString,
+  description: optionalString,
+  avatar: optionalString,
+  default_workspace_dir: optionalString,
+}).check(
+  Schema.makeFilter((value) =>
+    value.name?.trim() || value.display_name?.trim()
+      ? undefined
+      : { path: [], issue: 'agent create requires either `name` or `display_name`' },
+  ),
+);
+const agentUpdateSchema = Schema.Struct({
+  agent_name: Schema.String.check(Schema.isMinLength(1)),
   new_name: optionalString,
   system_prompt: optionalString,
   persona: optionalString,
   description: optionalString,
   avatar: optionalString,
 });
-const agentDeleteSchema = z.object({ agent_name: z.string().min(1) });
-const helpSchema = z.object({});
+const agentDeleteSchema = Schema.Struct({
+  agent_name: Schema.String.check(Schema.isMinLength(1)),
+});
+const helpSchema = Schema.Struct({});
 
-const activeHoursSchema = z
-  .object({
-    start: z.string().regex(/^\d{2}:\d{2}$/, 'start must be HH:MM 24h'),
-    end: z.string().regex(/^\d{2}:\d{2}$/, 'end must be HH:MM 24h'),
-  })
-  .partial();
+const activeHoursSchema = Schema.Struct({
+  start: Schema.optional(
+    Schema.String.check(
+      Schema.isPattern(/^\d{2}:\d{2}$/, { message: 'start must be HH:MM 24h' }),
+    ),
+  ),
+  end: Schema.optional(
+    Schema.String.check(Schema.isPattern(/^\d{2}:\d{2}$/, { message: 'end must be HH:MM 24h' })),
+  ),
+});
 
-const cronSessionSchema = z.discriminatedUnion('mode', [
-  z.object({ mode: z.literal('new') }).strict(),
-  z.object({ mode: z.literal('sessionId'), session_id: idString }).strict(),
+const cronSessionSchema = Schema.Union([
+  strictObject({ mode: Schema.Literal('new') }),
+  strictObject({ mode: Schema.Literal('sessionId'), session_id: idString }),
 ]);
-const cronCreationSessionSchema = z.discriminatedUnion('mode', [
-  z.object({ mode: z.literal('new') }).strict(),
-  z.object({ mode: z.literal('sessionId'), session_id: idString.optional() }).strict(),
+const cronCreationSessionSchema = Schema.Union([
+  strictObject({ mode: Schema.Literal('new') }),
+  strictObject({ mode: Schema.Literal('sessionId'), session_id: Schema.optional(idString) }),
 ]);
 
-const cronListSchema = z.object({
+const cronListSchema = Schema.Struct({
   agent_name: optionalString,
   cursor: optionalString,
   limit: optionalNumber,
 });
-const cronGetSchema = z.object({ cron_id: idString });
+const cronGetSchema = Schema.Struct({ cron_id: idString });
 const cronExecutionFields = {
-  project: z.string().optional(),
-  model: z.string().optional(),
+  project: optionalString,
+  model: optionalString,
 };
-const cronResolveModelSchema = z.object({ model: z.string().trim().min(1) }).strict();
-const cronCreateSchema = z
-  .object({
-    ...cronExecutionFields,
-    space: z
-      .string()
-      .regex(/^[A-Za-z0-9_-]+$/)
-      .optional(),
-    agent_name: optionalString,
-    cron_name: z.string().min(1),
-    schedule: z.string().min(1),
-    prompt: z.string().min(1),
-    timezone: optionalString,
-    active_hours: activeHoursSchema.optional(),
-    session: cronCreationSessionSchema,
-    enabled: optionalBoolean,
-  })
-  .strict()
-  .superRefine(validateCronCreationOwnerInput);
-const cronSelfSchema = z.object({
+const cronResolveModelSchema = strictObject({
+  model: Schema.Trim.check(Schema.isMinLength(1)),
+});
+const cronCreateSchema = strictObject({
+  ...cronExecutionFields,
+  space: Schema.optional(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]+$/))),
+  agent_name: optionalString,
+  cron_name: Schema.String.check(Schema.isMinLength(1)),
+  schedule: Schema.String.check(Schema.isMinLength(1)),
+  prompt: Schema.String.check(Schema.isMinLength(1)),
+  timezone: optionalString,
+  active_hours: Schema.optional(activeHoursSchema),
+  session: cronCreationSessionSchema,
+  enabled: optionalBoolean,
+}).check(Schema.makeFilter(validateCronCreationOwnerInput));
+const cronSelfSchema = Schema.Struct({
   ...cronExecutionFields,
   cron_name: optionalString,
-  every: z.string().min(1),
-  prompt: z.string().min(1),
+  every: Schema.String.check(Schema.isMinLength(1)),
+  prompt: Schema.String.check(Schema.isMinLength(1)),
   timezone: optionalString,
   quiet_on_skip: optionalBoolean,
   session_id: optionalString,
 });
-const cronOnceSchema = z
-  .object({
-    ...cronExecutionFields,
-    space: z
-      .string()
-      .regex(/^[A-Za-z0-9_-]+$/)
-      .optional(),
-    agent_name: optionalString,
-    cron_name: optionalString,
-    after: optionalString,
-    at: z.union([z.string().min(1), z.number()]).optional(),
-    prompt: z.string().min(1),
-    timezone: optionalString,
-    session: cronCreationSessionSchema,
-  })
-  .strict()
-  .superRefine(validateCronCreationOwnerInput);
-const cronUpdateSchema = z
-  .object({
-    ...cronExecutionFields,
-    cron_name: z.string().trim().min(1).optional(),
-    cron_id: idString,
-    schedule: optionalString,
-    prompt: optionalString,
-    timezone: optionalString,
-    active_hours: activeHoursSchema.optional(),
-    session: cronSessionSchema.optional(),
-    enabled: optionalBoolean,
-  })
-  .superRefine((value, refinement) => {
+const cronOnceSchema = strictObject({
+  ...cronExecutionFields,
+  space: Schema.optional(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]+$/))),
+  agent_name: optionalString,
+  cron_name: optionalString,
+  after: optionalString,
+  at: Schema.optional(Schema.Union([Schema.String.check(Schema.isMinLength(1)), Schema.Number])),
+  prompt: Schema.String.check(Schema.isMinLength(1)),
+  timezone: optionalString,
+  session: cronCreationSessionSchema,
+}).check(Schema.makeFilter(validateCronCreationOwnerInput));
+const cronUpdateSchema = Schema.Struct({
+  ...cronExecutionFields,
+  cron_name: Schema.optional(Schema.Trim.check(Schema.isMinLength(1))),
+  cron_id: idString,
+  schedule: optionalString,
+  prompt: optionalString,
+  timezone: optionalString,
+  active_hours: Schema.optional(activeHoursSchema),
+  session: Schema.optional(cronSessionSchema),
+  enabled: optionalBoolean,
+}).check(
+  Schema.makeFilter((value) => {
     // `fixed` 只表达「创建专用会话」。重新指向已有任务不会创建会话,
     // 更新入口只接受真实会话 ID。
-    if (value.session?.mode === 'sessionId' && isCronFixedSessionId(value.session.session_id)) {
-      refinement.addIssue({
-        code: z.ZodIssueCode.custom,
+    const session = value.session;
+    if (session?.mode === 'sessionId' && isCronFixedSessionId(session.session_id)) {
+      return {
         path: ['session', 'session_id'],
-        message:
+        issue:
           '"fixed" is only accepted when creating a task; updating re-points the target to a real session ID',
-      });
+      };
     }
-  });
-const cronDeleteSchema = z.object({ cron_id: idString });
-const cronTriggerSchema = z.object({ cron_id: idString });
-const cronSessionsSchema = z.object({
+    return undefined;
+  }),
+);
+const cronDeleteSchema = Schema.Struct({ cron_id: idString });
+const cronTriggerSchema = Schema.Struct({ cron_id: idString });
+const cronSessionsSchema = Schema.Struct({
   cron_id: idString,
   cursor: optionalString,
   limit: optionalNumber,
 });
 
 const SESSION_SOURCES = ['local', 'ssh', 'rc', 'cloud'] as const;
-const sessionReadSource = z.enum(SESSION_SOURCES).optional();
-const deviceIdArg = idString.optional();
-const sessionListSchema = z.union([
-  z.object({
-    mode: z.literal('peers'),
+const sessionReadSource = Schema.optional(Schema.Literals(SESSION_SOURCES));
+const deviceIdArg = Schema.optional(idString);
+const sessionListSchema = Schema.Union([
+  Schema.Struct({
+    mode: Schema.Literal('peers'),
     session_id: idString,
   }),
-  z.object({
-    mode: z.literal('sessions').optional(),
+  Schema.Struct({
+    mode: Schema.optional(Schema.Literal('sessions')),
     agent_name: optionalString,
     parent_session_id: optionalString,
-    archive_filter: z.enum(['Unarchived', 'Archived']).optional(),
+    archive_filter: Schema.optional(Schema.Literals(['Unarchived', 'Archived'])),
     cursor: optionalString,
     limit: optionalNumber,
     source: sessionReadSource,
     device_id: deviceIdArg,
   }),
 ]);
-const sessionGetSchema = z.object({
+const sessionGetSchema = Schema.Struct({
   session_id: idString,
   source: sessionReadSource,
   device_id: deviceIdArg,
 });
-const sessionSendSchema = z
-  .object({
-    session_id: idString,
-    content: z.string().trim().min(1, 'content must be a non-empty string'),
-    // Remote targets only: a local target sends its answer back instead.
-    sync: optionalBoolean,
-    // ssh / rc / cloud deliver through SendRemoteMessage on the target's own runtime.
-    source: sessionReadSource,
-    device_id: deviceIdArg,
-  })
-  .strict();
-const sessionUpdateSchema = z.object({
+const sessionSendSchema = strictObject({
+  session_id: idString,
+  content: Schema.Trim.check(
+    Schema.isMinLength(1, { message: 'content must be a non-empty string' }),
+  ),
+  // Remote targets only: a local target sends its answer back instead.
+  sync: optionalBoolean,
+  // ssh / rc / cloud deliver through SendRemoteMessage on the target's own runtime.
+  source: sessionReadSource,
+  device_id: deviceIdArg,
+});
+const sessionUpdateSchema = Schema.Struct({
   session_id: idString,
   title: optionalString,
   archived: optionalBoolean,
   model: optionalString,
 });
-const sessionInterruptSchema = z.object({
+const sessionInterruptSchema = Schema.Struct({
   session_id: idString,
-  turn_id: idString.optional(),
+  turn_id: Schema.optional(idString),
 });
-const sessionMessagesSchema = z.object({
+const sessionMessagesSchema = Schema.Struct({
   session_id: idString,
   source: sessionReadSource,
   device_id: deviceIdArg,
@@ -259,84 +261,79 @@ const sessionMessagesSchema = z.object({
   before: optionalString,
   include_tool_outputs: optionalBoolean,
   // Values above SESSION_MESSAGES_MAX_OUTPUT_CHARS use the maximum.
-  max_output_chars: z.number().int().positive().optional(),
+  max_output_chars: Schema.optional(
+    Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0)),
+  ),
   include_thinking: optionalBoolean,
   // The coordinator reads a long page in windows; every other Agent has it stripped.
   offset: optionalNumber,
 });
 
-const mcpTransportSchema = z.enum(['stdio', 'http', 'streamable-http', 'sse']);
-const mcpStringMapSchema = z.record(z.string(), z.string());
-const mcpListSchema = z.object({ search: optionalString }).strict();
-const mcpGetSchema = z.object({ name: z.string().min(1) }).strict();
-const mcpCreateSchema = z.discriminatedUnion('transport', [
-  z
-    .object({
-      name: z.string().min(1),
-      transport: z.literal('stdio'),
-      command: z.string().min(1),
-      args: z.array(z.string()).optional(),
-      env: mcpStringMapSchema.optional(),
-      timeout_ms: z.number().int().positive().optional(),
-      description: optionalString,
-      enabled: optionalBoolean,
-    })
-    .strict(),
-  z
-    .object({
-      name: z.string().min(1),
-      transport: z.enum(['http', 'streamable-http', 'sse']),
-      url: z.string().min(1),
-      headers: mcpStringMapSchema.optional(),
-      timeout_ms: z.number().int().positive().optional(),
-      description: optionalString,
-      enabled: optionalBoolean,
-    })
-    .strict(),
-]);
-const mcpUpdateSchema = z
-  .object({
-    name: z.string().min(1),
-    transport: mcpTransportSchema.optional(),
-    command: optionalString,
-    url: optionalString,
-    args: z.array(z.string()).optional(),
-    env: mcpStringMapSchema.optional(),
-    headers: mcpStringMapSchema.optional(),
-    timeout_ms: z.union([z.number().int().positive(), z.null()]).optional(),
-    description: z.union([z.string(), z.null()]).optional(),
+const mcpTransportSchema = Schema.Literals(['stdio', 'http', 'streamable-http', 'sse']);
+const mcpStringMapSchema = Schema.Record(Schema.String, Schema.String);
+const mcpListSchema = strictObject({ search: optionalString });
+const mcpGetSchema = strictObject({ name: Schema.String.check(Schema.isMinLength(1)) });
+const mcpCreateSchema = Schema.Union([
+  strictObject({
+    name: Schema.String.check(Schema.isMinLength(1)),
+    transport: Schema.Literal('stdio'),
+    command: Schema.String.check(Schema.isMinLength(1)),
+    args: Schema.optional(Schema.Array(Schema.String)),
+    env: Schema.optional(mcpStringMapSchema),
+    timeout_ms: Schema.optional(Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0))),
+    description: optionalString,
     enabled: optionalBoolean,
-  })
-  .strict()
-  .superRefine((value, ctx) => {
+  }),
+  strictObject({
+    name: Schema.String.check(Schema.isMinLength(1)),
+    transport: Schema.Literals(['http', 'streamable-http', 'sse']),
+    url: Schema.String.check(Schema.isMinLength(1)),
+    headers: Schema.optional(mcpStringMapSchema),
+    timeout_ms: Schema.optional(Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0))),
+    description: optionalString,
+    enabled: optionalBoolean,
+  }),
+]);
+const mcpUpdateSchema = strictObject({
+  name: Schema.String.check(Schema.isMinLength(1)),
+  transport: Schema.optional(mcpTransportSchema),
+  command: optionalString,
+  url: optionalString,
+  args: Schema.optional(Schema.Array(Schema.String)),
+  env: Schema.optional(mcpStringMapSchema),
+  headers: Schema.optional(mcpStringMapSchema),
+  timeout_ms: Schema.optional(
+    Schema.Union([Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0)), Schema.Null]),
+  ),
+  description: Schema.optional(Schema.Union([Schema.String, Schema.Null])),
+  enabled: optionalBoolean,
+}).check(
+  Schema.makeFilter((value) => {
+    const issues: Array<{ path: ReadonlyArray<PropertyKey>; issue: string }> = [];
     if (Object.keys(value).length === 1) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'at least one field must be updated' });
+      issues.push({ path: [], issue: 'at least one field must be updated' });
     }
     const hasStdioFields =
       value.command !== undefined || value.args !== undefined || value.env !== undefined;
     const hasRemoteFields = value.url !== undefined || value.headers !== undefined;
     if (hasStdioFields && hasRemoteFields) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'cannot mix stdio and remote fields' });
+      issues.push({ path: [], issue: 'cannot mix stdio and remote fields' });
     }
     if (value.transport === 'stdio') {
       if (hasRemoteFields) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'stdio does not accept remote fields',
-        });
+        issues.push({ path: [], issue: 'stdio does not accept remote fields' });
       }
     } else if (value.transport !== undefined && hasStdioFields) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'remote does not accept stdio fields',
-      });
+      issues.push({ path: [], issue: 'remote does not accept stdio fields' });
     }
-  });
-const mcpDeleteSchema = z.object({ name: z.string().min(1) }).strict();
+    return issues.length > 0 ? issues : undefined;
+  }),
+);
+const mcpDeleteSchema = strictObject({ name: Schema.String.check(Schema.isMinLength(1)) });
 
 // `Record<LocalMavisCommandName, ...>` 让本表和 `LOCAL_MAVIS_COMMANDS` 词表
 // 保持强同步：少一条或多一条命令都会直接编译失败。PTC 的 mavis_* 子工具从这里转出参数 schema。
-export const LOCAL_MAVIS_COMMAND_SCHEMAS: Record<LocalMavisCommandName, z.ZodTypeAny> = {
+export const LOCAL_MAVIS_COMMAND_SCHEMAS: Record<LocalMavisCommandName, CommandSchema> = {
   'agent list': pageParamSchema,
   'agent get': agentGetSchema,
   'agent create': agentCreateSchema,
@@ -844,15 +841,15 @@ export async function dispatchLocalMavis(
     }
     throw error;
   }
-  const parsed = schema.safeParse(substitutedArgs);
-  if (!parsed.success) {
-    return failure(command, 'validation', formatZodError(parsed.error), {
-      issues: serializeZodIssues(parsed.error.issues),
+  const parsed = decodeCommandArgs(schema, substitutedArgs);
+  if (Result.isFailure(parsed)) {
+    return failure(command, 'validation', formatSchemaError(parsed.failure), {
+      issues: serializeSchemaIssues(parsed.failure.issue),
     });
   }
 
   try {
-    return await HANDLERS[command]({ ...ctx, command }, parsed.data, signal);
+    return await HANDLERS[command]({ ...ctx, command }, parsed.success, signal);
   } catch (error) {
     return errorToFailure(command, error);
   }
@@ -860,7 +857,7 @@ export async function dispatchLocalMavis(
 
 /**
  * One of the coordinator's own operations, run by the top-level tool that
- * replaced its mavis subcommand (`local-bunny-space-tools.ts`). Same zod
+ * replaced its mavis subcommand (`local-bunny-space-tools.ts`). Same
  * schema, same handler and same failure shape as the dispatcher above, with
  * only the coordinator's command table.
  */
@@ -870,14 +867,14 @@ export async function dispatchBunnyCommand(
   rawArgs: Record<string, unknown> | undefined,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
-  const parsed = BUNNY_MAVIS_COMMAND_SCHEMAS[command].safeParse(rawArgs ?? {});
-  if (!parsed.success) {
-    return failure(command, 'validation', formatZodError(parsed.error), {
-      issues: serializeZodIssues(parsed.error.issues),
+  const parsed = decodeCommandArgs(BUNNY_MAVIS_COMMAND_SCHEMAS[command], rawArgs ?? {});
+  if (Result.isFailure(parsed)) {
+    return failure(command, 'validation', formatSchemaError(parsed.failure), {
+      issues: serializeSchemaIssues(parsed.failure.issue),
     });
   }
   try {
-    return await BUNNY_MAVIS_COMMAND_HANDLERS[command]({ ...ctx, command }, parsed.data, signal);
+    return await BUNNY_MAVIS_COMMAND_HANDLERS[command]({ ...ctx, command }, parsed.success, signal);
   } catch (error) {
     return errorToFailure(command, error);
   }
@@ -885,7 +882,7 @@ export async function dispatchBunnyCommand(
 
 async function handleAgentList(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof pageParamSchema>,
+  args: Schema.Schema.Type<typeof pageParamSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   const response = await ctx.agentAdapter.listAgents(
@@ -913,7 +910,7 @@ async function handleAgentList(
 
 async function handleAgentGet(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof agentGetSchema>,
+  args: Schema.Schema.Type<typeof agentGetSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   const name = await resolveAgentReadName(ctx, args.agent_name, signal);
@@ -925,7 +922,7 @@ async function handleAgentGet(
 
 async function handleAgentCreate(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof agentCreateSchema>,
+  args: Schema.Schema.Type<typeof agentCreateSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   const displayName = args.display_name?.trim() || args.name?.trim();
@@ -950,7 +947,7 @@ async function handleAgentCreate(
 
 async function handleAgentUpdate(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof agentUpdateSchema>,
+  args: Schema.Schema.Type<typeof agentUpdateSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   const name = await resolveAgentExactName(ctx, args.agent_name, signal);
@@ -970,7 +967,7 @@ async function handleAgentUpdate(
 
 async function handleAgentDelete(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof agentDeleteSchema>,
+  args: Schema.Schema.Type<typeof agentDeleteSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   const name = await resolveAgentExactName(ctx, args.agent_name, signal);
@@ -1032,7 +1029,7 @@ async function handleAgentHelp(ctx: LocalMavisCommandContext): Promise<LocalMavi
 
 async function handleCronList(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof cronListSchema>,
+  args: Schema.Schema.Type<typeof cronListSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   const adapter = requireCronAdapter(ctx);
@@ -1054,7 +1051,7 @@ async function handleCronList(
 
 async function handleCronGet(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof cronGetSchema>,
+  args: Schema.Schema.Type<typeof cronGetSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   const response = await requireCronAdapter(ctx).getCron({ cronId: args.cron_id }, signal);
@@ -1066,7 +1063,7 @@ async function handleCronGet(
 
 async function handleCronResolveModel(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof cronResolveModelSchema>,
+  args: Schema.Schema.Type<typeof cronResolveModelSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   const resolveModel = requireCronModelResolver(ctx);
@@ -1084,7 +1081,7 @@ async function handleCronResolveModel(
 
 async function handleCronCreate(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof cronCreateSchema>,
+  args: Schema.Schema.Type<typeof cronCreateSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   const session = toAdapterCronCreationSession(ctx, args.session);
@@ -1128,7 +1125,7 @@ async function resolveCronCreationProject(
 
 async function handleCronSelf(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof cronSelfSchema>,
+  args: Schema.Schema.Type<typeof cronSelfSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   const sessionId = args.session_id ?? ctx.currentSessionId;
@@ -1161,7 +1158,7 @@ async function handleCronSelf(
 
 async function handleCronOnce(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof cronOnceSchema>,
+  args: Schema.Schema.Type<typeof cronOnceSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   const session = toAdapterCronCreationSession(ctx, args.session);
@@ -1213,7 +1210,7 @@ function isCallableInRunCode(ctx: LocalRuntimeToolContext, toolName: string): bo
 
 async function handleCronUpdate(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof cronUpdateSchema>,
+  args: Schema.Schema.Type<typeof cronUpdateSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   const adapter = requireCronAdapter(ctx);
@@ -1253,7 +1250,7 @@ function cronExecutionConfig(args: { project?: string; model?: string }) {
 
 async function handleCronDelete(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof cronDeleteSchema>,
+  args: Schema.Schema.Type<typeof cronDeleteSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   return success(
@@ -1264,7 +1261,7 @@ async function handleCronDelete(
 
 async function handleCronTrigger(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof cronTriggerSchema>,
+  args: Schema.Schema.Type<typeof cronTriggerSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   return success(
@@ -1275,7 +1272,7 @@ async function handleCronTrigger(
 
 async function handleCronSessions(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof cronSessionsSchema>,
+  args: Schema.Schema.Type<typeof cronSessionsSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   return success(
@@ -1388,7 +1385,7 @@ async function handleCronHelp(ctx: LocalMavisCommandContext): Promise<LocalMavis
 
 async function handleSessionList(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof sessionListSchema>,
+  args: Schema.Schema.Type<typeof sessionListSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   const adapter = requireSessionAdapter(ctx);
@@ -1440,7 +1437,7 @@ async function handleSessionList(
 
 async function handleSessionGet(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof sessionGetSchema>,
+  args: Schema.Schema.Type<typeof sessionGetSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   const sessionId = resolveSessionId(ctx, args.session_id);
@@ -1460,7 +1457,7 @@ async function handleSessionGet(
 
 async function handleSessionSend(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof sessionSendSchema>,
+  args: Schema.Schema.Type<typeof sessionSendSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   if (!ctx.currentSessionId) {
@@ -1494,7 +1491,7 @@ async function handleSessionSend(
 
 async function handleSessionUpdate(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof sessionUpdateSchema>,
+  args: Schema.Schema.Type<typeof sessionUpdateSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   const sessionId = resolveSessionId(ctx, args.session_id);
@@ -1515,7 +1512,7 @@ async function handleSessionUpdate(
 
 async function handleSessionInterrupt(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof sessionInterruptSchema>,
+  args: Schema.Schema.Type<typeof sessionInterruptSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   if (!ctx.currentSessionId) {
@@ -1548,7 +1545,7 @@ async function handleSessionInterrupt(
 
 async function handleSessionMessages(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof sessionMessagesSchema>,
+  args: Schema.Schema.Type<typeof sessionMessagesSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   const sessionId = resolveSessionId(ctx, args.session_id);
@@ -1647,7 +1644,7 @@ async function handleSessionHelp(ctx: LocalMavisCommandContext): Promise<LocalMa
 
 async function handleMcpList(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof mcpListSchema>,
+  args: Schema.Schema.Type<typeof mcpListSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   return success(
@@ -1661,7 +1658,7 @@ async function handleMcpList(
 
 async function handleMcpGet(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof mcpGetSchema>,
+  args: Schema.Schema.Type<typeof mcpGetSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   const response = await requireMcpAdapter(ctx).getServer({ name: args.name }, signal);
@@ -1676,7 +1673,7 @@ async function handleMcpGet(
 
 async function handleMcpCreate(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof mcpCreateSchema>,
+  args: Schema.Schema.Type<typeof mcpCreateSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   return success(
@@ -1688,7 +1685,7 @@ async function handleMcpCreate(
         ...(args.transport === 'stdio'
           ? {
               command: args.command,
-              ...(args.args ? { args: args.args } : {}),
+              ...(args.args ? { args: [...args.args] } : {}),
               ...(args.env ? { env: args.env } : {}),
             }
           : {
@@ -1706,7 +1703,7 @@ async function handleMcpCreate(
 
 async function handleMcpUpdate(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof mcpUpdateSchema>,
+  args: Schema.Schema.Type<typeof mcpUpdateSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   return success(
@@ -1717,7 +1714,7 @@ async function handleMcpUpdate(
         ...(args.transport !== undefined ? { transport: args.transport } : {}),
         ...(args.command !== undefined ? { command: args.command } : {}),
         ...(args.url !== undefined ? { url: args.url } : {}),
-        ...(args.args !== undefined ? { args: args.args } : {}),
+        ...(args.args !== undefined ? { args: [...args.args] } : {}),
         ...(args.env !== undefined ? { env: args.env } : {}),
         ...(args.headers !== undefined ? { headers: args.headers } : {}),
         ...(Object.hasOwn(args, 'timeout_ms') ? { timeoutMs: args.timeout_ms } : {}),
@@ -1731,7 +1728,7 @@ async function handleMcpUpdate(
 
 async function handleMcpDelete(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof mcpDeleteSchema>,
+  args: Schema.Schema.Type<typeof mcpDeleteSchema>,
   signal?: AbortSignal,
 ): Promise<LocalMavisOutput> {
   return success(
@@ -1835,7 +1832,7 @@ function requireMcpAdapter(ctx: LocalMavisCommandContext): LocalMavisMcpAdapter 
 
 function toAdapterCronSession(
   ctx: LocalMavisCommandContext,
-  session: z.infer<typeof cronSessionSchema>,
+  session: Schema.Schema.Type<typeof cronSessionSchema>,
 ): { mode: 'new' } | { mode: 'sessionId'; sessionId: string } {
   if (session.mode === 'new') return { mode: 'new' };
   return { mode: 'sessionId', sessionId: resolveSessionId(ctx, session.session_id) };
@@ -1843,7 +1840,7 @@ function toAdapterCronSession(
 
 function toAdapterCronCreationSession(
   ctx: LocalMavisCommandContext,
-  session: z.infer<typeof cronCreationSessionSchema>,
+  session: Schema.Schema.Type<typeof cronCreationSessionSchema>,
 ): { mode: 'new' } | { mode: 'sessionId'; sessionId?: string } {
   if (session.mode === 'new') return { mode: 'new' };
   // `fixed` is a creation-only sentinel for a dedicated conversation. The
@@ -1857,34 +1854,30 @@ function toAdapterCronCreationSession(
   return { mode: 'sessionId', sessionId: resolveSessionId(ctx, sessionId) };
 }
 
-function validateCronCreationOwnerInput(
-  value: {
-    agent_name?: string;
-    session: z.infer<typeof cronCreationSessionSchema>;
-  },
-  refinement: z.RefinementCtx,
-): void {
+function validateCronCreationOwnerInput(value: {
+  readonly agent_name?: string | undefined;
+  readonly session: Schema.Schema.Type<typeof cronCreationSessionSchema>;
+}): Schema.FilterOutput {
   if (value.session.mode === 'new' || !isBoundCronCreationSession(value.session)) {
     if (!value.agent_name?.trim()) {
-      refinement.addIssue({
-        code: z.ZodIssueCode.custom,
+      return {
         path: ['agent_name'],
-        message: 'agent_name is required when creating a new target session',
-      });
+        issue: 'agent_name is required when creating a new target session',
+      };
     }
-    return;
+    return undefined;
   }
   if (value.agent_name !== undefined) {
-    refinement.addIssue({
-      code: z.ZodIssueCode.custom,
+    return {
       path: ['agent_name'],
-      message: 'agent_name must be omitted when session.mode=sessionId',
-    });
+      issue: 'agent_name must be omitted when session.mode=sessionId',
+    };
   }
+  return undefined;
 }
 
 /** 只有真实会话 ID 才是已绑定目标；`fixed` 与缺 ID 都要求 `agent_name`。 */
-function isBoundCronCreationSession(session: z.infer<typeof cronCreationSessionSchema>): boolean {
+function isBoundCronCreationSession(session: Schema.Schema.Type<typeof cronCreationSessionSchema>): boolean {
   return session.mode === 'sessionId' && !isCronDedicatedSessionTarget(session);
 }
 
@@ -2312,11 +2305,12 @@ function sharedPrefixLen(a: string, b: string): number {
   return i;
 }
 
-function formatZodError(error: z.ZodError): string {
-  return error.issues
+function formatSchemaError(error: Schema.SchemaError): string {
+  return serializeSchemaIssues(error.issue)
     .map((issue) => {
-      const path = issue.path.length ? issue.path.join('.') : '<root>';
-      return `${path}: ${issue.message}`;
+      const parts = Array.isArray(issue.path) ? issue.path : [];
+      const path = parts.length ? parts.join('.') : '<root>';
+      return `${path}: ${String(issue.message)}`;
     })
     .join('; ');
 }

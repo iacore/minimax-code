@@ -1,13 +1,16 @@
-import { z } from 'zod';
+import { Schema } from 'effect';
 
 import { BUNNY_MAVIS_COMMANDS } from './local-mavis-commands.js';
 import { RETIRED_SPACE_UPDATE_FIELD_ERROR } from './local-mavis-coordinator-text.js';
 import {
+  emptyStrictObject,
   idString,
   LocalMavisValidationError,
   optionalString,
   requireSessionAdapter,
+  strictObject,
   success,
+  type CommandSchema,
   type LocalMavisCommandContext,
   type LocalMavisCommandHandler,
 } from './local-mavis-shared.js';
@@ -16,85 +19,102 @@ import type { LocalMavisCronAdapter, LocalMavisSessionAdapter } from './types.js
 /** The operations only the coordinator (Bunny) has: its task spaces and the task model. */
 export type BunnyMavisCommandName = (typeof BUNNY_MAVIS_COMMANDS)[number];
 
-const worklineCreateSchema = z
-  .object({
-    name: idString,
-    goal: optionalString,
-    projects: z.array(idString).optional(),
-  })
-  .strict();
+const worklineCreateFields = {
+  name: idString,
+  goal: optionalString,
+  projects: Schema.optional(Schema.Array(idString)),
+};
+const worklineCreateSchema = strictObject(worklineCreateFields);
 /**
  * The space memory fields `space update` used to take. They now live in context.md's
  * `<summary>`; passing one is a clear error instead of a silent drop.
  */
 const RETIRED_SPACE_UPDATE_FIELDS = ['instructions', 'decisions', 'next_steps'] as const;
-// The create shape with every field optional. Written out instead of
-// `.partial()`, which would wrap the already-optional goal and projects a
-// second time, a construct the JSON Schema conversion cannot express.
-const worklineUpdateSchema = z
-  .object({ space_id: idString, ...worklineCreateSchema.shape, name: optionalString })
-  .passthrough()
-  .superRefine((value, context) => {
-    const retired = RETIRED_SPACE_UPDATE_FIELDS.filter((field) => field in value);
-    if (retired.length)
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: [retired[0]!],
-        message: RETIRED_SPACE_UPDATE_FIELD_ERROR,
-      });
-    const unknown = Object.keys(value).filter(
-      (key) =>
-        key !== 'space_id' &&
-        !(key in worklineCreateSchema.shape) &&
-        !(RETIRED_SPACE_UPDATE_FIELDS as readonly string[]).includes(key),
-    );
-    if (unknown.length) context.addIssue({ code: z.ZodIssueCode.unrecognized_keys, keys: unknown });
-  });
-const contextReadSchema = z.object({ space_id: idString }).strict();
+// Unknown keys pass through the struct so the refinement can report them the way
+// the old passthrough object did.
+const worklineUpdateFields = {
+  space_id: idString,
+  ...worklineCreateFields,
+  name: optionalString,
+};
+const worklineUpdateSchema = Schema.StructWithRest(Schema.Struct(worklineUpdateFields), [
+  Schema.Record(Schema.String, Schema.Unknown),
+]).check(
+    Schema.makeFilter((value) => {
+      const issues: Array<{ path: ReadonlyArray<PropertyKey>; issue: string }> = [];
+      const retired = RETIRED_SPACE_UPDATE_FIELDS.filter((field) => field in value);
+      if (retired.length) {
+        issues.push({ path: [retired[0]!], issue: RETIRED_SPACE_UPDATE_FIELD_ERROR });
+      }
+      const unknown = Object.keys(value).filter(
+        (key) =>
+          key !== 'space_id' &&
+          !(key in worklineCreateFields) &&
+          !(RETIRED_SPACE_UPDATE_FIELDS as readonly string[]).includes(key),
+      );
+      if (unknown.length) {
+        issues.push({
+          path: [],
+          issue: `Unrecognized key(s) in object: ${unknown.map((key) => `'${key}'`).join(', ')}`,
+        });
+      }
+      return issues.length > 0 ? issues : undefined;
+    }),
+  );
+const contextReadSchema = strictObject({ space_id: idString });
 /** Same limit and the same count (string length) as the runtime's SPACE_CONTEXT_SUMMARY_LIMIT. */
 export const SPACE_CONTEXT_SUMMARY_MAX = 32000;
 /**
  * An over-long summary says how long it is and how much to cut, so Bunny can shorten it in
- * one go instead of guessing. The error map keeps `.max()` as a plain check, so the JSON
- * schema the run_code SDK prints still carries maxLength.
+ * one go instead of guessing. The check keeps the representation the JSON schema conversion
+ * reads, so the schema the run_code SDK prints still carries maxLength.
  */
-const contextSummarySchema = z
-  .string({
-    errorMap: (issue, ctx) =>
-      issue.code === z.ZodIssueCode.too_big && typeof ctx.data === 'string'
-        ? { message: spaceContextSummaryTooLong(ctx.data.length) }
-        : { message: ctx.defaultError },
-  })
-  .max(SPACE_CONTEXT_SUMMARY_MAX);
-const contextSectionSchema = z
-  .object({ heading: z.string().trim().min(1), content: z.string() })
-  .strict();
-const contextWriteSchema = z
-  .object({
-    space_id: idString,
-    summary: contextSummarySchema.optional(),
-    sections: z.array(contextSectionSchema).min(1).optional(),
-    revision: idString,
-    end_turn: z.boolean().optional(),
-  })
-  .strict()
-  .refine((value) => (value.summary === undefined) !== (value.sections === undefined), {
-    message: 'summary 和 sections 只给一个：整份改写用 summary，只改几节用 sections',
-  });
+const contextSummarySchema = Schema.String.check(
+  Schema.makeFilter(
+    (value) =>
+      value.length <= SPACE_CONTEXT_SUMMARY_MAX
+        ? undefined
+        : { path: [], issue: spaceContextSummaryTooLong(value.length) },
+    {
+      expected: `a string with a length of at most ${SPACE_CONTEXT_SUMMARY_MAX}`,
+      representation: {
+        id: 'effect/schema/isMaxLength',
+        payload: { maxLength: SPACE_CONTEXT_SUMMARY_MAX },
+      },
+    },
+  ),
+);
+const contextSectionSchema = strictObject({
+  heading: Schema.Trim.check(Schema.isMinLength(1)),
+  content: Schema.String,
+});
+const contextWriteSchema = strictObject({
+  space_id: idString,
+  summary: Schema.optional(contextSummarySchema),
+  sections: Schema.optional(Schema.Array(contextSectionSchema).check(Schema.isMinLength(1))),
+  revision: idString,
+  end_turn: Schema.optional(Schema.Boolean),
+}).check(
+  Schema.makeFilter((value) =>
+    (value.summary === undefined) !== (value.sections === undefined)
+      ? undefined
+      : { path: [], issue: 'summary 和 sections 只给一个：整份改写用 summary，只改几节用 sections' },
+  ),
+);
 
 function spaceContextSummaryTooLong(length: number): string {
   return `当前 ${length} 个字符，上限 ${SPACE_CONTEXT_SUMMARY_MAX}，至少要删掉 ${length - SPACE_CONTEXT_SUMMARY_MAX} 个字符`;
 }
-const taskModelSetSchema = z.object({ model: idString }).strict();
+const taskModelSetSchema = strictObject({ model: idString });
 
-export const BUNNY_MAVIS_COMMAND_SCHEMAS: Record<BunnyMavisCommandName, z.ZodTypeAny> = {
-  'space create': worklineCreateSchema.pick({ name: true, goal: true, projects: true }),
+export const BUNNY_MAVIS_COMMAND_SCHEMAS: Record<BunnyMavisCommandName, CommandSchema> = {
+  'space create': worklineCreateSchema,
   'space update': worklineUpdateSchema,
-  'space list': z.object({}).strict(),
-  'space get': z.object({ space_id: idString }).strict(),
+  'space list': emptyStrictObject,
+  'space get': strictObject({ space_id: idString }),
   'space context read': contextReadSchema,
   'space context write': contextWriteSchema,
-  'task model list': z.object({}).strict(),
+  'task model list': emptyStrictObject,
   'task model set': taskModelSetSchema,
 };
 
@@ -168,15 +188,23 @@ function requireHandler<K extends OptionalSessionHandlerName>(
 
 async function handleWorklineCreate(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof worklineCreateSchema>,
+  args: Schema.Schema.Type<typeof worklineCreateSchema>,
 ) {
   const callerSessionId = requireBunnyCaller(ctx, WORKLINE_CALLER_ERROR);
   const handler = requireHandler(ctx, 'createWorkline', 'Workline creation is unavailable');
-  return success(ctx.command, await handler({ ...args, callerSessionId }));
+  const { projects, ...rest } = args;
+  return success(
+    ctx.command,
+    await handler({
+      ...rest,
+      ...(projects ? { projects: [...projects] } : {}),
+      callerSessionId,
+    }),
+  );
 }
 async function handleWorklineUpdate(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof worklineUpdateSchema>,
+  args: Schema.Schema.Type<typeof worklineUpdateSchema>,
 ) {
   const callerSessionId = requireBunnyCaller(ctx, WORKLINE_CALLER_ERROR);
   const handler = requireHandler(ctx, 'updateWorkline', 'Workline update is unavailable');
@@ -188,7 +216,7 @@ async function handleWorklineUpdate(
       workline_id: space_id,
       ...(changes.name !== undefined ? { name: changes.name } : {}),
       ...(changes.goal !== undefined ? { goal: changes.goal } : {}),
-      ...(changes.projects !== undefined ? { projects: changes.projects } : {}),
+      ...(changes.projects !== undefined ? { projects: [...changes.projects] } : {}),
     }),
   );
 }
@@ -205,7 +233,7 @@ async function handleWorklineGet(ctx: LocalMavisCommandContext, args: { space_id
 }
 async function handleContextRead(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof contextReadSchema>,
+  args: Schema.Schema.Type<typeof contextReadSchema>,
 ) {
   const handler = requireHandler(ctx, 'readSpaceContext', 'Space context is unavailable');
   return success(
@@ -218,7 +246,7 @@ async function handleContextRead(
 }
 async function handleContextWrite(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof contextWriteSchema>,
+  args: Schema.Schema.Type<typeof contextWriteSchema>,
   signal?: AbortSignal,
 ) {
   const handler = requireHandler(ctx, 'writeSpaceContext', 'Space context is unavailable');
@@ -244,7 +272,7 @@ async function handleTaskModelList(ctx: LocalMavisCommandContext) {
 }
 async function handleTaskModelSet(
   ctx: LocalMavisCommandContext,
-  args: z.infer<typeof taskModelSetSchema>,
+  args: Schema.Schema.Type<typeof taskModelSetSchema>,
 ) {
   const handler = requireHandler(ctx, 'setTaskModel', 'Task model update is unavailable');
   return success(

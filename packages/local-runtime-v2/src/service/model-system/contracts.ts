@@ -137,6 +137,8 @@ export interface LocalRuntimeConfig {
     readonly enabled?: boolean;
     readonly mode?: 'tool' | 'proactive';
     readonly reviewEverySteps?: number;
+    readonly reviewSchedule?: 'step' | 'time';
+    readonly reviewIntervalMs?: number;
   };
   permissionMode?: 'default' | 'acceptEdits' | 'bypassPermissions' | 'auto' | 'off';
   dataDir: string;

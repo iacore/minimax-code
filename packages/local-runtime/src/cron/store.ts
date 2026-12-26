@@ -1,5 +1,6 @@
 import path from 'node:path';
 
+import { Schema } from 'effect';
 
 import {
   CronConfigSchema,
@@ -306,7 +307,7 @@ export class SqliteLocalCronStore implements CronStorePort {
 }
 
 function normalizeCronConfig(config: CronConfig): CronConfig {
-  return CronConfigSchema.parse(config);
+  return Schema.decodeUnknownSync(CronConfigSchema)(config);
 }
 
 function parseCronConfig(raw: string | undefined): CronConfig | undefined {

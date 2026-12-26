@@ -7,11 +7,15 @@
  * with API schemas, store impls, and existing tests.
  */
 
-import { z } from 'zod';
+import { Effect, Schema, SchemaGetter } from 'effect';
 
-export const ActiveHoursSchema = z.object({
-  start: z.string().regex(/^\d{2}:\d{2}$/, 'Must be HH:MM format'),
-  end: z.string().regex(/^\d{2}:\d{2}$/, 'Must be HH:MM format'),
+const nonEmptyString = Schema.String.check(Schema.isMinLength(1));
+const positiveInteger = Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0));
+const keepSessionsSchema = Schema.optional(Schema.NullOr(positiveInteger));
+
+export const ActiveHoursSchema = Schema.Struct({
+  start: Schema.String.check(Schema.isPattern(/^\d{2}:\d{2}$/, { message: 'Must be HH:MM format' })),
+  end: Schema.String.check(Schema.isPattern(/^\d{2}:\d{2}$/, { message: 'Must be HH:MM format' })),
 });
 
 /**
@@ -23,18 +27,18 @@ export const ActiveHoursSchema = z.object({
  * use `StoredSessionConfigSchema` below, which still accepts 'main' and
  * normalizes it to 'root'.
  */
-export const SessionConfigSchema = z.discriminatedUnion('mode', [
-  z.object({ mode: z.literal('root') }),
-  z.object({ mode: z.literal('sessionId'), sessionId: z.string().min(1) }),
-  z.object({
-    mode: z.literal('new'),
+export const SessionConfigSchema = Schema.Union([
+  Schema.Struct({ mode: Schema.Literal('root') }),
+  Schema.Struct({ mode: Schema.Literal('sessionId'), sessionId: nonEmptyString }),
+  Schema.Struct({
+    mode: Schema.Literal('new'),
     /**
      * How many completed sessions to keep visible per cron task.
      * - undefined (omitted): use default (3)
      * - null: keep all sessions (no archiving)
      * - number >= 1: keep N most recent sessions, archive older ones
      */
-    keepSessions: z.number().int().min(1).nullable().optional(),
+    keepSessions: keepSessionsSchema,
   }),
 ]);
 
@@ -44,33 +48,33 @@ export const SessionConfigSchema = z.discriminatedUnion('mode', [
  * Used only for reading legacy on-disk cron `.md` files written before the
  * session-rename. Writers always emit canonical `mode: 'root'`.
  */
-export const StoredSessionConfigSchema = z
-  .discriminatedUnion('mode', [
-    z.object({ mode: z.literal('root') }),
-    z.object({ mode: z.literal('main') }), // legacy on-disk alias, normalized below
-    z.object({ mode: z.literal('sessionId'), sessionId: z.string().min(1) }),
-    z.object({
-      mode: z.literal('new'),
-      keepSessions: z.number().int().min(1).nullable().optional(),
-    }),
-  ])
-  .transform((parsed) => {
-    if (parsed.mode === 'main') {
-      return { mode: 'root' as const };
-    }
-    return parsed;
-  });
+export const StoredSessionConfigSchema = Schema.Union([
+  Schema.Struct({ mode: Schema.Literal('root') }),
+  Schema.Struct({ mode: Schema.Literal('main') }), // legacy on-disk alias, normalized below
+  Schema.Struct({ mode: Schema.Literal('sessionId'), sessionId: nonEmptyString }),
+  Schema.Struct({
+    mode: Schema.Literal('new'),
+    keepSessions: keepSessionsSchema,
+  }),
+]).pipe(
+  Schema.decodeTo(SessionConfigSchema, {
+    decode: SchemaGetter.transform((parsed) =>
+      parsed.mode === 'main' ? { mode: 'root' as const } : parsed,
+    ),
+    encode: SchemaGetter.passthrough(),
+  }),
+);
 
-export const DeliveryConfigSchema = z
-  .object({
+export const DeliveryConfigSchema = Schema.optional(
+  Schema.Struct({
     /** Channel client name to deliver to (e.g., 'my-feishu-bot'). */
-    channel: z.string().min(1),
+    channel: nonEmptyString,
     /** Target chat ID within the channel. */
-    chatId: z.string().min(1),
-  })
-  .optional();
+    chatId: nonEmptyString,
+  }),
+);
 
-export type DeliveryConfig = z.infer<typeof DeliveryConfigSchema>;
+export type DeliveryConfig = Schema.Schema.Type<typeof DeliveryConfigSchema>;
 
 /**
  * Frontmatter-only schema for the new `.md` cron format.
@@ -80,43 +84,51 @@ export type DeliveryConfig = z.infer<typeof DeliveryConfigSchema>;
  * with `session.mode: 'main'` still parse — the schema transforms 'main'
  * to canonical 'root' at parse time. Writers always emit canonical 'root'.
  */
-export const CronFrontmatterSchema = z.object({
-  name: z.string().optional(),
-  disabled: z.boolean().default(false),
-  schedule: z.string().min(1),
-  scheduleType: z.enum(['cron', 'once']).default('cron'),
-  runAtMs: z.number().int().positive().optional(),
-  deleteAfterRun: z.boolean().optional(),
-  timezone: z.string().optional(),
-  activeHours: ActiveHoursSchema.optional(),
-  session: StoredSessionConfigSchema.default({ mode: 'new' }),
+export const CronFrontmatterSchema = Schema.Struct({
+  name: Schema.optional(Schema.String),
+  disabled: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.succeed(false))),
+  schedule: nonEmptyString,
+  scheduleType: Schema.Literals(['cron', 'once']).pipe(
+    Schema.withDecodingDefaultType(Effect.succeed('cron' as const)),
+  ),
+  runAtMs: Schema.optional(positiveInteger),
+  deleteAfterRun: Schema.optional(Schema.Boolean),
+  timezone: Schema.optional(Schema.String),
+  activeHours: Schema.optional(ActiveHoursSchema),
+  session: StoredSessionConfigSchema.pipe(
+    Schema.withDecodingDefaultType(Effect.succeed({ mode: 'new' } as const)),
+  ),
   /** @deprecated Legacy IM auto-delivery preference; never writes to Root. */
-  report_to_root: z.boolean().optional(),
+  report_to_root: Schema.optional(Schema.Boolean),
   /** @deprecated Legacy IM auto-delivery preference; never writes to Root. */
-  report_to_main: z.boolean().optional(),
+  report_to_main: Schema.optional(Schema.Boolean),
 });
 
-export const CronConfigSchema = z.object({
-  disabled: z.boolean().default(false),
-  schedule: z.string().min(1),
-  scheduleType: z.enum(['cron', 'once']).default('cron'),
-  runAtMs: z.number().int().positive().optional(),
-  deleteAfterRun: z.boolean().optional(),
-  timezone: z.string().optional(),
-  activeHours: ActiveHoursSchema.optional(),
-  prompt: z.string().min(1),
-  session: StoredSessionConfigSchema.default({ mode: 'new' }),
+export const CronConfigSchema = Schema.Struct({
+  disabled: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.succeed(false))),
+  schedule: nonEmptyString,
+  scheduleType: Schema.Literals(['cron', 'once']).pipe(
+    Schema.withDecodingDefaultType(Effect.succeed('cron' as const)),
+  ),
+  runAtMs: Schema.optional(positiveInteger),
+  deleteAfterRun: Schema.optional(Schema.Boolean),
+  timezone: Schema.optional(Schema.String),
+  activeHours: Schema.optional(ActiveHoursSchema),
+  prompt: nonEmptyString,
+  session: StoredSessionConfigSchema.pipe(
+    Schema.withDecodingDefaultType(Effect.succeed({ mode: 'new' } as const)),
+  ),
   delivery: DeliveryConfigSchema,
   /** @deprecated Legacy IM auto-delivery preference; never writes to Root. */
-  report_to_root: z.boolean().optional(),
+  report_to_root: Schema.optional(Schema.Boolean),
   /** @deprecated Legacy IM auto-delivery preference; never writes to Root. */
-  report_to_main: z.boolean().optional(),
+  report_to_main: Schema.optional(Schema.Boolean),
 });
 
-export type CronFrontmatter = z.infer<typeof CronFrontmatterSchema>;
-export type CronConfig = z.infer<typeof CronConfigSchema>;
-export type SessionConfig = z.infer<typeof SessionConfigSchema>;
-export type ActiveHoursConfig = z.infer<typeof ActiveHoursSchema>;
+export type CronFrontmatter = Schema.Schema.Type<typeof CronFrontmatterSchema>;
+export type CronConfig = Schema.Schema.Type<typeof CronConfigSchema>;
+export type SessionConfig = Schema.Schema.Type<typeof SessionConfigSchema>;
+export type ActiveHoursConfig = Schema.Schema.Type<typeof ActiveHoursSchema>;
 
 export type CronConfigUpdate = Partial<{
   disabled: boolean;

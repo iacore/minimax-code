@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { Result, Schema } from 'effect'
 import { VerificationDispatchError } from './verifier-port.js'
 
 /** Model bridge failure with any usage the provider exposed before failing. */
@@ -46,24 +46,25 @@ const VERDICT_SCHEMA = {
   ],
 }
 
-const nonEmpty = z.string().trim().min(1)
-const metVerdict = z.object({ verdict: z.literal('met'), reason: nonEmpty.max(4_000) }).strict()
-const notMetVerdict = z.object({
-  verdict: z.literal('not_met'),
-  reason: nonEmpty.max(4_000),
-  missing: z.array(nonEmpty.max(1_000)).min(1).max(50),
-}).strict()
-const impossibleVerdict = z.object({
-  verdict: z.literal('impossible'),
-  reason: nonEmpty.max(4_000),
-  blocker: nonEmpty.max(4_000),
-}).strict()
-const inconclusiveVerdict = z.object({
-  verdict: z.literal('inconclusive'),
-  reason: nonEmpty.max(4_000),
-  code: nonEmpty.max(128),
-}).strict()
-const verdictParser = z.discriminatedUnion('verdict', [metVerdict, notMetVerdict, impossibleVerdict, inconclusiveVerdict])
+const nonEmptyText = (max) => Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(max))
+const metVerdict = Schema.Struct({ verdict: Schema.Literal('met'), reason: nonEmptyText(4_000) })
+const notMetVerdict = Schema.Struct({
+  verdict: Schema.Literal('not_met'),
+  reason: nonEmptyText(4_000),
+  missing: Schema.Array(nonEmptyText(1_000)).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
+})
+const impossibleVerdict = Schema.Struct({
+  verdict: Schema.Literal('impossible'),
+  reason: nonEmptyText(4_000),
+  blocker: nonEmptyText(4_000),
+})
+const inconclusiveVerdict = Schema.Struct({
+  verdict: Schema.Literal('inconclusive'),
+  reason: nonEmptyText(4_000),
+  code: nonEmptyText(128),
+})
+const verdictParser = Schema.Union([metVerdict, notMetVerdict, impossibleVerdict, inconclusiveVerdict])
+const STRICT_VERDICT_PARSE = { onExcessProperty: 'error', errors: 'all' }
 
 const SYSTEM_PROMPT = `You are a fresh, independent Goal evaluator. The worker has claimed the supplied objective is complete. Judge the full objective using the supplied evidence brief, transcript tail and Goal resources, including any attached screenshots.
 
@@ -276,8 +277,8 @@ function mapGoalResource(resource)
 function parseVerdict(text)
   try
     const parsed = JSON.parse(text.trim())
-    const result = verdictParser.safeParse(parsed)
-    return result.success ? result.data : undefined
+    const result = Schema.decodeUnknownResult(verdictParser, STRICT_VERDICT_PARSE)(parsed)
+    return Result.isSuccess(result) ? result.success : undefined
   catch error
     return undefined
 

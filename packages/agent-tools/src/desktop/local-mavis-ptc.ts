@@ -12,18 +12,18 @@ import {
   describeProperties,
   ptcMavisRunCodeCall,
   readPtcMavisChildTarget,
-  zodToJsonSchema,
+  schemaToJsonSchema,
   type PtcMavisChildDefinition,
 } from '../shared/ptc-mavis-child.js';
 
-export { readPtcMavisChildTarget, zodToJsonSchema };
+export { readPtcMavisChildTarget, schemaToJsonSchema };
 
 /**
  * The Desktop mavis tool on a PTC Turn (Programmatic Tool Calling).
  *
  * run_code lists one tool per orchestrable command (`PTC_MAVIS_CHILD_TOOLS`)
  * instead of one `tools.mavis({ command, args })`, each with that command's
- * own arguments, converted from the zod schema the mavis executor validates
+ * own arguments, converted from the schema the mavis executor validates
  * with, so the signature a program reads is the one it is checked against.
  * The top-level mavis keeps only agent create, session send and the agent and
  * session help.
@@ -226,7 +226,7 @@ function ptcMavisChildDefinitions(): readonly DesktopPtcMavisChildDefinition[] {
   cachedDefinitions ??= PTC_MAVIS_CHILD_TOOLS.map(({ name, command }) => {
     const spec = CHILD_SPECS[name];
     const schema = describeProperties(
-      zodToJsonSchema(LOCAL_MAVIS_COMMAND_SCHEMAS[command]),
+      schemaToJsonSchema(LOCAL_MAVIS_COMMAND_SCHEMAS[command]),
       name,
       spec.fields,
     );

@@ -21,7 +21,7 @@ import {
 } from './local-mavis-coordinator-text.js';
 import { describeProperties } from './local-mavis-schema-docs.js';
 import { LOCAL_MAVIS_COMMAND_SCHEMAS } from './local-mavis.js';
-import { readPtcMavisChildTarget, zodToJsonSchema } from './local-mavis-ptc.js';
+import { readPtcMavisChildTarget, schemaToJsonSchema } from './local-mavis-ptc.js';
 import type { LocalRuntimeTool } from './types.js';
 
 /**
@@ -578,13 +578,13 @@ function mavisErrorCode(error: unknown): DesktopToolErrorCode | undefined {
 
 let cachedSchemas: ReadonlyMap<string, ToolDefinition['schema']> | undefined;
 
-/** The command's zod schema as JSON Schema, with one line per argument. */
+/** The command's schema as JSON Schema, with one line per argument. */
 function commandSchema(spec: MavisBackedToolSpec): ToolDefinition['schema'] {
   cachedSchemas ??= new Map(
     MAVIS_BACKED_TOOL_SPECS.map((entry) => [
       entry.name,
       describeProperties(
-        zodToJsonSchema(LOCAL_MAVIS_COMMAND_SCHEMAS[entry.command]),
+        schemaToJsonSchema(LOCAL_MAVIS_COMMAND_SCHEMAS[entry.command]),
         entry.name,
         entry.fields,
       ) as ToolDefinition['schema'],

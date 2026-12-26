@@ -119,7 +119,12 @@ const sourcePlugin = {
         .replace(/\.d\.ts$/, ".ts")
         .replace(/\.js$/, ".ts");
       const directory = path.join(root, pkg.directory);
-      const resolved = path.resolve(directory, source);
+      let resolved = path.resolve(directory, source);
+      // A module rewritten to .civet keeps its .js/.d.ts export target.
+      if (!existsSync(resolved)) {
+        const civet = resolved.replace(/\.ts$/, ".civet");
+        if (existsSync(civet)) resolved = civet;
+      }
       if (
         path.relative(directory, resolved).startsWith("..") ||
         !existsSync(resolved)

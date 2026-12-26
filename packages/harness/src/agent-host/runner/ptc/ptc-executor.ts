@@ -52,6 +52,8 @@ export type PtcWorkerFactory = (url: URL, scriptRoots?: PtcScriptRoots) => PtcWo
 
 export interface ExecutePtcGuestInput {
   readonly code: string;
+  /** Named JSON values exposed to the program as the frozen `inputs` global. */
+  readonly inputs?: Readonly<Record<string, unknown>>;
   readonly bridge: PtcToolBridge;
   /** This Turn's direct-only tools; see PtcQuickJsProgramInput.directOnlyTools. */
   readonly directOnlyToolNames?: readonly string[];
@@ -387,6 +389,7 @@ class PtcGuestExecution {
     this.worker.postMessage({
       type: 'start',
       code: this.input.code,
+      ...(this.input.inputs ? { inputsJson: JSON.stringify(this.input.inputs) } : {}),
       toolNames: this.input.bridge.toolNames,
       ...(this.input.scriptRoots ? { scriptRoots: this.input.scriptRoots } : {}),
       ...(this.input.directOnlyToolNames?.length

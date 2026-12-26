@@ -128,13 +128,10 @@ export async function deliverToAllBoundChannels(agentName, text, cronSessionId, 
     if !runner?.isRunning then continue
 
     try
-      const sendTask = async () =>
-        await runner.sendProactiveMessage(chatId, text, { sessionId: cronSessionId })
+      const sendTask = async () => await runner.sendProactiveMessage(chatId, text, { sessionId: cronSessionId })
       if messageQueue
         const bucketKey = `cron-report:${clientName}:${chatId}`
-        await messageQueue.enqueue(CRON_MESSAGE_LANE, bucketKey, sendTask, {
-          timeoutMs: 30_000,
-        })
+        await messageQueue.enqueue(CRON_MESSAGE_LANE, bucketKey, sendTask, { timeoutMs: 30_000 })
       else
         await sendTask()
     catch err

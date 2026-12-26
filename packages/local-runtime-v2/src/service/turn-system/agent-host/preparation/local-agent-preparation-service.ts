@@ -1,5 +1,5 @@
 import { messagesHaveSkillAvailabilityNotice } from '@mavis/agent-tools';
-import { resolveAdvisorReviewEverySteps } from '@mavis/config';
+import { resolveAdvisorReviewTiming } from '@mavis/config';
 import type { IAgentConfig } from '@mavis/protocol';
 
 import {
@@ -234,9 +234,9 @@ export class LocalAgentPreparationService
     const read = readAdvisorSelection(config, stored);
     this.reportAdvisorRead(input, read);
     if (!read.advisor) return undefined;
-    // Proactive mode: the runtime reviews every N steps and the main model gets no tool.
-    const reviewEverySteps = resolveAdvisorReviewEverySteps(config);
-    return reviewEverySteps === undefined ? read.advisor : { ...read.advisor, reviewEverySteps };
+    // Proactive mode: the runtime reviews every N steps or every N ms and the main model gets no tool.
+    const timing = resolveAdvisorReviewTiming(config);
+    return timing === undefined ? read.advisor : { ...read.advisor, ...timing };
   }
 
   /** The stored selection was not used as written: say so, since the UI cannot see it. */

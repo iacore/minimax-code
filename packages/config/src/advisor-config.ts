@@ -30,9 +30,23 @@ export interface AdvisorConfig {
   mode?: AdvisorMode;
   /** Assistant steps between two proactive reviews; read only in `proactive` mode. */
   reviewEverySteps?: number;
+  /** Proactive cadence: `step` (default) counts assistant steps, `time` uses wall time. */
+  reviewSchedule?: AdvisorReviewSchedule;
+  /** Milliseconds between two time-based proactive reviews; default 4 minutes. */
+  reviewIntervalMs?: number;
 }
 
 export type AdvisorMode = 'tool' | 'proactive';
+export type AdvisorReviewSchedule = 'step' | 'time';
+export const ADVISOR_REVIEW_DEFAULT_INTERVAL_MS = 4 * 60_000;
+
+export function isAdvisorReviewSchedule(value: unknown): value is AdvisorReviewSchedule {
+  return value === 'step' || value === 'time';
+}
+
+export function isAdvisorReviewIntervalMs(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
 
 // The interval rules live in `@mavis/shared/advisor-call`, which the settings page reads too.
 export {
@@ -68,6 +82,12 @@ function parseAdvisorConfig(raw: unknown): AdvisorConfig {
     ...(isAdvisorMode(record.mode) ? { mode: record.mode } : {}),
     ...(isAdvisorReviewEverySteps(record.reviewEverySteps)
       ? { reviewEverySteps: record.reviewEverySteps }
+      : {}),
+    ...(isAdvisorReviewSchedule(record.reviewSchedule)
+      ? { reviewSchedule: record.reviewSchedule }
+      : {}),
+    ...(isAdvisorReviewIntervalMs(record.reviewIntervalMs)
+      ? { reviewIntervalMs: record.reviewIntervalMs }
       : {}),
   };
 }
@@ -129,6 +149,8 @@ export function parseAdvisorRemotePolicy(
 export interface AdvisorJoin {
   readonly mode: AdvisorMode;
   readonly reviewEverySteps: number;
+  readonly reviewSchedule: AdvisorReviewSchedule;
+  readonly reviewIntervalMs: number;
 }
 
 /**
@@ -138,11 +160,20 @@ export interface AdvisorJoin {
  * may reach it unparsed.
  */
 export function resolveAdvisorJoin(
-  advisor: { readonly mode?: unknown; readonly reviewEverySteps?: unknown } | undefined,
+  advisor:
+    | {
+        readonly mode?: unknown;
+        readonly reviewEverySteps?: unknown;
+        readonly reviewSchedule?: unknown;
+        readonly reviewIntervalMs?: unknown;
+      }
+    | undefined,
   remote: AdvisorRemotePolicy | undefined,
 ): AdvisorJoin {
   const mode = advisor?.mode;
   const every = advisor?.reviewEverySteps;
+  const schedule = advisor?.reviewSchedule;
+  const intervalMs = advisor?.reviewIntervalMs;
   const remoteMode = remote?.defaultMode;
   const remoteEvery = remote?.defaultReviewEverySteps;
   return {
@@ -152,6 +183,10 @@ export function resolveAdvisorJoin(
       : isAdvisorReviewEverySteps(remoteEvery)
         ? remoteEvery
         : ADVISOR_REVIEW_DEFAULT_EVERY_STEPS,
+    reviewSchedule: isAdvisorReviewSchedule(schedule) ? schedule : 'step',
+    reviewIntervalMs: isAdvisorReviewIntervalMs(intervalMs)
+      ? intervalMs
+      : ADVISOR_REVIEW_DEFAULT_INTERVAL_MS,
   };
 }
 
@@ -166,6 +201,31 @@ export function resolveAdvisorReviewEverySteps(config: {
 }): number | undefined {
   const join = resolveAdvisorJoin(config.advisor, undefined);
   return join.mode === 'proactive' ? join.reviewEverySteps : undefined;
+}
+
+/** The proactive cadence to put on a Turn's advisor binding, or undefined in tool mode. */
+export function resolveAdvisorReviewTiming(config: {
+  readonly advisor?: {
+    readonly mode?: unknown;
+    readonly reviewEverySteps?: unknown;
+    readonly reviewSchedule?: unknown;
+    readonly reviewIntervalMs?: unknown;
+  };
+}):
+  | {
+      readonly reviewEverySteps: number;
+      readonly reviewSchedule: AdvisorReviewSchedule;
+      readonly reviewIntervalMs: number;
+    }
+  | undefined {
+  const join = resolveAdvisorJoin(config.advisor, undefined);
+  return join.mode === 'proactive'
+    ? {
+        reviewEverySteps: join.reviewEverySteps,
+        reviewSchedule: join.reviewSchedule,
+        reviewIntervalMs: join.reviewIntervalMs,
+      }
+    : undefined;
 }
 
 /** The catalog facts the switch's default reads, plus the user's own choice. */

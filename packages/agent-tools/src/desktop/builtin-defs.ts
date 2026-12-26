@@ -479,7 +479,20 @@ export const LocalTaskQueryToolDef = {
 export type LocalTaskQueryToolInput = Static<typeof LocalTaskQueryToolDef.schema>;
 
 const LocalTaskOutputSchema = Type.Object({
-  task_id: Type.String({ description: 'The local background task id to read output from.' }),
+  task_id: Type.Optional(
+    Type.String({
+      description:
+        'The local background task id to read output from. Pass either task_id (to read one task output) or task_ids (to wait on multiple tasks together).',
+    }),
+  ),
+  task_ids: Type.Optional(
+    Type.Array(Type.String({ minLength: 1 }), {
+      minItems: 1,
+      maxItems: 32,
+      description:
+        "Multiple local background task ids to wait for together (up to 30000 ms via wait_ms). Returns each task's status metadata and output byte size; call task_output with task_id to read a finished task's output body.",
+    }),
+  ),
   offset: Type.Optional(
     Type.Integer({
       minimum: 0,
@@ -491,7 +504,7 @@ const LocalTaskOutputSchema = Type.Object({
     Type.Integer({
       minimum: 0,
       description:
-        'Maximum milliseconds to wait for output after the selected offset or for task completion. Optional non-negative integer; defaults to 0 (return immediately). Values above 30000 are accepted and capped at 30000 ms (30 seconds). Existing output or a terminal task status returns immediately.',
+        'Maximum milliseconds to wait for output after the selected offset or for task completion. Optional non-negative integer; defaults to 0 for single task_id and 30000 for batch task_ids. Values above 30000 are accepted and capped at 30000 ms (30 seconds). Existing output or a terminal task status returns immediately.',
     }),
   ),
 });
@@ -501,7 +514,7 @@ export const LocalTaskOutputToolDef = {
   name: 'task_output',
   executionMode: 'parallel',
   description:
-    "Read output from a local background task. Completion automatically notifies and resumes the owning conversation; do not poll frequently while waiting. For an incremental read, pass the previous next_offset as offset, or consistently omit offset to use this session's automatic cursor. wait_ms waits up to 30000 ms; larger integer values are capped at 30000 ms without an error. Existing output or a terminal task status returns immediately, so wait_ms is not a minimum polling interval. Reading or reaching the wait limit does not stop the background task.",
+    "Read output from a local background task (with task_id), or wait on multiple background tasks at once (with task_ids). Completion automatically notifies and resumes the owning conversation; do not poll frequently while waiting. For an incremental single-task read, pass the previous next_offset as offset, or consistently omit offset to use this session's automatic cursor. wait_ms waits up to 30000 ms; larger integer values are capped at 30000 ms without an error. Existing output or a terminal task status returns immediately, so wait_ms is not a minimum polling interval. Reading or reaching the wait limit does not stop the background task.",
   schema: LocalTaskOutputSchema,
 } as const satisfies ToolDefinition;
 

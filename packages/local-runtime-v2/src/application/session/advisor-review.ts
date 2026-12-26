@@ -188,10 +188,13 @@ function createAdvisorReviewHook(
 ): PiBeforeLlmCallHook {
   const nowMs = dependencies.nowMs ?? Date.now;
   const { binding, every } = review;
+  const schedule = binding.reviewSchedule ?? 'step';
+  const intervalMs = binding.reviewIntervalMs ?? DEFAULT_REVIEW_INTERVAL_MS;
   return async (input) => {
     seen.input = input;
     seen.messages = input.messages;
-    const steps = dueSteps(input, every);
+    const steps =
+      schedule === 'time' ? dueTime(input, intervalMs, nowMs()) : dueSteps(input, every);
     if (steps === undefined) return undefined;
     // A wrap-up request has no tools: the agent could not act on the advice.
     if (await workClosed(turn)) return undefined;
@@ -357,6 +360,40 @@ function dueSteps(input: PiBeforeLlmCallHookInput, every: number): number | unde
   // After an accepted Goal completion every tool call is refused: there is no work to steer.
   if (goalCompleted) return undefined;
   return compacted || steps >= every ? steps : undefined;
+}
+
+/** Default interval of time-based proactive reviews (`advisor.reviewIntervalMs`). */
+const DEFAULT_REVIEW_INTERVAL_MS = 4 * 60_000;
+
+/**
+ * Time-based proactive reviews (`advisor.reviewSchedule: time`): a review is due
+ * when the stretch's anchor (its latest review, final reply or genuine user
+ * message) is at least `intervalMs` old; a compaction inside the stretch still
+ * forces one, exactly as in step mode.
+ */
+function dueTime(
+  input: PiBeforeLlmCallHookInput,
+  intervalMs: number,
+  nowMs: number,
+): number | undefined {
+  if (input.signal?.aborted || input.recovery) return undefined;
+  if (lastVisible(input.canonicalMessages)?.role !== 'toolResult') return undefined;
+  const { steps, compacted, goalCompleted } = stepsSinceReview(input.canonicalMessages);
+  if (goalCompleted) return undefined;
+  const anchor = reviewAnchorTimestamp(input.canonicalMessages);
+  return compacted || (anchor !== undefined && nowMs - anchor >= intervalMs) ? steps : undefined;
+}
+
+/** Timestamp of the stretch's anchor: latest review, final reply, or genuine user message. */
+function reviewAnchorTimestamp(messages: readonly AgentMessage[]): number | undefined {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (!message) continue;
+    if (isAdvisorReview(message) || isFinalReply(message) || isGenuineUserInput(message)) {
+      return typeof message.timestamp === 'number' ? message.timestamp : undefined;
+    }
+  }
+  return undefined;
 }
 
 /**
