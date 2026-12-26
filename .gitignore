@@ -8,6 +8,5 @@ dist/
 .env.*
 !.env.example
 .DS_Store
-/bin/
 /.dist-staging/
 /.dist-attic/

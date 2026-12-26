@@ -16,9 +16,6 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
-    "aot": "node scripts/aot.mjs",
-    "prepare": "node scripts/aot.mjs",
-    "postinstall": "node scripts/aot.mjs",
     "release:cli": "node scripts/release-cli.mjs",
     "start": "bun packages/tui/src/index.ts",
     "mcode": "bun packages/tui/src/index.ts",

@@ -76,6 +76,12 @@ const sourcePlugin = {
         throw new Error(`Missing workspace source: ${specifier}`);
       return { path: resolved };
     });
+    // The CLI runs under Bun only: drizzle's bun-sqlite driver binds the runtime's
+    // own SQLite, while the better-sqlite3 driver would eagerly import the native
+    // module the bundle deliberately leaves external.
+    bundler.onResolve({ filter: /^drizzle-orm\/better-sqlite3$/ }, () => ({
+      path: path.join(root, "node_modules/drizzle-orm/bun-sqlite/index.js"),
+    }));
   },
 };
 const version = cliBuildVersion(root);

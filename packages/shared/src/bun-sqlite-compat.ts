@@ -96,6 +96,8 @@ export function loadBunSqliteDatabaseConstructor(): unknown {
         },
         get: (...params: unknown[]) => shape(stmt.get(...params)),
         all: (...params: unknown[]) => stmt.all(...params).map(shape),
+        // drizzle's bun-sqlite session calls .values(...); raw bun:sqlite has it.
+        values: (...params: unknown[]) => stmt.values(...params),
         iterate: (...params: unknown[]) =>
           (function* () {
             for (const row of stmt.iterate(...params)) yield shape(row);
