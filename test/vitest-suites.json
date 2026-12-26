@@ -305,6 +305,7 @@
       "packages/local-runtime-v2/src/application/session/advisor-tool.test.ts",
       "packages/local-runtime-v2/src/application/session/advisor-transcript.test.ts",
       "packages/config/test/advisor-config.test.ts",
+      "packages/config/test/model-waterfall.test.ts",
       "packages/config/test/config-file-state.test.ts",
       "packages/config/test/config-issue-copy.test.ts",
       "packages/config/test/config-section-fallback.test.ts",

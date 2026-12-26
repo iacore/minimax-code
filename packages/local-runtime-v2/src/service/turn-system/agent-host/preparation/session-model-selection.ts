@@ -378,10 +378,13 @@ function fallbackTiers(
   source: ModelSelectionSource,
 ): readonly (ModelReference | undefined)[] {
   const configDefault = parseModelReference(input.config.defaultModel);
+  const waterfall = (input.config.defaultModelFallbacks ?? []).map((key) =>
+    parseModelReference(key),
+  );
   if (source === 'explicit_request') {
-    return [parseModelReference(input.session.effectiveModel), configDefault];
+    return [parseModelReference(input.session.effectiveModel), ...waterfall, configDefault];
   }
-  return source === 'session_override' ? [configDefault] : [];
+  return source === 'session_override' ? [...waterfall, configDefault] : [];
 }
 
 async function repairSession(

@@ -1077,6 +1077,7 @@
     "packages/config/test/context-management-config.test.ts",
     "packages/config/test/conversation-config.test.ts",
     "packages/config/test/managed-preset-sync.test.ts",
+    "packages/config/test/model-waterfall.test.ts",
     "packages/config/test/plugins-config.test.ts",
     "packages/config/test/private-config-file.test.ts",
     "packages/config/test/prompt-suggestion-config.test.ts",

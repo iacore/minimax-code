@@ -124,6 +124,8 @@ export interface LocalRuntimeConfig {
   custom_provider?: LocalCustomProvidersConfig;
   minimaxModelSource?: 'token_plan' | 'minimax_api_key';
   defaultModel?: string;
+  /** Waterfall of previously selected default models, most recent first. */
+  defaultModelFallbacks?: string[];
   defaultModelVariant?: string;
   defaultModelThinking?: { effort?: string };
   defaultModelContextWindow?: number;

@@ -261,7 +261,13 @@ export class ModelProviderApplication {
             providerId,
             modelId,
             preset: getRuntimePresetKey(),
-            fallbacks: [parseSourceQualifiedModelKey(config.defaultModel)],
+            // The /model waterfall first (second, third pick), then the saved default.
+            fallbacks: [
+              ...(config.defaultModelFallbacks ?? []).map((key) =>
+                parseSourceQualifiedModelKey(key),
+              ),
+              parseSourceQualifiedModelKey(config.defaultModel),
+            ],
           })
         : undefined;
     const model = replacement ?? (retired?.kind === 'replaced' ? retired.model : undefined);

@@ -233,6 +233,19 @@ export async function updateLocalModelSelection(
   )
     throw new LocalModelProviderConfigValidationError('Invalid default effort');
   return withLockedConfig(async (raw) => {
+    // The /model waterfall: the replaced default becomes the newest fallback,
+    // so the last three picks stay primary, second, third.
+    const previous = typeof raw.defaultModel === 'string' ? raw.defaultModel.trim() : '';
+    if (previous && previous !== modelKey) {
+      const sanitized = Array.isArray(raw.defaultModelFallbacks)
+        ? raw.defaultModelFallbacks.filter(
+            (entry): entry is string => typeof entry === 'string' && entry.trim() !== '',
+          )
+        : [];
+      raw.defaultModelFallbacks = [previous, ...sanitized]
+        .filter((key, index, all) => key !== modelKey && all.indexOf(key) === index)
+        .slice(0, 2);
+    }
     raw.defaultModel = modelKey;
     if (input.contextLimit === undefined) delete raw.defaultModelContextWindow;
     else raw.defaultModelContextWindow = input.contextLimit;

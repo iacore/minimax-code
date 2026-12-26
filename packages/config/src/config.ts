@@ -1032,6 +1032,12 @@ export interface Config extends WorktreeConfig, PtcConfigFields, AdvisorConfigFi
   nexus?: NexusConfig;
   /** Default model for new agents, format: "providerID/modelID" */
   defaultModel?: string;
+  /**
+   * Waterfall of previously selected default models, most recent first: the
+   * second and third most recent /model picks. A Turn whose primary model is
+   * retired or withdrawn falls back through these before the delivered default.
+   */
+  defaultModelFallbacks?: string[];
   /** Persisted variant for the default model, such as a reasoning effort. */
   defaultModelVariant?: string;
   defaultModelThinking?: { effort?: string };
@@ -2099,6 +2105,7 @@ export function resolveConfigFromRaw(
     devPort,
     ...managedProvider,
     provider: managedContext.provider,
+    defaultModelFallbacks: parseDefaultModelFallbacks(raw.defaultModelFallbacks),
     defaultModelVariant:
       typeof raw.defaultModelVariant === "string"
         ? raw.defaultModelVariant
@@ -2281,6 +2288,25 @@ export function resolveConfigFromRaw(
 }
 
 // ── Memory config parsing ──────────────────────────────────────
+
+/** The waterfall keeps at most two entries; anything else is not a waterfall. */
+const DEFAULT_MODEL_FALLBACKS_MAX = 2;
+
+/** Sanitized default-model waterfall: non-empty strings, deduplicated, at most two. */
+function parseDefaultModelFallbacks(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const key = item.trim();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    result.push(key);
+    if (result.length >= DEFAULT_MODEL_FALLBACKS_MAX) break;
+  }
+  return result.length > 0 ? result : undefined;
+}
 
 function parseTelemetryConfig(raw: unknown): TelemetryConfig {
   if (raw == null || typeof raw !== "object" || Array.isArray(raw)) {
