@@ -1,0 +1,3 @@
+```sh
+bun i -g . && cairn
+```
