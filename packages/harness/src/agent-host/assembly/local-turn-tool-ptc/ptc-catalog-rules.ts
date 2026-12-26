@@ -53,9 +53,7 @@ export interface PtcCatalogRules {
   ) => PtcMavisSplit;
 }
 
-export function isPtcTurnEnabled(requested: boolean): boolean {
-  // Same function and the same Session mode as the system prompt's ptc.enabled
-  // (agent-profile.ts), so the prompt never promises run_code-only tools on a
-  // Turn whose catalog kept them native, or the reverse.
-  return isSharedPtcTurnEnabled({ requested });
+export function isPtcTurnEnabled(): boolean {
+  // PTC is the only tool call mode, the same decision as the system prompt.
+  return isSharedPtcTurnEnabled();
 }

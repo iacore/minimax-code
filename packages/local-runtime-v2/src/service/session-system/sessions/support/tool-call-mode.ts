@@ -51,14 +51,11 @@ export interface SessionToolCallModeRefresh {
  * inherited and nothing is decided here; otherwise the policy decides, and `recorded` reports
  * that decision once the row exists.
  */
-export function decideToolCallMode(
-  policy: SessionToolCallModePolicy | undefined,
-  inherited: SessionToolCallMode | undefined,
-) {
-  const decision = inherited ? undefined : policy?.current();
-  const mode = inherited ?? decision?.mode;
+export function decideToolCallMode(policy: SessionToolCallModePolicy | undefined) {
+  // PTC is the only tool call mode: there is no inherited or chosen alternative.
+  const decision = policy?.current();
   return {
-    fields: mode ? { toolCallMode: mode } : {},
+    fields: { toolCallMode: 'ptc' as const },
     recorded: <T extends { readonly sessionId: string }>(session: T): T => {
       if (policy && decision) {
         const fields = {

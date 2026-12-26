@@ -524,7 +524,7 @@ export function buildLocalTurnToolCatalog(
   );
   // Decided before disclosure: it picks the call wording and the deferral threshold
   // (PTC Turns keep `thresholdPct`; non-PTC Turns use `deferBudgetTokens`).
-  const ptc = isPtcTurnEnabled(input.ptcEnabled === true);
+  const ptc = isPtcTurnEnabled();
   const excludedNames = getSuppressedToolNamesForModelCapabilities(input.modelCapabilities);
   const inventory = filterLocalTurnCapabilityInventory(input);
   logAgentToolSelectorSummary(input, inventory.selectorSummary);

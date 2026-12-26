@@ -4422,11 +4422,11 @@ describe("0.8.5 PTC and Bunny composition wiring", () => {
       beta: { ptc: false },
     }));
     expect(launchDisabledPolicy.current()).toEqual({
-      mode: "native",
+      mode: "ptc",
       source: "user",
     });
     expect(decideToolCallMode(launchDisabledPolicy, undefined).fields).toEqual({
-      toolCallMode: "native",
+      toolCallMode: "ptc",
     });
   });
 

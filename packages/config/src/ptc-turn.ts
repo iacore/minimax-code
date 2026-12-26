@@ -19,6 +19,7 @@ export interface PtcTurnFacts {
   readonly requested: boolean;
 }
 
-export function isPtcTurnEnabled(facts: PtcTurnFacts): boolean {
-  return facts.requested;
+export function isPtcTurnEnabled(): boolean {
+  // PTC is the only tool call mode: every Turn runs through run_code.
+  return true;
 }

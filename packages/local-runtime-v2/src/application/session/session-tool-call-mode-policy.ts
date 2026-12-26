@@ -17,7 +17,9 @@ export function createSessionToolCallModePolicy(
 ): SessionToolCallModePolicy {
   const { metrics } = options;
   return {
-    current: () => resolveEffectivePtc(config()),
+    // PTC is the only tool call mode; the config value still names the source
+    // for logs, but every new Session records ptc.
+    current: () => ({ mode: 'ptc', source: resolveEffectivePtc(config()).source }),
     ...(logger ? { logger } : {}),
     ...(metrics ? { metrics } : {}),
   };

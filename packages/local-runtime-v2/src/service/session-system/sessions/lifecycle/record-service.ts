@@ -903,7 +903,7 @@ export class SessionRecordService
 
   private async createRecord(input: SessionMetadataCreateInput): Promise<SessionRecord> {
     const capture = await this.captureAgentShell?.(input.parentSessionId);
-    const toolCallMode = decideToolCallMode(this.deps.toolCallMode, input.toolCallMode);
+    const toolCallMode = decideToolCallMode(this.deps.toolCallMode);
     const created = await this.deps.metadata.create({
       ...input,
       ...(capture?.agentShell ? { agentShell: capture.agentShell } : {}),

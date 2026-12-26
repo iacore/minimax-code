@@ -658,7 +658,7 @@ async function withPtcRender<T extends BuiltinRenderInput>(
   request: AgentProfileRequest,
   renderInput: T,
 ): Promise<T> {
-  if (!isPtcTurnEnabled({ requested: request.ptcRequested === true })) return renderInput;
+  // PTC is the only tool call mode: every profile gets the PTC section.
   const ptc: BuiltinPtcRender = {
     section: await catalog.renderPtcSection({
       ...renderInput,

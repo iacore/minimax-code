@@ -111,7 +111,7 @@ export function createRuntimeAgentProduct(
           workspaceRoot: turnInput.session.workspaceDir,
           baseTools: base.nativeTools,
           // The same decision and Session mode as the PTC prompt section and catalog.
-          ptc: isPtcTurnEnabled({ requested: turnInput.session.toolCallMode === 'ptc' }),
+          ptc: isPtcTurnEnabled(),
           ...(turnInput.desktopCapabilities
             ? { desktopCapabilities: turnInput.desktopCapabilities }
             : {}),

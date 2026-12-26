@@ -1774,7 +1774,7 @@ async function ptcScriptHostOptions(
     ptcScriptCatalog: async (sessionId) => {
       const session =
         await input.sessionSystem.sessions.repository.get(sessionId);
-      if (!session || session.toolCallMode !== "ptc")
+      if (!session)
         return { status: "disabled" };
       return {
         status: "enabled",

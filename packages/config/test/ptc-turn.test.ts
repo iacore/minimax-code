@@ -4,7 +4,7 @@ import { isPtcTurnEnabled } from '../src/index.js';
 
 describe('isPtcTurnEnabled', () => {
   it('follows the Session mode alone', () => {
-    expect(isPtcTurnEnabled({ requested: false })).toBe(false);
-    expect(isPtcTurnEnabled({ requested: true })).toBe(true);
+    // PTC is the only tool call mode.
+    expect(isPtcTurnEnabled()).toBe(true);
   });
 });

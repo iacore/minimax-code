@@ -1127,7 +1127,8 @@ function resolveAgentRuntimeFacts(
     // Fixed at Session creation and refreshed only after a summary compaction (beta.ptc resolved
     // for the build then), so toggling beta.ptc never changes an ongoing conversation's prompt
     // prefix.
-    ptcEnabled: session.toolCallMode === 'ptc',
+    // PTC is the only tool call mode, including legacy native-mode Sessions.
+    ptcEnabled: true,
   };
 }
 

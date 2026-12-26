@@ -106,19 +106,19 @@ describe('decideToolCallMode', () => {
     });
   });
 
-  it('reports nothing for a mode inherited with a copied history', () => {
+  it('always decides ptc, even when history carried another mode', () => {
     const { refresh, logger, metrics } = harness(undefined, 'ptc');
 
-    const decided = decideToolCallMode(refresh.policy, 'native');
+    const decided = decideToolCallMode(refresh.policy);
     decided.recorded({ sessionId: 'session-1' });
 
-    expect(decided.fields).toEqual({ toolCallMode: 'native' });
-    expect(logger.info).not.toHaveBeenCalled();
-    expect(metrics.counter).not.toHaveBeenCalled();
+    expect(decided.fields).toEqual({ toolCallMode: 'ptc' });
+    expect(logger.info).toHaveBeenCalledOnce();
+    expect(metrics.counter).toHaveBeenCalledOnce();
   });
 
-  it('writes no mode without a policy', () => {
-    expect(decideToolCallMode(undefined, undefined).fields).toEqual({});
+  it('writes ptc even without a policy', () => {
+    expect(decideToolCallMode(undefined).fields).toEqual({ toolCallMode: 'ptc' });
   });
 
   it('still returns the Session when the log or the counter throws', () => {
