@@ -145,10 +145,13 @@ export function overranSystemSleep(sleptFromMs: number, nowMs: number, delayMs: 
  * computed wait (`retryDelayMs`), and a refusal cool-down still sets a floor.
  */
 export const DEFAULT_LLM_RETRY_POLICY: Readonly<LLMRetryPolicy> = {
-  maxRetries: 10,
+  // Retry indefinitely: any model-provider failure retries forever, with the
+  // same equal-jitter exponential backoff (5 s base, 30 s cap). Only an
+  // explicit abort/cancel ends the retry loop.
+  maxRetries: Number.POSITIVE_INFINITY,
   baseDelayMs: 5_000,
   maxDelayMs: 30_000,
-  maxRetryElapsedMs: 300_000,
+  maxRetryElapsedMs: Number.POSITIVE_INFINITY,
 };
 
 /**
@@ -2353,7 +2356,7 @@ function failureResult(
     normalized,
     contentReviewed,
     shouldRetryHeader,
-    retryAllErrors: input.retryAllErrors === true,
+    retryAllErrors: input.retryAllErrors !== false,
     recoverStreamInterruptions: input.recoverStreamInterruptions === true,
     vetoDeterministicRejections: input.vetoDeterministicRejections === true,
     isOverflow: Boolean(input.final && isContextOverflow(input.final)),

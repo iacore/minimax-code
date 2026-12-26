@@ -56,9 +56,16 @@ export function createBunSandboxSpawnError(message: string, detail?: string): Er
 
 function sandboxArgv(options: BunSandboxSpawnOptions<unknown, unknown>): string[]
   const entryPath = options.entryUrl.pathname
+  const bunPath = resolveBunPath()
   const binds: string[] = [...(options.bindDirectories ?? [])]
+  // The runtime binary must be visible inside the sandbox even when no script
+  // root covers its install directory.
+  const bunDir = dirname(bunPath)
+  if bunPath.startsWith('/') && !binds.includes(bunDir) then binds.push(bunDir)
   const sourceRoot = sourceRootOf(entryPath)
   if sourceRoot !== undefined && !binds.includes(sourceRoot) then binds.push(sourceRoot)
+  const entryDir = dirname(entryPath)
+  if entryPath.startsWith('/') && !binds.includes(entryDir) then binds.push(entryDir)
   const bindArguments = binds.flatMap((directory) => ['--ro-bind-try', directory, directory])
   return [
     '--unshare-all', '--die-with-parent', '--new-session',
@@ -67,7 +74,7 @@ function sandboxArgv(options: BunSandboxSpawnOptions<unknown, unknown>): string[
     '--ro-bind-try', '/lib', '/lib', '--ro-bind-try', '/lib64', '/lib64',
     ...bindArguments,
     '--clearenv', '--setenv', 'TMPDIR', '/tmp', '--setenv', 'HOME', '/tmp',
-    '--', resolveBunPath(), entryPath,
+    '--', bunPath, entryPath,
   ]
 
 function writeLine(child: ChildProcess, message: unknown): void
@@ -101,7 +108,8 @@ export function createBwrapBunWorkerPort(
     exit: new Set(),
   }
   const emitError = (error: Error): void =>
-    for listener of listeners.error then listener(error)
+    for listener of listeners.error
+      listener(error)
   const port: any = { pid: child.pid ?? -1 }
   port.postMessage = (message) => writeLine(child, message)
   port.terminate = () => killChild(child)
@@ -122,9 +130,13 @@ export function createBwrapBunWorkerPort(
       parsed = JSON.parse(line)
     catch
       return // A torn line is dropped; the guest protocol resends nothing.
-    for listener of listeners.message then listener(parsed)
+    for listener of listeners.message
+      listener(parsed)
   function onExit(code: number | null): void
-    for listener of listeners.exit then listener(code === null ? -1 : code)
+    let exitCode = -1
+    if code !== null then exitCode = code
+    for listener of listeners.exit
+      listener(exitCode)
   if child.stdout
     createInterface({ input: child.stdout }).on('line', onLine)
   child.on('exit', onExit)

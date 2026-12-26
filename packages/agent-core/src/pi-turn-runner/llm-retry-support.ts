@@ -1252,6 +1252,13 @@ export function decideAttemptRetry(input: {
   readonly isOverflow: boolean;
 }): { readonly retryable: boolean; readonly reason: LLMMetricErrorKind } {
   const { normalized } = input;
+  // Retry every provider failure — including deterministic rejections, safety
+  // refusals and server "do not retry" headers — except an explicit abort.
+  if (input.retryAllErrors) {
+    const reason = toLLMMetricErrorKind(normalized.facts);
+    if (reason === 'abort') return { retryable: false, reason };
+    return { retryable: true, reason };
+  }
   if (input.contentReviewed) {
     return { retryable: false, reason: toLLMMetricErrorKind(normalized.facts) };
   }
