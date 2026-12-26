@@ -2,7 +2,7 @@ import { type Dirent } from 'node:fs';
 import { chmod, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import lockfile from 'proper-lockfile';
+import lockfile from '@mavis/shared/lockfile';
 
 import { logger } from '../logging/index.js';
 

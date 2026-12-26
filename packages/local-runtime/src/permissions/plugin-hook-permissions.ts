@@ -1,7 +1,7 @@
 
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
-import lockfile from 'proper-lockfile';
+import lockfile from '@mavis/shared/lockfile';
 import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 const MAX_STORE_BYTES = 8 * 1024 * 1024;

@@ -82,18 +82,18 @@ function renderWaitingItems(
 ): string[] {
   if (items.length === 0) return [];
   const manage = '/queue manage';
-  const sendTiming = paused ? 'paused' : 'after current response';
+  const sendTiming = paused ? 'paused' : 'at quiescence';
   const restore = `${formatTuiKeybinding('run.restore-waiting-option', keybindings)} restore latest`;
   if (items.length === 1 && items[0]) {
     return [
-      ...renderWaitingHeader('Next', sendTiming, restore, manage, width),
+      ...renderWaitingHeader('Remind', sendTiming, restore, manage, width),
       renderItemLine(items[0], chalk.hex(colors.line)('└'), '', width),
     ];
   }
   const visible = items.slice(0, MAX_VISIBLE_WAITING_ITEMS);
   const hiddenCount = items.length - visible.length;
   const header = renderWaitingHeader(
-    `Queue · ${items.length} next`,
+    `Remind · ${items.length}`,
     sendTiming,
     restore,
     manage,

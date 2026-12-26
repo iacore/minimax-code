@@ -23,6 +23,11 @@ export interface TuiComposerAttachmentPlaceholder {
 
 interface ComposerDraftClipboard {
   paste(callbacks: ClipboardImagePasteCallbacks): Promise<void>;
+  pasteImageBytes?(
+    mimeType: string,
+    bytes: Uint8Array,
+    callbacks: ClipboardImagePasteCallbacks,
+  ): Promise<void>;
   abortRead(): boolean;
   attachPastedText?(
     text: string,
@@ -163,8 +168,8 @@ export class TuiComposerDraft {
     this.notifyChanged();
   }
 
-  async pasteClipboard(): Promise<void> {
-    await this.clipboard.paste({
+  private pasteCallbacks(): ClipboardImagePasteCallbacks {
+    return {
       isStopped: () => this.options.isStopped?.() ?? false,
       onHint: (message) => this.options.onHint?.(message),
       onPasted: (attachment) => {
@@ -174,15 +179,31 @@ export class TuiComposerDraft {
         return true;
       },
       onTextPasted: (text) => {
-        const insert = (value: string) => {
-          this.options.insertTextAtCursor?.(value);
-          this.notifyChanged();
-        };
-        if (!this.pasteLongText(text, insert)) insert(text);
+        this.pasteText(text);
       },
       onWarning: (message) => this.options.append(message, 'warning'),
       onRender: () => this.options.onRender?.(),
-    });
+    };
+  }
+
+  async pasteClipboard(): Promise<void> {
+    await this.clipboard.paste(this.pasteCallbacks());
+  }
+
+  async pasteClipboardImageBytes(mimeType: string, bytes: Uint8Array): Promise<void> {
+    if (!this.clipboard.pasteImageBytes) {
+      await this.pasteClipboard();
+      return;
+    }
+    await this.clipboard.pasteImageBytes(mimeType, bytes, this.pasteCallbacks());
+  }
+
+  pasteText(text: string): void {
+    const insert = (value: string) => {
+      this.options.insertTextAtCursor?.(value);
+      this.notifyChanged();
+    };
+    if (!this.pasteLongText(text, insert)) insert(text);
   }
 
   /**

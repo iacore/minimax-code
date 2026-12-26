@@ -27,7 +27,7 @@ export const TIMEOUT_MS_EXAMPLE = 600_000;
  * (Agent Core gives program children allowBashAutoPromotion: false), even
  * where a direct call would.
  */
-export const WALL_CLOCK_HINT = `A program stops after ${PTC_DEFAULT_WALL_CLOCK_MS / 1000} seconds by default. For a longer program, pass timeout_ms to run_code next to code and description, e.g. { code, description, timeout_ms: ${TIMEOUT_MS_EXAMPLE} } for ${TIMEOUT_MS_EXAMPLE / 60_000} minutes (at most ${PTC_MAX_WALL_CLOCK_MS.toLocaleString('en-US')}). tools.bash has its own timeout_ms; a longer one extends the program within the same ${PTC_MAX_WALL_CLOCK_MS.toLocaleString('en-US')} ms limit.`;
+export const WALL_CLOCK_HINT = `There is no default PTC timeout. To bound a program, pass timeout_ms to run_code next to code and description, e.g. { code, description, timeout_ms: ${TIMEOUT_MS_EXAMPLE} } for ${TIMEOUT_MS_EXAMPLE / 60_000} minutes (at most ${PTC_MAX_WALL_CLOCK_MS.toLocaleString('en-US')}). A fenced ptc block opts in with timeout_ms=${TIMEOUT_MS_EXAMPLE} on the line before it. tools.bash has its own timeout_ms; a longer one extends the program within the same ${PTC_MAX_WALL_CLOCK_MS.toLocaleString('en-US')} ms limit.`;
 
 /**
  * What `store` and `load` do, in place of "no persistent state". Shown only

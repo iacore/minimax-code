@@ -1325,6 +1325,68 @@ describe('TuiChatController', () => {
     ]);
   });
 
+  it('opens a new thinking block below a PTC tool when the message id continues', async () => {
+    const runtime = {
+      createSession: vi.fn(async () => ({ sessionId: 'session-ptc-thinking' })),
+      sendMessage: vi.fn(async function* sendMessage(): AsyncGenerator<TuiStreamEvent> {
+        yield { type: 'delta', turnId: 'turn-ptc-thinking', messageId: 'm1', thinking: 'Plan the program' };
+        yield {
+          type: 'delta',
+          turnId: 'turn-ptc-thinking',
+          messageId: 'm1',
+          toolCalls: [
+            {
+              id: 'run-code-1',
+              name: 'run_code',
+              status: 'running',
+              input: { code: 'return 1', description: 'Count files' },
+            },
+          ],
+        };
+        yield {
+          type: 'delta',
+          turnId: 'turn-ptc-thinking',
+          messageId: 'm1',
+          toolCalls: [
+            {
+              id: 'run-code-1',
+              name: 'run_code',
+              status: 'completed',
+              input: { code: 'return 1', description: 'Count files' },
+              output: '1',
+            },
+          ],
+        };
+        yield { type: 'delta', turnId: 'turn-ptc-thinking', messageId: 'm1', thinking: 'Interpret' };
+        yield { type: 'delta', turnId: 'turn-ptc-thinking', messageId: 'm1', thinking: ' the result' };
+        yield { type: 'done', turnId: 'turn-ptc-thinking' };
+      }),
+      abortSession: vi.fn(async () => true),
+    };
+    const transcript = new TranscriptStore();
+    const controller = new TuiChatController({
+      runtime,
+      transcript,
+      workspaceDir: '/workspace',
+      createTurnId: () => 'turn-ptc-thinking',
+      now: () => 100,
+    });
+
+    await controller.submit('Inspect');
+
+    expect(transcript.snapshot().map((cell) => cell.kind)).toEqual([
+      'user',
+      'thinking',
+      'tool',
+      'thinking',
+      'turn-duration',
+    ]);
+    expect(transcript.get('thinking:turn-ptc-thinking')?.content).toBe('Plan the program');
+    expect(transcript.get('thinking:turn-ptc-thinking:2')?.content).toBe(
+      'Interpret the result',
+    );
+  });
+
   it('does not reactivate an earlier preamble when its completed message arrives after a tool', async () => {
     const runtime = {
       createSession: vi.fn(async () => ({ sessionId: 'session-delayed-completion' })),

@@ -1,38 +1,25 @@
-import { spawnSync } from "node:child_process";
-import {
-  appendFileSync,
-  mkdirSync,
-  mkdtempSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { parseArgs } from "node:util";
 
-// Single definition of the full verification pipeline. GitHub CI runs `pnpm verify`
+// Single definition of the full verification pipeline. GitHub CI runs `bun run verify`
 // so a local run executes the same gates in the same order; previously the order
 // only existed inside the workflow file and could not be reproduced locally.
 // Platform-conditional gates declare the platforms they support instead of being
 // filtered by workflow `if:` expressions.
-const root = fileURLToPath(new URL("../", import.meta.url));
-const { values } = parseArgs({
-  options: {
-    profile: { type: "string", default: "full" },
-    list: { type: "boolean", default: false },
-  },
-});
-const profile = values.profile;
+const root = path.resolve(import.meta.dir, "..");
+const args = Bun.argv.slice(2);
+const profileIndex = args.indexOf("--profile");
+const profile = profileIndex >= 0 ? args[profileIndex + 1] : "full";
+const listOnly = args.includes("--list");
 if (!["full", "platform", "windows", "docs", "archive", "package"].includes(profile))
   throw new Error(`Unknown verification profile: ${profile}`);
 if (profile === "windows" && process.platform !== "win32")
   throw new Error("Windows verification profile requires a Windows host");
-if (profile === 'package' && !['darwin', 'linux'].includes(process.platform))
-  throw new Error('Package verification currently supports Linux and macOS only.');
+if (profile === "package" && !["darwin", "linux"].includes(process.platform))
+  throw new Error("Package verification currently supports Linux and macOS only.");
 // Listing must not leave a temporary export directory behind.
-const temporary = values.list
+const temporary = listOnly
   ? undefined
   : mkdtempSync(path.join(tmpdir(), "mcode-verify-"));
 const preview = path.join(temporary ?? tmpdir(), "minimax-code-source.tar.gz");
@@ -75,15 +62,15 @@ const steps = [
   { name: "test:sandbox", script: "test:sandbox", platforms: ["darwin"] },
   {
     name: "test:release-package",
-    command: ['scripts/verify-cli-release.mjs'],
+    command: ["scripts/verify-cli-release.mjs"],
     packageOnly: true,
-    platforms: ['darwin', 'linux'],
+    platforms: ["darwin", "linux"],
   },
 ];
 
 function skipReason(step) {
-  if (profile === 'package' && !step.packageOnly) return 'validating an npm release archive';
-  if (profile !== 'package' && step.packageOnly) return 'requires an npm release archive';
+  if (profile === "package" && !step.packageOnly) return "validating an npm release archive";
+  if (profile !== "package" && step.packageOnly) return "requires an npm release archive";
   if (profile === "windows" && !step.windows) return "not part of Windows contract";
   if (profile === "docs" && !step.docs) return "documentation-only change";
   if (profile === "archive" && step.requiresGit)
@@ -96,65 +83,67 @@ function skipReason(step) {
 }
 const planned = steps.filter((step) => !skipReason(step));
 
-if (values.list) {
+if (listOnly) {
   for (const step of planned) console.log(step.name);
   process.exit(0);
 }
 
-// `npm_execpath` may be a JavaScript entry point or a native package-manager
-// binary depending on how pnpm was installed, so dispatch on what it actually is
-// instead of assuming it can be passed to node.
-function runScript(name) {
-  const execPath = process.env.npm_execpath;
-  if (execPath && /\.[cm]?js$/u.test(execPath))
-    return spawnSync(process.execPath, [execPath, "run", name], {
-      stdio: "inherit",
+function spawn(command, options = {}) {
+  try {
+    const result = Bun.spawnSync(command, {
       cwd: root,
+      stdin: options.inherit ? "inherit" : undefined,
+      stdout: options.inherit ? "inherit" : "pipe",
+      stderr: options.inherit ? "inherit" : "pipe",
     });
-  const command = execPath ?? "pnpm";
-  const shell = process.platform === "win32";
-  return spawnSync(shell ? `"${command}"` : command, ["run", name], {
-    stdio: "inherit",
-    cwd: root,
-    shell,
-  });
+    return { status: result.exitCode, signal: result.signalCode ?? null, error: undefined };
+  } catch (error) {
+    return { status: null, signal: null, error };
+  }
+}
+
+function runScript(name) {
+  const execPath = Bun.env.npm_execpath;
+  if (execPath && /\.[cm]?js$/u.test(execPath))
+    return spawn([process.execPath, execPath, "run", name], { inherit: true });
+  return spawn([process.execPath, "run", name], { inherit: true });
 }
 
 function run(step) {
-  const group = Boolean(process.env.GITHUB_ACTIONS);
+  const group = Boolean(Bun.env.GITHUB_ACTIONS);
   if (group) console.log(`::group::${step.name}`);
   else console.log(`\n=== ${step.name} ===`);
   try {
     return step.script
       ? runScript(step.script)
-      : spawnSync(process.execPath, step.command, {
-          stdio: "inherit",
-          cwd: root,
-        });
+      : spawn([process.execPath, ...step.command], { inherit: true });
   } finally {
     if (group) console.log("::endgroup::");
   }
 }
 
 const started = performance.now();
-const revision = spawnSync("git", ["rev-parse", "HEAD"], {
+const revisionResult = Bun.spawnSync(["git", ["rev-parse", "HEAD"]], {
   cwd: root,
-  encoding: "utf8",
+  stdout: "pipe",
+  stderr: "pipe",
 });
+const revisionText = new TextDecoder().decode(revisionResult.stdout).trim();
 const report = {
   schemaVersion: 1,
   // The candidate workflow authenticates its receipt before running this
   // profile in a source-only directory that deliberately contains no .git.
   revision:
-    revision.status === 0
-      ? revision.stdout.trim()
+    revisionResult.exitCode === 0
+      ? revisionText
       : profile === "archive" &&
-          /^[a-f0-9]{40}$/u.test(process.env.MCODE_VERIFY_REVISION ?? "")
-        ? process.env.MCODE_VERIFY_REVISION
+          /^[a-f0-9]{40}$/u.test(Bun.env.MCODE_VERIFY_REVISION ?? "")
+        ? Bun.env.MCODE_VERIFY_REVISION
         : null,
   platform: process.platform,
   arch: process.arch,
   node: process.version,
+  bun: Bun.version,
   profile,
   startedAt: new Date().toISOString(),
   durationMs: 0,
@@ -166,21 +155,21 @@ const report = {
     durationMs: null,
   })),
 };
-const reportDir = process.env.MCODE_VERIFY_REPORT_DIR;
-function saveReport() {
+const reportDir = Bun.env.MCODE_VERIFY_REPORT_DIR;
+async function saveReport() {
   report.durationMs = Math.round(performance.now() - started);
   if (!reportDir) return;
   mkdirSync(reportDir, { recursive: true });
   const target = path.join(reportDir, "verification.json");
   // Keep the last complete JSON readable even if the runner is interrupted.
-  writeFileSync(`${target}.tmp`, `${JSON.stringify(report, null, 2)}\n`);
+  await Bun.write(`${target}.tmp`, `${JSON.stringify(report, null, 2)}\n`);
   renameSync(`${target}.tmp`, target);
 }
 function summary() {
   return [
     `## Verification: ${report.status}`,
     "",
-    `${report.platform}/${report.arch}, Node ${report.node}, profile ${profile}`,
+    `${report.platform}/${report.arch}, Bun ${report.bun}, profile ${profile}`,
     `Revision: ${report.revision ?? "unavailable"}`,
     `Elapsed: ${(report.durationMs / 1000).toFixed(1)}s`,
     "",
@@ -206,18 +195,13 @@ function summary() {
 
 let failed;
 try {
-  saveReport();
+  await saveReport();
   for (const step of planned) {
     const gate = report.gates.find((entry) => entry.name === step.name);
     gate.status = "RUNNING";
-    saveReport();
+    await saveReport();
     const gateStarted = performance.now();
-    let result;
-    try {
-      result = run(step);
-    } catch (error) {
-      result = { error, status: null, signal: null };
-    }
+    const result = run(step);
     gate.durationMs = Math.round(performance.now() - gateStarted);
     gate.exitCode = result.status;
     gate.signal = result.signal;
@@ -226,7 +210,7 @@ try {
     console.log(
       `${step.name}: ${gate.status} (${(gate.durationMs / 1000).toFixed(1)}s)`,
     );
-    saveReport();
+    await saveReport();
     if (gate.status === "FAIL") {
       failed = step.name;
       break;
@@ -238,12 +222,11 @@ try {
   for (const gate of report.gates)
     if (gate.status === "NOT_RUN")
       gate.reason = "verification stopped before this gate";
-  saveReport();
+  await saveReport();
   const markdown = summary();
-  if (reportDir)
-    writeFileSync(path.join(reportDir, "verification.md"), markdown);
-  if (process.env.GITHUB_STEP_SUMMARY)
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown);
+  if (reportDir) await Bun.write(path.join(reportDir, "verification.md"), markdown);
+  if (Bun.env.GITHUB_STEP_SUMMARY)
+    appendFileSync(Bun.env.GITHUB_STEP_SUMMARY, markdown);
 }
 if (failed) {
   console.error(`\nVerification failed at: ${failed}`);

@@ -5,7 +5,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { isDefaultAgentAvatarMarker, isBunnyAgentAvatarMarker } from '@mavis/shared/agent-avatar';
 import yaml from 'yaml';
-import lockfile from 'proper-lockfile';
+import lockfile from '@mavis/shared/lockfile';
 
 import { publishFileIfAbsent, replaceFileAtomically } from '../../../infra/file/jsonl.js';
 import type {

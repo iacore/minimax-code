@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { lockSync } from 'proper-lockfile';
+import { lockSync } from '@mavis/shared/lockfile';
 import { afterEach, describe, expect, it } from 'vitest';
 import { McpNameRegistry, configuredMcpNameKey, pluginMcpNameKey } from '../src/index.js';
 
@@ -118,7 +118,7 @@ describe('McpNameRegistry', () => {
     registry.assignServers([]);
     const moduleUrl = new URL('../src/runtime/name-registry.civet', import.meta.url).href;
     const child = spawn(process.env.BUN_BIN ?? 'bun', ['-e', `
-      import { lockSync } from 'proper-lockfile';
+      import { lockSync } from '@mavis/shared/lockfile';
       import { McpNameRegistry } from ${JSON.stringify(moduleUrl)};
       new McpNameRegistry(${JSON.stringify(path)}).assignServers(${JSON.stringify([a])});
       const release = lockSync(${JSON.stringify(path)}, { realpath: false });

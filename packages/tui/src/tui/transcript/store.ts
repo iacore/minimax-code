@@ -1,3 +1,4 @@
+import { Atom, AtomRegistry } from 'effect/reactivity';
 import type { TranscriptCell, TranscriptCellUpdate } from './model.js';
 import type {
   TranscriptCellLocation,
@@ -22,6 +23,8 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
   private readonly turnStarts: number[] = [];
   private readonly pendingTextDeltas = new Map<string, string>();
   private revisionValue = 0;
+  private readonly registry = AtomRegistry.make();
+  private readonly revisionSignal = Atom.make(0);
   private readonly cellRevisions = new Map<string, number>();
 
   constructor(initialCells: readonly TranscriptCell[] = []) {
@@ -40,6 +43,21 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
   }
 
   get revision(): number {
+    return this.registry.get(this.revisionSignal);
+  }
+
+  /** Effect Signal of transcript revisions; subscribe through the Atom registry. */
+  get revisionAtom(): Atom.Atom<number> {
+    return this.revisionSignal;
+  }
+
+  subscribe(listener: () => void): () => void {
+    return this.registry.subscribe(this.revisionSignal, listener);
+  }
+
+  private bumpRevision(): number {
+    this.revisionValue += 1;
+    this.registry.set(this.revisionSignal, this.revisionValue);
     return this.revisionValue;
   }
 
@@ -140,7 +158,7 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
     }
     this.cells.set(next.id, next);
     if (current && turnKey(current) !== turnKey(next)) this.rebuildIndexes();
-    this.revisionValue += 1;
+    this.bumpRevision();
     this.cellRevisions.set(next.id, this.revisionValue);
     return { ...next };
   }
@@ -152,7 +170,7 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
     if (index >= 0) this.orderedIds.splice(index, 1);
     this.pendingTextDeltas.delete(id);
     this.rebuildIndexes();
-    this.revisionValue += 1;
+    this.bumpRevision();
     return true;
   }
 
@@ -171,7 +189,7 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
     const nextAnchorIndex = this.orderedIds.indexOf(anchorId);
     this.orderedIds.splice(nextAnchorIndex, 0, id);
     this.rebuildIndexes();
-    this.revisionValue += 1;
+    this.bumpRevision();
     return true;
   }
 
@@ -181,7 +199,7 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
     this.orderedIds.splice(sourceIndex, 1);
     this.orderedIds.push(id);
     this.rebuildIndexes();
-    this.revisionValue += 1;
+    this.bumpRevision();
     return true;
   }
 
@@ -209,7 +227,7 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
     }
 
     this.pendingTextDeltas.clear();
-    if (updatedIds.length > 0) this.revisionValue += 1;
+    if (updatedIds.length > 0) this.bumpRevision();
     return updatedIds;
   }
 
@@ -221,7 +239,7 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
     this.indexById.clear();
     this.turnStarts.length = 0;
     this.pendingTextDeltas.clear();
-    if (hadCells) this.revisionValue += 1;
+    if (hadCells) this.bumpRevision();
   }
 
   replaceDurableProjection(projectDurable: () => void): void {

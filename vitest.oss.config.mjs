@@ -1,24 +1,37 @@
 import { defineConfig } from "vitest/config";
-import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { transformWithOxc } from "vite";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { readExtraction } from "./scripts/lib/release-metadata.mjs";
 import { packageExportEntries } from "./scripts/lib/package-exports.mjs";
 import { allSuiteFiles } from "./scripts/lib/vitest-suites.mjs";
 
-const root = fileURLToPath(new URL(".", import.meta.url));
+const root = path.resolve(process.cwd());
 const { packageRoots } = readExtraction(root);
-const alias = packageExportEntries(root, packageRoots).map(
-  ({ specifier, file }) => ({
-    find: new RegExp(`^${specifier.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
-    replacement: path.join(root, file),
-  }),
+const exportFiles = new Map(
+  packageExportEntries(root, packageRoots).map(({ specifier, file }) => [
+    specifier,
+    path.join(root, file),
+  ]),
 );
+const workspaceExports = {
+  name: "workspace-exports",
+  enforce: "pre",
+  resolveId(id) {
+    const direct = exportFiles.get(id);
+    if (direct) return direct;
+    // Vite may hand a root-relative URL path (/packages/...) instead of an
+    // absolute path; resolve it back to the file on disk.
+    if (id.startsWith("/") && !id.startsWith(root)) {
+      const candidate = path.join(root, id.slice(1));
+      if (exportFiles.has(candidate)) return candidate;
+      return candidate;
+    }
+    return null;
+  },
+};
 // .civet sources compile to TypeScript through the bun-linked lean4civet
-// fork; no checked-in build output. The virtual `.civet.ts` id lets vite's
-// esbuild handle the TS natively (the fork's `{ js: true }` output is not
-// reliably type-stripped).
+// fork; no checked-in build output. The virtual .civet.ts id lets vite's oxc
+// transform handle the TS natively.
 async function loadCivetCompiler() {
   const works = async (compile) => {
     try {
@@ -33,40 +46,51 @@ async function loadCivetCompiler() {
     if (typeof mod.compile === "function" && (await works(mod.compile))) return mod.compile;
   } catch {}
   const cli = path.join(
-    process.env.HOME ?? "",
+    Bun.env.HOME ?? "",
     "computing/compiler/lean4civet/.lake/build/bin/civet",
   );
-  if (existsSync(cli)) {
-    return (source) => execFileSync(cli, ["--stdin"], { input: String(source), encoding: "utf8" });
+  if (await Bun.file(cli).exists()) {
+    return (source) => {
+      const result = Bun.spawnSync([cli, "--stdin"], {
+        stdin: new TextEncoder().encode(String(source)),
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr));
+      return new TextDecoder().decode(result.stdout);
+    };
   }
   throw new Error("No working Civet compiler: lean4civet package and CLI binary are both unavailable");
 }
 
+function normalizeCivetPath(id, importer) {
+  if (id.startsWith(".")) return path.resolve(path.dirname(importer ?? "."), id);
+  if (id.startsWith("/") && !id.startsWith(root)) return path.join(root, id.slice(1));
+  return id;
+}
+
 async function civetVite() {
   const compile = await loadCivetCompiler();
-  const fs = await import("node:fs/promises");
-  const path = await import("node:path");
   return {
     name: "lean4civet",
     enforce: "pre",
     resolveId(id, importer) {
       if (!id.endsWith(".civet")) return null;
-      const abs = id.startsWith(".")
-        ? path.resolve(path.dirname(importer ?? "."), id)
-        : id;
-      return abs + ".ts";
+      return normalizeCivetPath(id, importer);
     },
     async load(id) {
-      if (!id.endsWith(".civet.ts")) return null;
-      const source = await fs.readFile(id.slice(0, -3), "utf8");
-      return await compile(source, id.slice(0, -3));
+      if (!id.endsWith(".civet")) return null;
+      const file = id.startsWith("/") && !id.startsWith(root) ? path.join(root, id.slice(1)) : id;
+      const source = await Bun.file(file).text();
+      const ts = String(await compile(source, file));
+      const transformed = await transformWithOxc(ts, file + ".ts");
+      return { code: transformed.code, map: transformed.map };
     },
   };
 }
 
 export default defineConfig(async () => ({
-  plugins: [await civetVite()],
-  resolve: { alias },
+  plugins: [workspaceExports, await civetVite()],
   test: {
     environment: "node",
     include: allSuiteFiles(root),

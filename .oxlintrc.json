@@ -1,0 +1,147 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "unicorn",
+    "oxc",
+    "typescript",
+    "import",
+    "jsdoc",
+    "vitest",
+    "jest",
+    "node",
+    "promise",
+    "jsx-a11y"
+  ],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn",
+    "perf": "warn",
+    "pedantic": "off",
+    "nursery": "warn",
+    "style": "off",
+    "restriction": "off"
+  },
+  "rules": {
+    "no-undef": "off",
+    "no-console": [
+      "warn",
+      {
+        "allow": [
+          "warn",
+          "error"
+        ]
+      }
+    ],
+    "no-empty": "warn",
+    "no-unsafe-finally": "warn",
+    "no-constant-condition": "warn",
+    "no-control-regex": "off",
+    "no-inline-comments": "off",
+    "no-underscore-dangle": "off",
+    "no-await-in-loop": "off",
+    "no-negated-condition": "off",
+    "no-useless-constructor": "off",
+    "no-empty-function": "off",
+    "no-throw-literal": "off",
+    "no-restricted-globals": "off",
+    "no-param-reassign": [
+      "error",
+      {
+        "props": false
+      }
+    ],
+    "eqeqeq": [
+      "error",
+      "always",
+      {
+        "null": "ignore"
+      }
+    ],
+    "no-var": "error",
+    "prefer-const": "warn",
+    "no-shadow": "error",
+    "no-unused-vars": [
+      "warn",
+      {
+        "argsIgnorePattern": "^_"
+      }
+    ],
+    "typescript/no-explicit-any": "warn",
+    "typescript/no-non-null-assertion": "warn",
+    "typescript/unbound-method": "warn",
+    "typescript/no-base-to-string": "warn",
+    "typescript/no-misused-spread": "warn",
+    "typescript/restrict-template-expressions": "warn",
+    "typescript/require-array-sort-compare": "warn",
+    "typescript/no-duplicate-type-constituents": "warn",
+    "typescript/no-meaningless-void-operator": "warn",
+    "typescript/no-floating-promises": "warn",
+    "typescript/consistent-return": "warn",
+    "typescript/no-unsafe-type-assertion": "warn",
+    "typescript/no-unnecessary-condition": "warn",
+    "typescript/no-unnecessary-boolean-literal-compare": "warn",
+    "typescript/no-unnecessary-type-assertion": "warn",
+    "typescript/no-unnecessary-type-conversion": "warn",
+    "typescript/no-unnecessary-type-arguments": "warn",
+    "typescript/no-unsafe-member-access": "warn",
+    "typescript/no-unsafe-assignment": "warn",
+    "typescript/no-unsafe-call": "warn",
+    "typescript/no-unsafe-argument": "warn",
+    "unicorn/no-useless-spread": "warn",
+    "unicorn/no-useless-fallback-in-spread": "warn",
+    "unicorn/no-useless-length-check": "warn",
+    "unicorn/no-useless-undefined": "warn",
+    "unicorn/no-new-array": "warn",
+    "unicorn/no-array-sort": "warn",
+    "unicorn/no-array-callback-reference": "warn",
+    "unicorn/prefer-number-coercion": "warn",
+    "unicorn/prefer-code-point": "warn",
+    "unicorn/prefer-at": "warn",
+    "unicorn/consistent-function-scoping": "warn",
+    "unicorn/no-negated-condition": "off",
+    "promise/always-return": "warn",
+    "vitest/require-mock-type-parameters": "off",
+    "vitest/no-conditional-expect": "warn",
+    "vitest/require-to-throw-message": "off",
+    "vitest/expect-expect": "warn",
+    "vitest/valid-expect": "warn",
+    "vitest/no-standalone-expect": "warn",
+    "vitest/no-identical-title": "warn",
+    "vitest/prefer-strict-equal": "warn",
+    "jest/no-conditional-expect": "warn",
+    "jest/require-to-throw-message": "off",
+    "jest/expect-expect": "warn",
+    "jest/valid-expect": "warn",
+    "jest/no-standalone-expect": "warn",
+    "jest/no-identical-title": "warn",
+    "jsdoc/require-param": "off",
+    "jsdoc/require-returns": "off",
+    "jsdoc/require-param-type": "off",
+    "oxc/no-map-spread": "warn",
+    "oxc/no-accumulating-spread": "warn",
+    "promise/no-callback-in-promise": "warn",
+    "typescript/no-redundant-type-constituents": "warn"
+  },
+  "overrides": [
+    {
+      "files": [
+        "packages/tui/src/tui/engine/**/*.ts"
+      ],
+      "excludeFiles": [
+        "packages/tui/src/tui/engine/public.ts"
+      ],
+      "rules": {
+        "no-shadow": "off",
+        "no-param-reassign": "off",
+        "no-negated-condition": "off"
+      }
+    }
+  ],
+  "ignorePatterns": [
+    "dist/",
+    "node_modules/",
+    "third_party/",
+    "packages/tui/test/pi-084-upstream/",
+    "packages/local-runtime/assets/"
+  ]
+}

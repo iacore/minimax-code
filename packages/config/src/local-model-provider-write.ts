@@ -3,7 +3,7 @@ import fs, { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import yaml from 'js-yaml';
-import lockfile from 'proper-lockfile';
+import lockfile from '@mavis/shared/lockfile';
 
 import { isAdvisorContextWindow, isModelKey, type DefaultAdvisorConfig } from './advisor-config.js';
 import { getConfig, getConfigPath, resetConfig, type Config } from './config.js';

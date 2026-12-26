@@ -8,7 +8,7 @@
 import { chmod, mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { McpRuntimeLogger } from '@mavis/mcp';
-import lockfile from 'proper-lockfile';
+import lockfile from '@mavis/shared/lockfile';
 import { replaceFileAtomically } from '../../../infra/file/jsonl.js';
 import type { McpAuthTarget } from './contracts.js';
 

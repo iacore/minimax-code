@@ -4,7 +4,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { uptime } from 'node:os';
 import { join } from 'node:path';
 
-import lockfile from 'proper-lockfile';
+import lockfile from '@mavis/shared/lockfile';
 
 import { settleInBackground } from '../async/settle.js';
 import { readProcessStartToken } from './process-start-time.js';

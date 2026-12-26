@@ -7,6 +7,10 @@
       "types": "./src/index.ts",
       "import": "./dist/index.js"
     },
+    "./lockfile": {
+      "types": "./src/lockfile.ts",
+      "import": "./dist/lockfile.js"
+    },
     "./mavis-tags": {
       "types": "./src/mavis-tags.ts",
       "import": "./dist/mavis-tags.js"

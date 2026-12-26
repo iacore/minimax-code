@@ -1570,15 +1570,17 @@ function renderPendingSteerMessage(cell: TranscriptCell, width: number): string[
     return [truncateToWidth(heading, normalizedWidth, '')];
   }
 
-  const prefix = `${heading}${chalk.hex(colors.dim)(' · ')}`;
-  const continuation = ' '.repeat(Math.min(normalizedWidth, visibleWidth(prefix)));
-  return contentLines.map((line, index) =>
-    truncateToWidth(
-      `${index === 0 ? prefix : continuation}${line}`,
-      normalizedWidth,
-      chalk.hex(colors.muted)('…'),
+  const indent = ' '.repeat(Math.min(normalizedWidth, railIndent.length + 2));
+  return [
+    truncateToWidth(heading, normalizedWidth, ''),
+    ...contentLines.map((line) =>
+      truncateToWidth(
+        `${indent}${line}`,
+        normalizedWidth,
+        chalk.hex(colors.muted)('…'),
+      ),
     ),
-  );
+  ];
 }
 
 function pendingSteerPresentation(status: TranscriptCell['status']): {
@@ -1587,7 +1589,7 @@ function pendingSteerPresentation(status: TranscriptCell['status']): {
   color: string;
 } {
   if (status === 'pending' || status === 'running') {
-    return { marker: '↳', label: 'Next', color: colors.signal };
+    return { marker: '↳', label: 'Steer', color: colors.signal };
   }
   if (status === 'failed') {
     return { marker: '×', label: 'May not have applied', color: colors.error };

@@ -111,7 +111,6 @@
     "handlebars": "^4.7.9",
     "hono": "^4.7.11",
     "jszip": "^3.10.1",
-    "proper-lockfile": "^4",
     "smol-toml": "1.7.1",
     "typebox": "1.1.38",
     "yaml": "^2.9.0"

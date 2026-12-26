@@ -101,7 +101,7 @@ const RunCodeSchema = Type.Object({
   // generous number never rejects the whole call.
   timeout_ms: Type.Optional(
     Type.Number({
-      description: `Wall clock for this program in milliseconds, passed to run_code itself (not to tools.bash); e.g. ${TIMEOUT_MS_EXAMPLE} = ${TIMEOUT_MS_EXAMPLE / 60_000} minutes. Default ${PTC_DEFAULT_WALL_CLOCK_MS}, at most ${PTC_MAX_WALL_CLOCK_MS}. Several run_code calls in one response share one deadline from the first call; a foreground tools.bash call without its own timeout_ms gets the program's remaining time.`,
+      description: `Optional wall clock for this program in milliseconds, passed to run_code itself (not to tools.bash); there is no default timeout, so omit it to run until the program finishes. e.g. ${TIMEOUT_MS_EXAMPLE} = ${TIMEOUT_MS_EXAMPLE / 60_000} minutes, at most ${PTC_MAX_WALL_CLOCK_MS}. Several run_code calls in one response share one deadline from the first call; a foreground tools.bash call without its own timeout_ms gets the program's remaining time.`,
     }),
   ),
 });

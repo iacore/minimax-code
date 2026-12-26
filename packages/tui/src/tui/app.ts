@@ -183,23 +183,24 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     // Runtime never copies the default advisor into a Session it creates.
     prepareCreatedSession: (session): Promise<void> =>
       featureFlow.applyDefaultAdvisor(session.sessionId),
-    onChange: (snapshot) => {
-      if (stopped) return;
-      const sessionId = snapshot.session?.sessionId;
-      if (sessionId) draftLifecycle?.adoptCreatedSession(sessionId);
-      if (stateStore.snapshot().activeSessionId !== sessionId) {
-        stateStore.dispatch({ type: 'session/activate', sessionId });
-        sessionMutationFlow?.reconcileSession();
-        void goalFlow?.refresh(sessionId);
-      }
-      updateChrome(snapshot);
-      activeRunFlow?.schedule(snapshot);
-      bunnySpaceFlow?.onTurnSettled(
-        snapshot.lastSettledTurn,
-        snapshot.session?.agentName === BUNNY_TUI_AGENT_NAME,
-      );
-      if (started) tui.requestRender();
-    },
+  });
+  controller.subscribe(() => {
+    const snapshot = controller.snapshot();
+    if (stopped) return;
+    const sessionId = snapshot.session?.sessionId;
+    if (sessionId) draftLifecycle?.adoptCreatedSession(sessionId);
+    if (stateStore.snapshot().activeSessionId !== sessionId) {
+      stateStore.dispatch({ type: 'session/activate', sessionId });
+      sessionMutationFlow?.reconcileSession();
+      void goalFlow?.refresh(sessionId);
+    }
+    updateChrome(snapshot);
+    activeRunFlow?.schedule(snapshot);
+    bunnySpaceFlow?.onTurnSettled(
+      snapshot.lastSettledTurn,
+      snapshot.session?.agentName === BUNNY_TUI_AGENT_NAME,
+    );
+    if (started) tui.requestRender();
   });
   const updateChromeAndRequestRender = (): void => {
     updateChrome(controller.snapshot());
@@ -284,6 +285,31 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     requestRender: () => (started && !stopped ? tui.requestRender() : undefined),
   });
   const composerDraft = goalComposition.composerDraft;
+  terminal.setKittyClipboardPasteHandler?.((event) => {
+    void (async () => {
+      const imageTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].filter((mime) =>
+        event.mimeTypes.includes(mime),
+      );
+      const textTypes = event.mimeTypes.filter((mime) => mime.startsWith('text/plain'));
+      const requested = imageTypes.length > 0 ? imageTypes.slice(0, 1) : textTypes.slice(0, 1);
+      if (requested.length === 0 || !terminal.readKittyClipboard) return;
+      try {
+        const results = await terminal.readKittyClipboard(requested, {
+          ...(event.password ? { password: event.password } : {}),
+          ...(event.primary ? { primary: true } : {}),
+        });
+        const image = results.find((result) => result.mimeType.startsWith('image/'));
+        if (image) {
+          await composerDraft.pasteClipboardImageBytes(image.mimeType, image.data);
+          return;
+        }
+        const text = results.find((result) => result.mimeType.startsWith('text/plain'));
+        if (text) composerDraft.pasteText(new TextDecoder().decode(text.data));
+      } catch {
+        await composerDraft.pasteClipboard();
+      }
+    })();
+  });
   widgets.imagePreview.setAttachmentSource(() => [
     ...sessionMutationFlow.retainedEditAttachments(),
     ...composerDraft.snapshot().attachments,
@@ -891,11 +917,14 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     hasWaitingMessage: () =>
       runProjection.snapshot().queuedCount > 0 || activeRunFlow.hasRestorablePendingSteer(),
     restoreWaitingMessage: async () => {
-      // A pending steer is still in flight, so it goes first while it is the
-      // newest waiting message; a follow-up queued after it keeps priority.
-      const steer = await activeRunFlow.restoreLatestPendingSteer(
-        queueFlow.latestPendingQueuedItem()?.createdAt,
-      );
+      // Alt+Up always pops the last WhenIdle queue prompt first, then the last Steer.
+      const submission = await queueFlow.restoreLatest();
+      if (submission) {
+        editor.restoreSubmittedDraft(submission.editor);
+        surfaceHost.setChatFocus(editor);
+        return true;
+      }
+      const steer = await activeRunFlow.restoreLatestPendingSteer();
       if (steer.status === 'restored') {
         commandFlow.restoreSubmission(steer.submission);
         return true;
@@ -905,17 +934,12 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
         updateChromeAndRequestRender();
         return true;
       }
-      const submission = await queueFlow.restoreLatest();
-      if (!submission) {
-        if (steer.status === 'unsupported') {
-          chromeFlow?.setHint('This Runtime cannot retract a pending steer.');
-          updateChromeAndRequestRender();
-        }
-        return false;
+      if (steer.status === 'unsupported') {
+        chromeFlow?.setHint('This Runtime cannot retract a pending steer.');
+        updateChromeAndRequestRender();
+        return true;
       }
-      editor.restoreSubmittedDraft(submission.editor);
-      surfaceHost.setChatFocus(editor);
-      return true;
+      return false;
     },
     openQueueManager: () => queueFlow.openManager(),
     toggleTasks: () => tasks.toggleExpanded(),

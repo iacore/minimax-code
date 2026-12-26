@@ -443,6 +443,9 @@
       "@mavis/shared/local-user-input": [
         "./packages/shared/src/local-user-input.js"
       ],
+      "@mavis/shared/lockfile": [
+        "./packages/shared/src/lockfile.ts"
+      ],
       "@mavis/shared/logging": [
         "./packages/shared/src/logging/index.ts"
       ],

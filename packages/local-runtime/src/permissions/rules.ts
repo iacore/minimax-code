@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 
 import path from 'node:path';
-import lockfile from 'proper-lockfile';
+import lockfile from '@mavis/shared/lockfile';
 
 import type { MetricsClient } from '../common/metrics.js';
 import { logger } from '../common/logger.js';

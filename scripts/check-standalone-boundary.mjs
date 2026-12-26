@@ -1,10 +1,8 @@
-import { readFileSync } from "node:fs";
 import { retiredBuildInputs } from "./lib/retired-sources.mjs";
 
 // Validate the actual build dependency graph; source-inventory.mjs checks raw sources separately.
-const metafile = JSON.parse(
-  readFileSync(new URL("../dist/metafile.json", import.meta.url), "utf8"),
-);
+const metafilePath = new URL("../dist/metafile.json", import.meta.url);
+const metafile = JSON.parse(await Bun.file(metafilePath).text());
 const violations = Object.keys(metafile.inputs).filter((input) =>
   retiredBuildInputs.some((prefix) => input.startsWith(prefix)),
 );

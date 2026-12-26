@@ -229,6 +229,14 @@ export async function readTuiClipboardImage(
   return persistClipboardImageBytes(bytes, options, 'image/png');
 }
 
+export async function persistTuiClipboardImageBytes(
+  bytes: Uint8Array,
+  mimeType: string,
+  options: ReadTuiClipboardImageOptions = {},
+): Promise<TuiClipboardImageLease> {
+  return persistClipboardImageBytes(Buffer.from(bytes), options, mimeType);
+}
+
 async function persistClipboardImageBytes(
   bytes: Buffer,
   options: ReadTuiClipboardImageOptions,

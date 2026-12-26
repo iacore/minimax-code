@@ -89,9 +89,8 @@ export const PTC_LIMITS = {
   // Default only. run_code passes the time left until the Agent Core batch
   // deadline (raised by timeout_ms), the same deadline that refuses late
   // child calls, so the guest never outlives or undercuts that cutoff.
-  // Agent Core's PTC_DEFAULT_WALL_CLOCK_MS, copied rather than imported (see
-  // the import above); contracts.test.ts keeps the two equal.
-  maxWallClockMs: 120_000,
+  // No default PTC wall clock: run_code opts in per call through timeout_ms.
+  maxWallClockMs: Number.MAX_SAFE_INTEGER,
   shutdownGraceMs: 5_000,
   // Every admitted call counts, failed ones included. Calls past the limit are
   // refused with PTC_TOOL_CALL_LIMIT_EXCEEDED instead of stopping the program.

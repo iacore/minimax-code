@@ -85,6 +85,13 @@ export interface Terminal {
 
 	// Whether Kitty keyboard protocol is active
 	get kittyProtocolActive(): boolean;
+	/** Register the handler for unsolicited OSC 5522 paste notifications. */
+	setKittyClipboardPasteHandler?(handler: (event: KittyClipboardPasteEvent) => void): void;
+	/** Read clipboard MIME data through the kitty/KiTTY OSC 5522 protocol. */
+	readKittyClipboard?(
+		mimeTypes: readonly string[],
+		options?: { readonly password?: string; readonly primary?: boolean },
+	): Promise<readonly KittyClipboardReadResult[]>;
 	/** Undefined until the terminal reports focus; unsupported terminals remain unknown. */
 	readonly focused?: boolean;
 
@@ -105,6 +112,44 @@ export interface Terminal {
 
 	// Progress indicator (OSC 9;4)
 	setProgress(active: boolean): void;
+}
+
+export interface KittyClipboardPasteEvent {
+	readonly mimeTypes: readonly string[];
+	/** Base64 single-use password supplied by the terminal, forwarded unchanged. */
+	readonly password?: string;
+	readonly primary?: boolean;
+}
+
+export interface KittyClipboardReadResult {
+	readonly mimeType: string;
+	readonly data: Uint8Array;
+}
+
+interface KittyClipboardReadWaiter {
+	readonly chunks: Map<string, Buffer[]>;
+	readonly resolve: (results: readonly KittyClipboardReadResult[]) => void;
+	readonly reject: (error: Error) => void;
+	timer?: ReturnType<typeof setTimeout>;
+}
+
+function parseKittyClipboardSequence(
+	sequence: string,
+): { readonly metadata: Record<string, string>; readonly payload: string } | undefined {
+	if (!sequence.startsWith("\x1b]5522;")) return undefined;
+	let body = sequence.slice(7);
+	if (body.endsWith("\x1b\\")) body = body.slice(0, -2);
+	else if (body.endsWith("\x07")) body = body.slice(0, -1);
+	else return undefined;
+	const separator = body.indexOf(";");
+	const metaText = separator >= 0 ? body.slice(0, separator) : body;
+	const payload = separator >= 0 ? body.slice(separator + 1) : "";
+	const metadata: Record<string, string> = {};
+	for (const part of metaText.split(":")) {
+		const eq = part.indexOf("=");
+		if (eq > 0) metadata[part.slice(0, eq)] = part.slice(eq + 1);
+	}
+	return { metadata, payload };
 }
 
 const DEFAULT_ESCAPE_TIMEOUT_MS = 10;
@@ -214,6 +259,9 @@ export class ProcessTerminal implements Terminal {
 	private keyboardProtocolPushed = false;
 	private keyboardProtocolNegotiationBuffer = "";
 	private keyboardProtocolBufferFlushTimer?: ReturnType<typeof setTimeout>;
+	private kittyClipboardPasteHandler?: (event: KittyClipboardPasteEvent) => void;
+	private kittyClipboardPaste?: { mimeTypes: string[]; password?: string; primary?: boolean };
+	private kittyClipboardRead?: KittyClipboardReadWaiter;
 	private stdinBuffer?: StdinBuffer;
 	private stdinDataHandler?: (data: string) => void;
 	private progressInterval?: ReturnType<typeof setInterval>;
@@ -246,7 +294,7 @@ export class ProcessTerminal implements Terminal {
 		this.resizeHandler = onResize;
 
 		// Save previous state and enable raw mode
-		this.wasRaw = process.stdin.isRaw || false;
+		this.wasRaw = process.stdin.isRaw ?? false;
 		if (process.stdin.setRawMode) {
 			process.stdin.setRawMode(true);
 		}
@@ -255,6 +303,8 @@ export class ProcessTerminal implements Terminal {
 
 		// Enable bracketed paste mode - terminal will wrap pastes in \x1b[200~ ... \x1b[201~
 		this.writeOutput("\x1b[?2004h");
+		// Opt into kitty/KiTTY OSC 5522 paste notifications so images can paste over SSH.
+		this.writeOutput("\x1b[?5522h");
 		this.writeOutput("\x1b[?1004h");
 
 		// Set up resize handler immediately
@@ -290,6 +340,10 @@ export class ProcessTerminal implements Terminal {
 
 		// Forward individual sequences to the input handler
 		this.stdinBuffer.on("data", (sequence) => {
+			if (sequence.startsWith("\x1b]5522;")) {
+				this.handleKittyClipboardSequence(sequence);
+				return;
+			}
 			const negotiationSequence = this.readKeyboardProtocolNegotiationSequence(sequence);
 			if (negotiationSequence === "pending") {
 				this.scheduleKeyboardProtocolNegotiationBufferFlush();
@@ -517,7 +571,106 @@ export class ProcessTerminal implements Terminal {
 		}
 	}
 
+	setKittyClipboardPasteHandler(handler: (event: KittyClipboardPasteEvent) => void): void {
+		this.kittyClipboardPasteHandler = handler;
+	}
+
+	readKittyClipboard(
+		mimeTypes: readonly string[],
+		options: { readonly password?: string; readonly primary?: boolean } = {},
+	): Promise<readonly KittyClipboardReadResult[]> {
+		return new Promise((resolve, reject) => {
+			if (this.kittyClipboardRead) {
+				reject(new Error("A kitty clipboard read is already in flight."));
+				return;
+			}
+			const metadata = ["type=read"];
+			if (options.primary) metadata.push("loc=primary");
+			if (options.password) {
+				metadata.push(`pw=${options.password}`);
+				metadata.push("name=UGFzdGUgZXZlbnQ=");
+			}
+			const payload = Buffer.from(mimeTypes.join(" "), "utf8").toString("base64");
+			const waiter: KittyClipboardReadWaiter = {
+				chunks: new Map(),
+				resolve,
+				reject,
+			};
+			waiter.timer = setTimeout(() => {
+				if (this.kittyClipboardRead === waiter) this.kittyClipboardRead = undefined;
+				resolve([]);
+			}, 5_000);
+			this.kittyClipboardRead = waiter;
+			this.writeOutput(`\x1b]5522;${metadata.join(":")};${payload}\x1b\\`);
+		});
+	}
+
+	private handleKittyClipboardSequence(sequence: string): void {
+		const parsed = parseKittyClipboardSequence(sequence);
+		if (!parsed) return;
+		const { metadata, payload } = parsed;
+		if (metadata.type !== "read") return;
+		const status = metadata.status;
+		const waiter = this.kittyClipboardRead;
+		if (waiter) {
+			if (status === "OK") return;
+			if (status === "DATA") {
+				if (!metadata.mime) return;
+				const mimeType = Buffer.from(metadata.mime, "base64").toString("utf8");
+				const chunks = waiter.chunks.get(mimeType) ?? [];
+				chunks.push(Buffer.from(payload, "base64"));
+				waiter.chunks.set(mimeType, chunks);
+				return;
+			}
+			if (status === "DONE") {
+				if (waiter.timer) clearTimeout(waiter.timer);
+				this.kittyClipboardRead = undefined;
+				waiter.resolve(
+					[...waiter.chunks].map(([mimeType, chunks]) => ({
+						mimeType,
+						data: Buffer.concat(chunks),
+					})),
+				);
+				return;
+			}
+			if (status && status.startsWith("E")) {
+				if (waiter.timer) clearTimeout(waiter.timer);
+				this.kittyClipboardRead = undefined;
+				waiter.reject(new Error(`Kitty clipboard read failed: ${status}`));
+			}
+			return;
+		}
+		if (status === "OK") {
+			this.kittyClipboardPaste = {
+				mimeTypes: [],
+				...(metadata.pw ? { password: metadata.pw } : {}),
+				...(metadata.loc === "primary" ? { primary: true } : {}),
+			};
+			return;
+		}
+		if (status === "DATA" && metadata.mime === "Lg==" && this.kittyClipboardPaste) {
+			const decoded = Buffer.from(payload, "base64").toString("utf8");
+			this.kittyClipboardPaste.mimeTypes.push(...decoded.split(/\s+/u).filter(Boolean));
+			return;
+		}
+		if (status === "DONE" && this.kittyClipboardPaste) {
+			const event = this.kittyClipboardPaste;
+			this.kittyClipboardPaste = undefined;
+			this.kittyClipboardPasteHandler?.({
+				mimeTypes: event.mimeTypes,
+				...(event.password ? { password: event.password } : {}),
+				...(event.primary ? { primary: true } : {}),
+			});
+		}
+	}
+
 	stop(): void {
+		this.writeOutput("\x1b[?5522l");
+		if (this.kittyClipboardRead) {
+			if (this.kittyClipboardRead.timer) clearTimeout(this.kittyClipboardRead.timer);
+			this.kittyClipboardRead.resolve([]);
+			this.kittyClipboardRead = undefined;
+		}
 		this.writeOutput("\x1b[?1004l");
 		this.terminalFocused = undefined;
 		if (this.clearProgressInterval()) {

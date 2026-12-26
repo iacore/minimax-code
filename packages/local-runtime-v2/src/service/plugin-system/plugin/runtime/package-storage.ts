@@ -15,7 +15,7 @@ import {
 
 import path from 'node:path';
 
-import lockfile from 'proper-lockfile';
+import lockfile from '@mavis/shared/lockfile';
 
 import { PluginSystemError } from '../../errors.js';
 import {

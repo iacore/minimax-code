@@ -3,8 +3,6 @@
 // linked lean4civet is probed first; the compiled Lean CLI binary is the
 // fallback when the package cannot load.
 import type { BunPlugin } from 'bun';
-import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 type Compile = (source: string, options?: unknown) => unknown;
@@ -23,11 +21,21 @@ async function loadCompiler(): Promise<Compile> {
     if (typeof mod.compile === 'function' && (await works(mod.compile))) return mod.compile;
   } catch {}
   const cli = join(
-    process.env.HOME ?? '',
+    Bun.env.HOME ?? '',
     'computing/compiler/lean4civet/.lake/build/bin/civet',
   );
-  if (existsSync(cli)) {
-    return (source: string) => execFileSync(cli, ['--stdin'], { input: String(source), encoding: 'utf8' });
+  if (await Bun.file(cli).exists()) {
+    return (source: string) => {
+      const result = Bun.spawnSync([cli, '--stdin'], {
+        stdin: new TextEncoder().encode(String(source)),
+        stdout: 'pipe',
+        stderr: 'pipe',
+      });
+      if (result.exitCode !== 0) {
+        throw new Error(new TextDecoder().decode(result.stderr));
+      }
+      return new TextDecoder().decode(result.stdout);
+    };
   }
   throw new Error('No working Civet compiler: lean4civet package and CLI binary are both unavailable');
 }

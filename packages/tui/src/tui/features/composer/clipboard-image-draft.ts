@@ -1,6 +1,7 @@
 import type { TuiAttachment } from '../../../application/invocation.js';
 import {
   copyTuiAttachmentToTemporaryLease,
+  persistTuiClipboardImageBytes,
   TuiClipboardImageError,
   type TuiClipboardImageLease,
 } from '../../../host/clipboard-image.js';
@@ -82,6 +83,42 @@ export class ClipboardImageDraft {
           }),
         );
       }
+    } finally {
+      if (this.activeRead === controller) this.activeRead = undefined;
+      callbacks.onHint(undefined);
+      callbacks.onRender();
+    }
+  }
+
+  async pasteImageBytes(
+    mimeType: string,
+    bytes: Uint8Array,
+    callbacks: ClipboardImagePasteCallbacks,
+  ): Promise<void> {
+    if (this.activeRead) return;
+    const controller = new AbortController();
+    this.activeRead = controller;
+    callbacks.onHint('Reading clipboard…');
+    try {
+      const lease = await persistTuiClipboardImageBytes(bytes, mimeType, {
+        signal: controller.signal,
+      });
+      if (callbacks.isStopped() || controller.signal.aborted) {
+        await lease.dispose().catch(() => undefined);
+        return;
+      }
+      if (callbacks.onPasted(lease.attachment)) {
+        this.pendingDisposals.set(lease.attachment.filePath, lease.dispose);
+      } else {
+        await lease.dispose().catch(() => undefined);
+      }
+    } catch (error) {
+      callbacks.onWarning(
+        formatTuiActionFailure(error, {
+          summary: "Couldn't paste media from the clipboard.",
+          nextStep: 'Copy the image or video file again, or attach the saved file with @.',
+        }),
+      );
     } finally {
       if (this.activeRead === controller) this.activeRead = undefined;
       callbacks.onHint(undefined);

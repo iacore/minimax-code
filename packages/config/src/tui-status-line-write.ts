@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
 import yaml from 'js-yaml';
-import lockfile from 'proper-lockfile';
+import lockfile from '@mavis/shared/lockfile';
 
 /** Update only the profile's presentation setting, under the same lock as model writes. */
 export async function writeTuiStatusLineSetting(

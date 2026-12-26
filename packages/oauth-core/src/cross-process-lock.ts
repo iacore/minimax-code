@@ -1,7 +1,7 @@
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 
-import lockfile from 'proper-lockfile';
+import lockfile from '@mavis/shared/lockfile';
 
 import { prepareAuthDirectory } from './fs/owned-directory.js';
 import { CredentialStorePermissionError } from './credential-store/types.js';

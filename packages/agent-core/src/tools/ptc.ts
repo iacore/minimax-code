@@ -191,15 +191,15 @@ export interface PtcToolExecutionRequest {
   };
 }
 
-/** Wall clock of a run_code program when the model sets no `timeout_ms`. */
-export const PTC_DEFAULT_WALL_CLOCK_MS = 120_000;
+/** No default wall clock: a run_code program runs until it finishes unless the model opts in with `timeout_ms`. */
+export const PTC_DEFAULT_WALL_CLOCK_MS = Number.MAX_SAFE_INTEGER;
 /** Largest `timeout_ms` a run_code program may use; larger requests are capped to it. */
 export const PTC_MAX_WALL_CLOCK_MS = 3_600_000;
 
 /**
- * How a requested wall clock was resolved: `default` (not set), `requested`
- * (used as given), `capped` (above the maximum) or `invalid` (not a finite
- * positive number, so the default applies).
+ * How a requested wall clock was resolved: `default` (not set, no timeout),
+ * `requested` (used as given), `capped` (above the maximum) or `invalid`
+ * (not a finite positive number, so no timeout applies).
  */
 export type PtcWallClockSource = 'default' | 'requested' | 'capped' | 'invalid';
 

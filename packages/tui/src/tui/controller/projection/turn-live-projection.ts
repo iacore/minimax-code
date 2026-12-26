@@ -235,6 +235,16 @@ export class TuiLiveTurnProjection {
   ): void {
     const projection = this.getTurn(turnId);
     if (!delta.trim() && !projection.activeThinkingId) return;
+    // A message id can continue after a tool call (PTC streams the next step
+    // under the same id). Its earlier thinking segment is already settled, so
+    // the new deltas must open a fresh block below the tool row.
+    if (messageId && projection.activeKind !== 'thinking') {
+      const mappedId = projection.thinkingByMessageId.get(messageId);
+      const mapped = mappedId ? this.transcript.get(mappedId) : undefined;
+      if (mapped && mapped.status !== 'running' && mapped.status !== 'pending') {
+        projection.thinkingByMessageId.delete(messageId);
+      }
+    }
     const id = this.ensureThinkingSegment(turnId, timestamp, messageId);
     this.transcript.queueTextDelta(id, delta);
     this.transcript.flushTextDeltas(timestamp);
@@ -250,6 +260,18 @@ export class TuiLiveTurnProjection {
     if (!content.trim()) return;
     const projection = this.getTurn(turnId);
     bindCurrentAssistantSnapshot(this.transcript, turnId, projection, messageId);
+    if (messageId && projection.activeKind !== 'thinking') {
+      const mappedId = projection.thinkingByMessageId.get(messageId);
+      const mapped = mappedId ? this.transcript.get(mappedId) : undefined;
+      if (
+        mapped &&
+        mapped.status !== 'running' &&
+        mapped.status !== 'pending' &&
+        mapped.content !== content
+      ) {
+        projection.thinkingByMessageId.delete(messageId);
+      }
+    }
     const mappedThinkingId = messageId ? projection.thinkingByMessageId.get(messageId) : undefined;
     const mappedAssistantId = messageId
       ? projection.assistantByMessageId.get(messageId)

@@ -1,3 +1,4 @@
+import { Atom, AtomRegistry } from 'effect/reactivity';
 import type { TuiSession } from '../../runtime/port.js';
 import type { TuiMessage, TuiStreamEvent } from '../../runtime/stream-events.js';
 import { TuiRunCoordinator } from '../../application/run-coordinator.js';
@@ -90,6 +91,8 @@ export class TuiChatController {
   private readonly idleWaiters = new Set<() => void>();
   private notificationBatchDepth = 0;
   private notificationPending = false;
+  private readonly changeRegistry = AtomRegistry.make();
+  private readonly changeSignal = Atom.make(0);
 
   constructor(private readonly options: CreateTuiChatControllerOptions) {
     this.runtime = options.runtime;
@@ -114,9 +117,10 @@ export class TuiChatController {
     this.turnProjection = new TuiTurnProjection({
       transcript: this.transcript,
       now: this.now,
-      onChange: () => this.notify(),
+      onChange: () => undefined,
       onTodoChange: options.onTodoChange,
     });
+    this.transcript.subscribe(() => this.notify());
     this.runtimeTurnSettlement = new TuiRuntimeTurnSettlement({
       turnProjection: this.turnProjection,
       outputRate: this.outputRate,
@@ -1023,11 +1027,21 @@ export class TuiChatController {
     this.notify();
   }
 
+  /** Effect Signal of controller notifications; read controller.snapshot() on each emission. */
+  subscribe(listener: () => void): () => void {
+    return this.changeRegistry.subscribe(this.changeSignal, listener);
+  }
+
   private notify(): void {
     if (this.notificationBatchDepth > 0) {
       this.notificationPending = true;
       return;
     }
+    this.emitChange();
+  }
+
+  private emitChange(): void {
+    this.changeRegistry.update(this.changeSignal, (value) => value + 1);
     this.onChange?.(this.snapshot());
   }
 
@@ -1039,7 +1053,7 @@ export class TuiChatController {
       this.notificationBatchDepth -= 1;
       if (this.notificationBatchDepth === 0 && this.notificationPending) {
         this.notificationPending = false;
-        this.onChange?.(this.snapshot());
+        this.emitChange();
       }
     }
   }

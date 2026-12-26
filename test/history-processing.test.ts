@@ -335,7 +335,7 @@ describe('semantic snapshots', () => {
         value: {
           z: '中文🙂\ud800',
           a: [null, undefined, true, false, NaN, Infinity, -Infinity, -0, 0, 1.25],
-          ['\ud800']: 'tail\udc00',
+          '\ud800': 'tail\udc00',
           ['__proto__']: { '10': true, '2': null },
         },
         fingerprint: 'f4961c05ea68951c93239df0af388afe47951d7e293f9982597bb9313723a1c8',

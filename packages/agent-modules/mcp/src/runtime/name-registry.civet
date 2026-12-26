@@ -1,6 +1,6 @@
 import { closeSync, existsSync, fsyncSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { lockSync } from 'proper-lockfile'
+import { lockSync } from '@mavis/shared/lockfile'
 import { MCP_RUNTIME_SERVER_SEGMENT_MAX_LENGTH, MCP_RUNTIME_TOOL_NAME_MAX_LENGTH, normalizeMcpNameSegment, shortenMcpNameSegment } from './tool-name.js'
 
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0)

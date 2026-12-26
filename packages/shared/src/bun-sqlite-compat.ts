@@ -67,7 +67,7 @@ export function loadBunSqliteDatabaseConstructor(): unknown {
     constructor(filename: string = ':memory:', options: BetterSqliteLikeOptions = {}) {
       this.db = new Database(filename, {
         readonly: options.readonly === true,
-        create: options.fileMustExist === true ? false : true,
+        create: options.fileMustExist !== true,
         safeIntegers: options.defaultSafeIntegers === true,
       });
       this.safeIntegers = options.defaultSafeIntegers === true;

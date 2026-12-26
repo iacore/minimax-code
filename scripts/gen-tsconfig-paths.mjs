@@ -1,6 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { readExtraction, extractionPath } from "./lib/release-metadata.mjs";
 import { packageExportEntries } from "./lib/package-exports.mjs";
 
@@ -12,7 +10,7 @@ import { packageExportEntries } from "./lib/package-exports.mjs";
 //   its .js shim, which loads the .civet source.
 // Run with `--write` after changing package scope or exports; the default check
 // mode fails when either committed map has drifted.
-const root = fileURLToPath(new URL("../", import.meta.url));
+const root = path.resolve(import.meta.dir, "..");
 const configPath = "tsconfig.standalone.json";
 const runtimeConfigPath = "tsconfig.json";
 const { packageRoots } = readExtraction(root);
@@ -37,14 +35,14 @@ const expected = buildPaths("types");
 const expectedRuntime = buildPaths("runtime");
 const serialize = (value) => JSON.stringify(value, null, 2) + "\n";
 
-const config = JSON.parse(readFileSync(path.join(root, configPath), "utf8"));
-const runtimeConfig = JSON.parse(readFileSync(path.join(root, runtimeConfigPath), "utf8"));
+const config = JSON.parse(await Bun.file(path.join(root, configPath)).text());
+const runtimeConfig = JSON.parse(await Bun.file(path.join(root, runtimeConfigPath)).text());
 
-if (process.argv.includes("--write")) {
+if (Bun.argv.includes("--write")) {
   config.compilerOptions.paths = expected;
-  writeFileSync(path.join(root, configPath), serialize(config));
+  await Bun.write(path.join(root, configPath), serialize(config));
   runtimeConfig.compilerOptions = { ...(runtimeConfig.compilerOptions ?? {}), paths: expectedRuntime };
-  writeFileSync(path.join(root, runtimeConfigPath), serialize(runtimeConfig));
+  await Bun.write(path.join(root, runtimeConfigPath), serialize(runtimeConfig));
   console.log(
     `Recorded ${Object.keys(expected).length} package paths in ${configPath} and ${runtimeConfigPath}.`,
   );
@@ -63,7 +61,7 @@ if (process.argv.includes("--write")) {
     ];
     if (drift.length)
       throw new Error(
-        `${file} paths are stale; run \`pnpm gen:tsconfig\`:\n${drift.join("\n")}`,
+        `${file} paths are stale; run \`bun run gen:tsconfig\`:\n${drift.join("\n")}`,
       );
   }
   console.log(

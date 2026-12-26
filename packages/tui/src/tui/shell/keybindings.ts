@@ -363,7 +363,7 @@ const DEFAULT_TUI_KEYBINDINGS: readonly TuiKeybindingDefinition[] = [
     key: 'alt+enter',
     action: 'queue-draft',
     when: 'live-run',
-    description: 'Queue the current Draft for the next turn',
+    description: 'Remind with the current Draft after this turn',
     helpOrder: 91,
     queueOnly: true,
   },
