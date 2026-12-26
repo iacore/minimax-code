@@ -5,7 +5,7 @@ import {
 } from '../build-info.js';
 import type { RawTuiExecOptions } from '../headless/invocation.js';
 import type { MavisRegion } from '@mavis/config';
-import { createTuiProgram, type TuiInteractiveLaunchRequest } from './program.js';
+import type { TuiInteractiveLaunchRequest } from './program.js';
 import type { McodeProviderCliRequest } from './provider-command.js';
 import type { McodePluginCliRequest } from '../plugin/contract.js';
 import type { McodeMcpCliRequest } from './mcp-command.js';
@@ -46,7 +46,7 @@ interface LaunchTuiInput extends TuiInteractiveLaunchRequest {
 export interface RunTuiCliDependencies {
   readonly processRef?: TuiCliProcess;
   readonly platform?: NodeJS.Platform;
-  readonly createProgram?: typeof createTuiProgram;
+  readonly createProgram?: typeof import('./program.js').createTuiProgram;
   readonly supportsNodeVersion?: (version: string) => boolean;
   readonly launchTui?: (input: LaunchTuiInput) => Promise<void>;
   readonly runExec?: (
@@ -114,7 +114,9 @@ export async function runTuiCli(dependencies: RunTuiCliDependencies = {}): Promi
       environment: processRef.env,
       writeWarning: (message) => processRef.stderr.write(`${message}\n`),
     });
-    const createProgram = dependencies.createProgram ?? createTuiProgram;
+    const createProgram =
+      dependencies.createProgram ??
+      ((await import('./program.js')) as typeof import('./program.js')).createTuiProgram;
     await createProgram({
       version: MINIMAX_CODE_VERSION,
       allowStartupEnvironmentSelection: dependencies.allowStartupEnvironmentSelection,

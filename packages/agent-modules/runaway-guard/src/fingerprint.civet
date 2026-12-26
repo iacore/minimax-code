@@ -1,0 +1,75 @@
+import { createHmac } from 'node:crypto'
+
+export const DEFAULT_MAX_FINGERPRINT_BYTES = 16 * 1_024
+
+const MAX_SERIALIZE_DEPTH = 32
+
+export function fingerprintWithinBudget(secret, value, maxBytes)
+  const serialized = stableSerializeWithinBudget(value, maxBytes)
+  serialized === undefined ? undefined : fingerprint(secret, serialized)
+
+export function fingerprint(secret, value)
+  createHmac('sha256', secret).update(value).digest('base64url')
+
+function stableSerializeWithinBudget(value, maxBytes)
+  const parts = []
+  let bytes = 0
+  function append(part)
+    bytes += Buffer.byteLength(part)
+    if bytes > maxBytes then return false
+    parts.push(part)
+    true
+  const writer = { append, finish: () => (bytes <= maxBytes ? parts.join('') : undefined) }
+  writeStableValue(value, writer, new Set(), 0) ? writer.finish() : undefined
+
+function writeStableValue(value, writer, seen, depth)
+  if depth > MAX_SERIALIZE_DEPTH then return false
+  if value === null || typeof value === 'boolean' then return writer.append(JSON.stringify(value))
+  if typeof value === 'number'
+    return Number.isFinite(value) ? writer.append(JSON.stringify(value)) : false
+  if typeof value === 'string'
+    return value.length > DEFAULT_MAX_FINGERPRINT_BYTES ? false : writer.append(JSON.stringify(value))
+  if Array.isArray(value) then return writeStableArray(value, writer, seen, depth)
+  if !isRecord(value) then return false
+  const prototype = Object.getPrototypeOf(value)
+  prototype !== Object.prototype && prototype !== null ? false : writeStableRecord(value, writer, seen, depth)
+
+function writeStableArray(value, writer, seen, depth)
+  if seen.has(value) then return false
+  seen.add(value)
+  let ok = writer.append('[')
+  let index = 0
+  while ok && index < value.length
+    if index > 0 then ok = writer.append(',')
+    if ok then ok = writeStableValue(value[index], writer, seen, depth + 1)
+    index += 1
+  if ok then ok = writer.append(']')
+  seen.delete(value)
+  ok
+
+function writeStableRecord(value, writer, seen, depth)
+  if seen.has(value) then return false
+  seen.add(value)
+  const keys = Object.keys(value)
+  if keys.length >= 1_024 || keys.some((key) => key.length > DEFAULT_MAX_FINGERPRINT_BYTES) then return false
+  keys.sort()
+  let ok = writer.append('{')
+  let index = 0
+  while ok && index < keys.length
+    const key = keys[index]
+    if index > 0 then ok = writer.append(',')
+    if ok then ok = writer.append(JSON.stringify(key))
+    if ok then ok = writer.append(':')
+    if ok then ok = writeStableValue(value[key], writer, seen, depth + 1)
+    index += 1
+  if ok then ok = writer.append('}')
+  seen.delete(value)
+  ok
+
+export function isRecord(value)
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+export function positiveInteger(value, field)
+  if !Number.isInteger(value) || value <= 0
+    throw new Error(`runawayGuardShadowExtension: ${field} must be a positive integer`)
+  value

@@ -161,6 +161,16 @@ export class SessionLifecycleEventProjector implements SessionFactSink {
           },
         });
         break;
+      case "workspace-updated":
+        publishBestEffort(this.options.publish, {
+          type: "session.cwd_updated",
+          payload: {
+            sessionId: fact.session.sessionId,
+            agentName: fact.session.agentName,
+            cwd: fact.cwd,
+          },
+        });
+        break;
       case "model-updated":
         publishModelUpdated(this.options.publish, fact.session);
         break;

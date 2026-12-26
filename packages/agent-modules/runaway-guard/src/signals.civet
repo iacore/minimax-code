@@ -1,0 +1,161 @@
+import { recordMaxOccurrences } from './state.js'
+import { isReminderSignalKind } from './reminder.js'
+
+export function observeStep(view, sinks, remindAfterOccurrences)
+  const reminderCandidates = new Set()
+  sinks.state.detectActionStreaks = observeRepeatedKeys(
+    sinks.state.detectActionStreaks,
+    view.detectActionKeys,
+    'exact_action_repeat',
+    sinks,
+    remindAfterOccurrences,
+    true,
+    reminderCandidates,
+  )
+  sinks.state.pollingActionStreaks = observeRepeatedKeys(
+    sinks.state.pollingActionStreaks,
+    view.pollingActionKeys,
+    'polling_repeat',
+    sinks,
+    remindAfterOccurrences,
+    false,
+    reminderCandidates,
+  )
+  sinks.state.detectResultStreaks = observeRepeatedKeys(
+    sinks.state.detectResultStreaks,
+    view.detectResultKeys,
+    'exact_result_repeat',
+    sinks,
+    remindAfterOccurrences,
+    false,
+    reminderCandidates,
+  )
+  sinks.state.errorFamilyStreaks = observeRepeatedKeys(
+    sinks.state.errorFamilyStreaks,
+    view.errorFamilyKeys,
+    'same_error_family',
+    sinks,
+    remindAfterOccurrences,
+    view.remindableErrorFamilyKeys,
+    reminderCandidates,
+  )
+  sinks.state.progressStreaks = observeProgress(view.progress, sinks, remindAfterOccurrences, reminderCandidates)
+  observeAbab(view.detectActionBatchKey, sinks)
+  return reminderCandidates
+
+function observeProgress(current, sinks, remindAfterOccurrences, reminderCandidates)
+  const previous = sinks.state.progressStreaks
+  const next = new Map([...previous].filter(([, streak]) => streak.continuousPolling === true))
+  const pollingCandidates = new Set()
+  for view of current
+    if view.type === 'interrupt'
+      for [loopKey, streak] of next
+        if streak.continuousPolling then next.delete(loopKey)
+      pollingCandidates.clear()
+      continue
+    if view.type === 'reset'
+      next.delete(view.loopKey)
+      pollingCandidates.delete(view.loopKey)
+      continue
+    let prior = previous.get(view.loopKey)
+    if view.continuousPolling
+      const continuous = next.get(view.loopKey)
+      prior = continuous?.continuousPolling === true ? continuous : undefined
+    const cursorAdvanced =
+      view.continuousPolling &&
+      view.cursor !== undefined &&
+      prior?.cursor !== undefined &&
+      view.cursor > prior.cursor
+    const base = {
+      progressKey: view.progressKey,
+      ...(view.continuousPolling ? { continuousPolling: true } : {}),
+      ...(view.reminderEligible ? { reminderEligible: true } : {}),
+      ...(view.cursor === undefined ? {} : { cursor: view.cursor }),
+    }
+    if view.verifiedProgress || cursorAdvanced
+      next.set(view.loopKey, { ...base, occurrences: 0 })
+      pollingCandidates.delete(view.loopKey)
+      continue
+    let occurrences
+    if view.continuousPolling then occurrences = (prior?.occurrences ?? 0) + 1
+    else if prior?.progressKey === view.progressKey then occurrences = prior.occurrences + 1
+    else occurrences = 1
+    next.set(view.loopKey, { ...base, occurrences })
+    if !view.continuousPolling && prior?.progressKey !== view.progressKey
+      pollingCandidates.delete(view.loopKey)
+    const signalKind = view.kind === 'polling' ? 'polling_repeat' : 'unchanged_progress_repeat'
+    recordMaxOccurrences(sinks.state, signalKind, occurrences)
+    const priorOccurrences = prior?.occurrences ?? 0
+    if priorOccurrences < 2 && occurrences >= 2
+      emitObservation(sinks.observer, sinks.ctx, sinks.state, signalKind, 2)
+    const hitThreshold = priorOccurrences < remindAfterOccurrences && occurrences >= remindAfterOccurrences
+    if remindAfterOccurrences !== undefined && view.kind === 'detect' && hitThreshold
+      reminderCandidates.add('unchanged_progress_repeat')
+    if remindAfterOccurrences !== undefined && view.continuousPolling && view.reminderEligible && hitThreshold
+      pollingCandidates.add(view.loopKey)
+  if remindAfterOccurrences !== undefined
+    for loopKey of pollingCandidates
+      const streak = next.get(loopKey)
+      if streak?.continuousPolling === true && streak.reminderEligible === true && streak.occurrences >= remindAfterOccurrences
+        reminderCandidates.add('polling_repeat')
+        break
+  return next
+
+function observeRepeatedKeys(previous, current, signalKind, sinks, remindAfterOccurrences, reminderEligibility, reminderCandidates)
+  const counts = occurrenceCounts(current)
+  const next = new Map()
+  for [key, count] of counts
+    const prior = previous.get(key) ?? 0
+    const occurrences = prior + count
+    next.set(key, occurrences)
+    recordMaxOccurrences(sinks.state, signalKind, occurrences)
+    if prior < 2 && occurrences >= 2
+      emitObservation(sinks.observer, sinks.ctx, sinks.state, signalKind, 2)
+    const eligible = reminderEligibility === true || (reminderEligibility !== false && reminderEligibility.has(key))
+    if remindAfterOccurrences !== undefined && eligible && prior < remindAfterOccurrences && occurrences >= remindAfterOccurrences && isReminderSignalKind(signalKind)
+      reminderCandidates.add(signalKind)
+  return next
+
+function observeAbab(current, sinks)
+  if !current
+    sinks.state.recentActionBatches = []
+    sinks.state.activeAbabKey = undefined
+    return
+  sinks.state.recentActionBatches.push(current)
+  if sinks.state.recentActionBatches.length > 4 then sinks.state.recentActionBatches.shift()
+  if sinks.state.recentActionBatches.length < 4 then return
+  const [a, b, c, d] = sinks.state.recentActionBatches
+  if !a || !b || a === b || a !== c || b !== d
+    sinks.state.activeAbabKey = undefined
+    return
+  const episode = `${a}\u0000${b}`
+  if sinks.state.activeAbabKey === episode then return
+  sinks.state.activeAbabKey = episode
+  emitObservation(sinks.observer, sinks.ctx, sinks.state, 'abab_action_cycle', 2)
+
+function emitObservation(observer, ctx, state, signalKind, occurrences)
+  const stats = state.signalStats[signalKind]
+  stats.episodeCount += 1
+  if stats.firstStepIndex === undefined then stats.firstStepIndex = state.stepIndex
+  stats.lastStepIndex = state.stepIndex
+  recordMaxOccurrences(state, signalKind, occurrences)
+  if !observer then return
+  const observation = {
+    schemaVersion: 1,
+    sessionId: ctx.sessionId,
+    turnId: ctx.turnId,
+    agentName: ctx.agentName,
+    signalKind,
+    stepIndex: state.stepIndex,
+    occurrences,
+  }
+  try
+    Promise.resolve(observer(observation)).catch(() => undefined)
+  catch
+    // Observer failures are intentionally disconnected from Turn execution.
+
+function occurrenceCounts(values)
+  const counts = new Map()
+  for value of values
+    counts.set(value, (counts.get(value) ?? 0) + 1)
+  return counts

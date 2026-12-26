@@ -185,6 +185,9 @@ export class TuiChromeFlow {
         ? 'conversation'
         : 'welcome';
     const promptSuggestion = this.options.promptSuggestion?.candidate(snapshot.session?.sessionId);
+    // The Session's cwd moves with /cd and the cd tool; the status bar and
+    // terminal title follow the live Session instead of the startup directory.
+    const workspace = snapshot.session?.workspaceDir ?? this.options.workspace;
     const presentation = resolveTuiVisiblePresentation({
       snapshot,
       connection,
@@ -206,7 +209,7 @@ export class TuiChromeFlow {
       draftLineCount: expandedDraft ? expandedDraft.split('\n').length : 0,
       goalDraft: /^\/goal(?:\s|$)/iu.test(expandedDraft.trimStart()),
       version: this.options.version,
-      workspace: this.options.workspace,
+      workspace,
       homeDir: this.options.homeDir,
       selectedModel: this.options.selectedModel(),
       selectedEffort: this.options.selectedEffort?.(),
@@ -249,7 +252,7 @@ export class TuiChromeFlow {
           {
             title: snapshot.session?.title,
             sessionId: snapshot.session?.sessionId,
-            workspace: this.options.workspace,
+            workspace,
             status: programStatus,
           },
           this.options.terminalTitle,

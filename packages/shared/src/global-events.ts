@@ -15,6 +15,7 @@ export const GLOBAL_EVENT_TYPES = [
   "session.deleted",
   "session.pinned_updated",
   "session.title_updated",
+  "session.cwd_updated",
   "session.model_updated",
   "session.interaction_mode.changed",
   "session.start",
@@ -276,6 +277,11 @@ export type GlobalEventPayloadMap = {
     sessionId: string;
     agentName?: string;
     title: string;
+  };
+  "session.cwd_updated": {
+    sessionId: string;
+    agentName?: string;
+    cwd: string;
   };
   "session.model_updated": {
     /** Omitted for a committed global-default selection. */

@@ -143,6 +143,17 @@ export function normalizeTuiRuntimeEvent(event: RawTuiRuntimeEvent): TuiRuntimeE
       });
     }
   }
+  if (event.type === 'session.cwd_updated') {
+    const cwd = readString(payload, ['cwd']);
+    if (sessionId && cwd !== undefined) {
+      return compact({
+        ...base,
+        type: event.type,
+        cwd,
+        agentName: readString(payload, ['agentName', 'agent_name']),
+      });
+    }
+  }
   if (event.type === 'session.pinned_updated') {
     const pinned = readBoolean(payload, ['pinned']);
     if (sessionId && pinned !== undefined) {

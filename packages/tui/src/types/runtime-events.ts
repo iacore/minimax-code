@@ -94,6 +94,11 @@ export type TuiSessionCatalogEvent =
       title: string;
     })
   | (TuiRuntimeEventBase & {
+      type: 'session.cwd_updated';
+      agentName?: string;
+      cwd: string;
+    })
+  | (TuiRuntimeEventBase & {
       type: 'session.pinned_updated';
       agentName?: string;
       pinned: boolean;

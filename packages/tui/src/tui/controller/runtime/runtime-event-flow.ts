@@ -1477,6 +1477,7 @@ function isSessionCatalogEvent(event: TuiRuntimeEvent): event is TuiSessionCatal
     event.type === 'session.created' ||
     event.type === 'session.deleted' ||
     event.type === 'session.title_updated' ||
+    event.type === 'session.cwd_updated' ||
     event.type === 'session.pinned_updated'
   );
 }

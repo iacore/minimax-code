@@ -1,0 +1,68 @@
+const PRIORITY = [
+  'unchanged_progress_repeat',
+  'same_error_family',
+  'exact_action_repeat',
+  'polling_repeat',
+]
+
+const TEMPORARY_NOTE =
+  ' This is a temporary runtime reminder for the current Turn only, not a user preference or a durable rule; ' +
+  'do not save this reminder or generalize it into Memory, Skills, or other persistent instruction files for future Turns or sessions.'
+
+function guidanceExact(n)
+  return (
+    `[runaway guard] The immediately repeated tool action has now occurred ${n} times with the same arguments. ` +
+    'Do not repeat it unchanged. Inspect the results already available, then either change strategy with a concrete expected state change, or report the blocker. Repetition alone does not establish that the task is complete or impossible.'
+  )
+
+function guidanceError(n)
+  return (
+    `[runaway guard] The same tool error family has now occurred ${n} times in a row. ` +
+    'Do not retry the same route unchanged. Diagnose the cause, change one controlled variable or switch route. Do not infer that the entire task has failed from this signal.'
+  )
+
+function guidanceProgress(n)
+  return (
+    `[runaway guard] Verified progress for the same work target has remained unchanged across ${n} attempts. ` +
+    'Do not continue the same route without a concrete expected state change. Inspect the current artifact or state, change strategy, or explain the blocker. Unchanged observed state is not proof that the entire task has failed.'
+  )
+
+const GUIDANCE = {
+  exact_action_repeat: guidanceExact,
+  same_error_family: guidanceError,
+  unchanged_progress_repeat: guidanceProgress,
+}
+
+export function takePreferredReminder(candidates, ctx, state, afterOccurrences)
+  for signalKind of PRIORITY
+    if !candidates.has(signalKind) then continue
+    const content = reminderContent(signalKind, afterOccurrences)
+    if !content || state.reminderAttempted then return undefined
+    // Reserve before the adapter calls steer: a failed attempt must not retry.
+    state.reminderAttempted = true
+    return {
+      content,
+      observation: {
+        schemaVersion: 1,
+        sessionId: ctx.sessionId,
+        turnId: ctx.turnId,
+        agentName: ctx.agentName,
+        signalKind,
+        stepIndex: state.stepIndex,
+        occurrences: afterOccurrences,
+        action: 'steer',
+      },
+    }
+  return undefined
+
+export function isReminderSignalKind(signalKind)
+  return PRIORITY.includes(signalKind)
+
+function reminderContent(signalKind, occurrences)
+  if !occurrences then return undefined
+  if signalKind === 'polling_repeat'
+    const count = occurrences === 3 ? 'Three' : String(occurrences)
+    return `<system-reminder>\n${count} consecutive reads of the same background task have occurred. Stop polling and wait for the automatic completion notification.\nThis reminder applies only to the current Turn. Do not save or generalize it into Memory, Skills, or other persistent instructions.\n</system-reminder>`
+  const guidance = GUIDANCE[signalKind]
+  if !guidance then return undefined
+  return guidance(occurrences) + TEMPORARY_NOTE

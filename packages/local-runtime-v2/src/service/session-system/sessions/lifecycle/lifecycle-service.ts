@@ -125,6 +125,9 @@ export class SessionLifecycleService
     if (fields.title !== undefined && fields.title !== null) {
       this.options.facts.handle({ kind: 'title-updated', session, title: fields.title });
     }
+    if (fields.workspaceDir !== undefined) {
+      this.options.facts.handle({ kind: 'workspace-updated', session, cwd: fields.workspaceDir });
+    }
     if (
       Object.hasOwn(fields, 'effectiveModel') ||
       Object.hasOwn(fields, 'effectiveModelVariant') ||

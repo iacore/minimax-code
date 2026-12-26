@@ -1,0 +1,64 @@
+import { randomBytes } from 'node:crypto'
+
+const SIGNAL_KINDS = [
+  'exact_action_repeat',
+  'exact_result_repeat',
+  'same_error_family',
+  'abab_action_cycle',
+  'polling_repeat',
+  'unchanged_progress_repeat',
+]
+
+export function clearDetectionStreaks(state)
+  state.detectActionStreaks.clear()
+  state.pollingActionStreaks.clear()
+  state.detectResultStreaks.clear()
+  state.errorFamilyStreaks.clear()
+  state.progressStreaks.clear()
+  state.recentActionBatches = []
+  state.activeAbabKey = undefined
+
+export function recordMaxOccurrences(state, signalKind, occurrences)
+  const stats = state.signalStats[signalKind]
+  stats.maxOccurrences = Math.max(stats.maxOccurrences, occurrences)
+
+export function snapshotTurnSummary(ctx, state)
+  return {
+    schemaVersion: 1,
+    sessionId: ctx.sessionId,
+    turnId: ctx.turnId,
+    agentName: ctx.agentName,
+    stepCount: state.stepIndex,
+    projectionSkippedCount: state.fingerprintSkippedCount,
+    childStepsProjected: state.childStepsProjected,
+    reminderInjected: state.reminderInjected,
+    signals: Object.fromEntries(SIGNAL_KINDS.map((kind) => [kind, { ...state.signalStats[kind] }])),
+  }
+
+export function stateFor(states, ctx)
+  const key = runKey(ctx)
+  const existing = states.get(key)
+  if existing then return existing
+  const state = newShadowState()
+  states.set(key, state)
+  state
+
+export function newShadowState()
+  return {
+    secret: randomBytes(32),
+    stepIndex: 0,
+    fingerprintSkippedCount: 0,
+    childStepsProjected: 0,
+    reminderAttempted: false,
+    reminderInjected: false,
+    signalStats: Object.fromEntries(SIGNAL_KINDS.map((kind) => [kind, { episodeCount: 0, maxOccurrences: 0 }])),
+    detectActionStreaks: new Map(),
+    pollingActionStreaks: new Map(),
+    detectResultStreaks: new Map(),
+    errorFamilyStreaks: new Map(),
+    progressStreaks: new Map(),
+    recentActionBatches: [],
+  }
+
+export function runKey(ctx)
+  `${ctx.sessionId}\u0000${ctx.turnId}`

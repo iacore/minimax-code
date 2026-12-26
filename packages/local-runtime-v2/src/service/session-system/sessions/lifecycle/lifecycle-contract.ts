@@ -20,6 +20,7 @@ export type SessionCommittedFact =
   | { readonly kind: 'created'; readonly session: SessionRecord }
   | { readonly kind: 'visibility-updated'; readonly session: SessionRecord }
   | { readonly kind: 'title-updated'; readonly session: SessionRecord; readonly title: string }
+  | { readonly kind: 'workspace-updated'; readonly session: SessionRecord; readonly cwd: string }
   | {
       readonly kind: 'model-updated';
       readonly session: SessionRecord;

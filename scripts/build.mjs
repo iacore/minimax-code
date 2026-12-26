@@ -1,18 +1,37 @@
 import { build } from "esbuild";
 import { createRequire as civetCreateRequire } from "node:module";
-const civetCompile = (() => {
-  try {
-    return civetCreateRequire(import.meta.url)("lean4civet").compile;
-  } catch {
-    // bun install prunes an unregistered link; fall back to the local checkout.
+// Resolved lazily (the imports above are not initialized yet at module load):
+// the linked lean4civet when present, else the local checkout — whose dist is
+// bun-first (main.mjs, `bun:` imports), so builds that need the fallback run
+// under bun.
+const resolveCivetCompile = async () => {
+  const works = async (compile) => {
     try {
-      const checkout = path.join(process.env.HOME ?? '', 'computing/compiler/lean4civet/dist/main.js');
-      return civetCreateRequire(checkout)(checkout).compile;
+      const out = await compile('export const probe = 1\n', { filename: 'probe.civet' });
+      return typeof out === 'string' && out.includes('probe');
     } catch {
-      return undefined;
+      return false;
     }
+  };
+  try {
+    const mod = civetCreateRequire(import.meta.url)("lean4civet");
+    if (await works(mod.compile)) return mod.compile;
+  } catch {}
+  const home = process.env.HOME ?? '';
+  for (const file of ['dist/main.mjs', 'dist/main.js']) {
+    const checkout = `${home}/computing/compiler/lean4civet/${file}`;
+    try {
+      const mod = await import(checkout);
+      if (typeof mod.compile === 'function' && (await works(mod.compile))) return mod.compile;
+    } catch {}
   }
-})();
+  // Last resort: the compiled Lean CLI (spawned per file; works without FFI).
+  const cli = `${home}/computing/compiler/lean4civet/.lake/build/bin/civet`;
+  if (existsSync(cli)) {
+    return async (source) => execFileSync(cli, ['--stdin'], { input: String(source), encoding: 'utf8' });
+  }
+  return undefined;
+};
 import {
   readFileSync,
   existsSync,
@@ -57,10 +76,11 @@ mkdirSync(outdir, { recursive: true });
 // Native and optional platform integrations keep their installed module locations.
 const sourcePlugin = {
   name: "standalone-workspace-sources",
-  setup(bundler) {
+  async setup(bundler) {
     // Civet sources compile through the linked lean4civet compiler; a module
     // rewritten to .civet keeps its .js import specifier (types come from a
     // sibling .d.ts for tsc).
+    const civetCompile = await resolveCivetCompile();
     if (civetCompile) {
       bundler.onResolve({ filter: /\.js$/ }, (args) => {
         if (!args.path.startsWith(".")) return undefined;
@@ -70,8 +90,9 @@ const sourcePlugin = {
       });
       bundler.onLoad({ filter: /\.civet$/ }, async (args) => {
         const source = readFileSync(args.path, "utf8");
-        const ts = await civetCompile(source, args.path);
-        return { contents: String(ts), loader: "ts" };
+        const ts = String(await civetCompile(source, args.path));
+        if (!ts.trim()) throw new Error(`Civet compiled ${args.path} to nothing; the compiler is unusable`);
+        return { contents: ts, loader: "ts" };
       });
     }
     bundler.onResolve({ filter: /^[^./]/ }, ({ path: specifier }) => {
