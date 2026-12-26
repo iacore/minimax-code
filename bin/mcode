@@ -2,7 +2,7 @@
 # Runs the bundled mcode CLI with Bun. The bundle carries its assets and uses
 # bun:sqlite, so the copied global package needs no node_modules. Build first
 # with `pnpm build`; `bun i -g .` copies dist/ with the package.
-# Resolves through bin symlinks (~/.bun/bin/mcode) so it works from any cwd.
+# Resolves through bin symlinks (~/.bun/bin/cairn) so it works from any cwd.
 source="${BASH_SOURCE[0]}"
 while [ -L "$source" ]; do
   target_dir="$(cd "$(dirname "$source")" && pwd)"
@@ -11,7 +11,7 @@ while [ -L "$source" ]; do
 done
 dir="$(cd "$(dirname "$source")/.." && pwd)"
 if [ ! -f "$dir/dist/cli.js" ]; then
-  echo "mcode: $dir/dist/cli.js is missing — run 'pnpm build' in $dir first" >&2
+  echo "cairn: $dir/dist/cli.js is missing — run 'pnpm build' in $dir first" >&2
   exit 1
 fi
 exec bun "$dir/dist/cli.js" "$@"
