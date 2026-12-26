@@ -788,7 +788,14 @@ class TuiAutocompleteProvider implements AutocompleteProvider {
     const textBeforeCursor = (lines[cursorLine] ?? '').slice(0, cursorCol);
     const fileMentionPrefix = extractFileMentionPrefix(textBeforeCursor);
     if (fileMentionPrefix) {
-      return this.getWorkspaceFileSuggestions(fileMentionPrefix, options.signal);
+      return this.getWorkspaceFileSuggestions(
+        fileMentionPrefix,
+        options.signal,
+        lines,
+        cursorLine,
+        cursorCol,
+        options,
+      );
     }
     if (!textBeforeCursor.startsWith('/')) return null;
     const provider =
@@ -881,9 +888,21 @@ class TuiAutocompleteProvider implements AutocompleteProvider {
   private async getWorkspaceFileSuggestions(
     prefix: string,
     signal: AbortSignal,
+    lines: string[],
+    cursorLine: number,
+    cursorCol: number,
+    options: { signal: AbortSignal; force?: boolean },
   ): Promise<AutocompleteSuggestions | null> {
     const query = readFileMentionQuery(prefix);
-    if (query === undefined || !isWorkspaceRelativeReference(query)) return null;
+    if (query === undefined) return null;
+    // Absolute (/...) and home (~/...) mentions complete against the filesystem
+    // through the base provider's scoped fuzzy search, not the workspace tree.
+    if (!isWorkspaceRelativeReference(query) || query.startsWith('~')) {
+      return this.baseProvider.getSuggestions(lines, cursorLine, cursorCol, {
+        signal,
+        force: true,
+      });
+    }
 
     try {
       const items =

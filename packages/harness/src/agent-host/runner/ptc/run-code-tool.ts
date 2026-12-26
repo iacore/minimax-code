@@ -297,7 +297,11 @@ async function executeRunCode(
   // calls and bounds Bash children; with the default timeout_ms this is the
   // same 120s shared by every run_code call in the response as before.
   const startedAtMs = Date.now();
-  const wallClockMs = batch ? Math.max(0, batch.deadlineAtMs - startedAtMs) : 0;
+  // No batch deadline (headless exec, detached runs): no wall clock limit at all —
+  // a zero here timed out every program the moment it started.
+  const wallClockMs = batch
+    ? Math.max(0, batch.deadlineAtMs - startedAtMs)
+    : Number.MAX_SAFE_INTEGER;
   // A foreground Bash child with a long timeout may extend the batch deadline
   // (Agent Core owns that); the guest wall clock reads it again when it fires.
   const readDeadlineAtMs = () => executor.getBatch(parentToolCallId)?.deadlineAtMs;

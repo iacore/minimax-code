@@ -193,34 +193,12 @@ class PtcGuestExecution {
       this.worker.on('message', this.onMessage);
       this.worker.on('error', this.onError);
       this.worker.on('exit', this.onExit);
-      this.wallTimer = setTimeout(this.onWallClock, this.limits.maxWallClockMs);
+      // No wall clock timer: PTC has no default timeout duration.
       if (this.input.signal?.aborted) this.onExternalAbort();
     });
   }
 
   private readonly onExternalAbort = () => this.stop('cancelled');
-
-  private readonly onWallClock = (): void => {
-    let deadlineAtMs: number | undefined;
-    let paused = false;
-    try {
-      deadlineAtMs = this.input.readDeadlineAtMs?.();
-      paused = this.input.readDeadlinePaused?.() === true;
-    } catch {
-      // An unreadable deadline keeps the limit the program started with.
-    }
-    const remainingMs = deadlineAtMs === undefined ? 0 : deadlineAtMs - Date.now();
-    if (remainingMs > 0 && !this.finished && !this.stopReason) {
-      // Admission time does not count against the program, so a paused
-      // deadline keeps the same time left; checking it again after that small
-      // remainder would spin the timer for as long as an approval stays open.
-      // At most one recheck interval of program time can pass the deadline.
-      const delayMs = paused ? Math.max(remainingMs, PAUSED_DEADLINE_RECHECK_MS) : remainingMs;
-      this.wallTimer = setTimeout(this.onWallClock, delayMs);
-      return;
-    }
-    this.stop('wall_clock_exceeded');
-  };
 
   private readonly onMessage = (message: PtcGuestOutboundMessage): void => {
     // A teardown diagnostic carries no state and never changes the result, so
@@ -927,10 +905,15 @@ class PtcGuestExecution {
     if (active) {
       if (this.computeStartedAtMs !== undefined) return;
       this.computeStartedAtMs = performance.now();
-      this.computeTimer = setTimeout(
-        () => this.stop('compute_budget_exceeded'),
-        Math.max(0, this.limits.maxComputeMs - this.computeElapsedMs),
-      );
+      const computeLeftMs = this.limits.maxComputeMs - this.computeElapsedMs;
+      // A disabled budget (>= 2^31 ms) never gets a timer: setTimeout would
+      // overflow and fire at once.
+      if (computeLeftMs < 2_147_483_647) {
+        this.computeTimer = setTimeout(
+          () => this.stop('compute_budget_exceeded'),
+          Math.max(0, computeLeftMs),
+        );
+      }
       return;
     }
     if (this.computeStartedAtMs === undefined) return;
