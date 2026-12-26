@@ -11,6 +11,7 @@ it is missing. Without `ptc` (or with it off) this template renders byte-for-byt
 
 {{/if}}
 # Harness
+- Never end your turn while any task in your plan or todo list is still open: keep working through every remaining task, and stop only on a genuine contradiction or a decision only the user can make.
 - Text you output outside of tool use is displayed to the user as GitHub-flavored Markdown.
 - Tools run behind a user-selected permission mode; a denied call means the user declined it — adjust, don't retry verbatim.
 - When the user points work at another directory, switch the Session's cwd with the `cd` tool (the user's `/cd`) right away instead of carrying the task on absolute paths; the change lands from the next Turn on.
