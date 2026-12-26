@@ -53,7 +53,7 @@ import {
   TIMEOUT_MS_EXAMPLE,
   WALL_CLOCK_HINT,
 } from '../../execution/ptc/run-code-description.js';
-import { executePtcQuickJs, type PtcWorkerFactory } from './quickjs-executor.js';
+import { executePtcGuest, type PtcWorkerFactory } from './ptc-executor.js';
 import {
   extractChildMedia,
   mediaDeliverySummary,
@@ -104,7 +104,7 @@ type RunCodeInput = Static<typeof RunCodeSchema>;
 export interface PtcRunCodeToolOptions {
   /** Direct-module test seam; production always starts a Node Worker. */
   readonly workerFactory?: PtcWorkerFactory;
-  /** Host-selected Worker entry (`HarnessDependencies.ptc`); see `defaultPtcWorkerUrl`. */
+  /** Host-selected Worker entry (`HarnessDependencies.ptc`); see `defaultPtcGuestUrl`. */
   readonly workerUrl?: URL;
   /**
    * Host calling conventions for the listed children (Desktop: Browser and
@@ -421,7 +421,7 @@ async function executeRunCode(
   // persisted when the program itself ends.
   const store = programStoreOf(options.sessionStore, context.sessionId, context.turnId);
   try {
-    const result = await executePtcQuickJs({
+    const result = await executePtcGuest({
       code: input.code,
       bridge,
       directOnlyToolNames: options.directOnlyToolNames,
@@ -753,7 +753,7 @@ function mustStopProgram(outcome: PtcToolCallResult): boolean {
 }
 
 function hostStatusSummary(
-  result: Awaited<ReturnType<typeof executePtcQuickJs>>,
+  result: Awaited<ReturnType<typeof executePtcGuest>>,
   failures: ReadonlyMap<string, ChildFailureNote> = new Map(),
 ): readonly string[] {
   const summaries = [
@@ -792,7 +792,7 @@ const COMPLETED_DO_NOT_REDO = '已完成，不要重做';
  * error is left to its own failure line.
  */
 function completedBeforeFailureSummary(
-  result: Awaited<ReturnType<typeof executePtcQuickJs>>,
+  result: Awaited<ReturnType<typeof executePtcGuest>>,
   failures: ReadonlyMap<string, ChildFailureNote>,
 ): readonly string[] {
   if (result.status === 'completed') return [];
@@ -822,7 +822,7 @@ interface FactSummaryContext {
 }
 
 function factSummary(
-  fact: Awaited<ReturnType<typeof executePtcQuickJs>>['details']['retained_facts'][number],
+  fact: Awaited<ReturnType<typeof executePtcGuest>>['details']['retained_facts'][number],
   context: FactSummaryContext = {},
 ): readonly string[] {
   const toolNames = context.toolNames ?? new Map<string, string>();
@@ -875,13 +875,13 @@ const FAILURE_EXCERPT_CHARS = 200;
  */
 function childFailureSummary(
   fact: Extract<
-    Awaited<ReturnType<typeof executePtcQuickJs>>['details']['retained_facts'][number],
+    Awaited<ReturnType<typeof executePtcGuest>>['details']['retained_facts'][number],
     { readonly kind: 'child_error' }
   >,
   toolName: string | undefined,
   message: string | undefined,
 ): string {
-  // The tool ran; only its result was over the per-call bridge limit (quickjs-executor.ts).
+  // The tool ran; only its result was over the per-call bridge limit (ptc-executor.ts).
   if (fact.code === PTC_RESULT_TOO_LARGE)
     return `PTC child ${toolName ?? 'unknown-tool'} (${fact.child_tool_call_id}) ran, but its result exceeded a bridge size limit and was not delivered (${PTC_RESULT_TOO_LARGE}); the program continued.`;
   const child = `PTC child ${toolName ?? 'unknown-tool'} (${fact.child_tool_call_id}) failed with ${fact.code}`;
@@ -894,7 +894,7 @@ function childFailureSummary(
 const MAX_DROPPED_PATH_CHARS = 200;
 
 function returnValueSummary(
-  result: Awaited<ReturnType<typeof executePtcQuickJs>>,
+  result: Awaited<ReturnType<typeof executePtcGuest>>,
 ): readonly string[] {
   if (result.status !== 'completed' || !result.droppedUndefinedCount) return [];
   const paths = (result.droppedUndefinedPaths ?? []).slice(0, 5).map((path) =>
@@ -954,7 +954,7 @@ function assertNeverPtcFact(value: never): never {
 }
 
 function incompleteChildSummary(
-  call: Awaited<ReturnType<typeof executePtcQuickJs>>['details']['child_calls'][number],
+  call: Awaited<ReturnType<typeof executePtcGuest>>['details']['child_calls'][number],
 ): string {
   return `PTC child ${call.tool_name} (${call.child_tool_call_id}) finished with ${call.status}; do not assume its side effect completed.${call.result_ref ? ` Controlled result reference: ${call.result_ref}` : ''}`;
 }
@@ -979,7 +979,7 @@ function incompleteChildSummary(
  */
 function truncationSummary(
   fact: Extract<
-    Awaited<ReturnType<typeof executePtcQuickJs>>['details']['retained_facts'][number],
+    Awaited<ReturnType<typeof executePtcGuest>>['details']['retained_facts'][number],
     { readonly kind: 'truncation' }
   >,
   toolName: string | undefined,
@@ -995,7 +995,7 @@ function truncationSummary(
 
 function deliveryIncompleteSummary(
   fact: Extract<
-    Awaited<ReturnType<typeof executePtcQuickJs>>['details']['retained_facts'][number],
+    Awaited<ReturnType<typeof executePtcGuest>>['details']['retained_facts'][number],
     { readonly kind: 'delivery_incomplete' }
   >,
 ): string {
@@ -1045,7 +1045,7 @@ function modelCapabilities(
 }
 
 async function runCodeToolResult(
-  result: Awaited<ReturnType<typeof executePtcQuickJs>>,
+  result: Awaited<ReturnType<typeof executePtcGuest>>,
   context: LocalRuntimeTurnToolContext,
   failures: ReadonlyMap<string, ChildFailureNote>,
   options: Pick<PtcRunCodeToolOptions, 'writeReturnArtifact'> & {
@@ -1111,7 +1111,7 @@ async function runCodeToolResult(
 const NO_RETURN_VALUE = 'No return value.';
 
 function primaryResult(
-  result: Awaited<ReturnType<typeof executePtcQuickJs>>,
+  result: Awaited<ReturnType<typeof executePtcGuest>>,
   wallClockMs: number,
   failureHint?: string,
 ): OuterPrimary {

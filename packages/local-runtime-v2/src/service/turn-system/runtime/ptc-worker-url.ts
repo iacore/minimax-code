@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { defaultPtcWorkerUrl } from '@mavis/harness';
+import { defaultPtcGuestUrl } from '@mavis/harness';
 
 type PathApi = Pick<typeof path, 'basename' | 'dirname' | 'join' | 'relative'>;
 
@@ -11,7 +11,7 @@ type PathApi = Pick<typeof path, 'basename' | 'dirname' | 'join' | 'relative'>;
  * electron-builder's `asarUnpack` puts in app.asar.unpacked; development and
  * the TUI keep the Worker beside the harness module.
  */
-export function packagedPtcWorkerUrl(workerUrl: URL = defaultPtcWorkerUrl()): URL {
+export function packagedPtcWorkerUrl(workerUrl: URL = defaultPtcGuestUrl()): URL {
   return pathToFileURL(resolveUnpackedAsarPath(fileURLToPath(workerUrl)));
 }
 

@@ -208,7 +208,8 @@ export {
   type PromptSuggestionResult,
   type PromptSuggestionTurnPort,
 } from './agent-host/runner/prompt-suggestion/prompt-suggestion-service.js';
-export { defaultPtcWorkerUrl } from './agent-host/runner/ptc/quickjs-executor.js';
+export { defaultPtcGuestUrl } from './agent-host/runner/ptc/ptc-executor.js';
+export { createBwrapBunWorkerPort } from './agent-host/runner/ptc/bun-sandbox.js';
 export {
   createMiniAppQualityReviewer,
   type MiniAppQualityReviewPort,

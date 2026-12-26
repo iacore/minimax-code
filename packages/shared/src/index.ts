@@ -14,6 +14,10 @@ export {
 } from './memory-limits.js';
 export { loadBetterSqlite3 } from './sqlite-driver.js';
 export {
+  isBunSqliteRuntime,
+  loadBunSqliteDatabaseConstructor,
+} from './bun-sqlite-compat.js';
+export {
   normalizeProductBuildEnvironment,
   resolveProductBuildIdentity,
 } from './product-build-identity.js';

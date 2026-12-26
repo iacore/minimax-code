@@ -36,8 +36,7 @@
     "@mavis/protocol": "workspace:^",
     "@mavis/shared": "workspace:^",
     "@mavis/system-reminder": "workspace:^",
-    "@sinclair/typebox": "^0.34.0",
-    "quickjs-emscripten": "0.31.0"
+    "@sinclair/typebox": "^0.34.0"
   },
   "devDependencies": {
     "@mavis/goal": "workspace:^",

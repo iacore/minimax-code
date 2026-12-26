@@ -1,4 +1,7 @@
-import { Worker } from 'node:worker_threads';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { createBwrapBunWorkerPort } from './bun-sandbox.js';
 
 import type { PiTurnRunnerLogger } from '@mavis/agent-core/pi-turn-runner';
 
@@ -6,7 +9,6 @@ import {
   mergedPtcLimits,
   parsePtcToolArgs,
   PTC_RESULT_TOO_LARGE,
-  PTC_STORE_LOAD,
   ptcResultTooLargeFailure,
   ptcToolCallLimitRefusal,
   ptcUnconsumedResultsTooLargeFailure,
@@ -46,9 +48,9 @@ interface PtcWorkerPort {
   on(event: 'exit', listener: (code: number) => void): void;
 }
 
-export type PtcWorkerFactory = (url: URL) => PtcWorkerPort;
+export type PtcWorkerFactory = (url: URL, scriptRoots?: PtcScriptRoots) => PtcWorkerPort;
 
-export interface ExecutePtcQuickJsInput {
+export interface ExecutePtcGuestInput {
   readonly code: string;
   readonly bridge: PtcToolBridge;
   /** This Turn's direct-only tools; see PtcQuickJsProgramInput.directOnlyTools. */
@@ -60,7 +62,7 @@ export interface ExecutePtcQuickJsInput {
   readonly scriptRoots?: PtcScriptRoots;
   readonly limits?: Partial<PtcLimits>;
   readonly workerFactory?: PtcWorkerFactory;
-  /** Worker entry; defaults to `defaultPtcWorkerUrl()`. */
+  /** Worker entry; defaults to `defaultPtcGuestUrl()`. */
   readonly workerUrl?: URL;
   /**
    * Current program deadline (Unix ms), read when `maxWallClockMs` runs out.
@@ -100,14 +102,14 @@ export interface ExecutePtcQuickJsInput {
 const PAUSED_DEADLINE_RECHECK_MS = 1_000;
 
 /** The host owns time limits, bridge admission and every execution record. */
-export async function executePtcQuickJs(
-  input: ExecutePtcQuickJsInput,
+export async function executePtcGuest(
+  input: ExecutePtcGuestInput,
 ): Promise<PtcExecutionResult> {
   const limits = mergedPtcLimits(input.limits);
   // No source size pre-check: PTC does not budget program length, so the
   // Worker starts whatever the caller passed. The heap, compute, wall clock
   // and bridge limits are what stop a program.
-  return await new PtcQuickJsExecution(input, limits).run();
+  return await new PtcGuestExecution(input, limits).run();
 }
 
 type GuestToolCall = Extract<PtcGuestOutboundMessage, { readonly type: 'tool_call' }>;
@@ -117,7 +119,7 @@ type StoreMessage = Extract<
 >;
 
 /** One concrete Worker lifetime; no state is shared with another guest program. */
-class PtcQuickJsExecution {
+class PtcGuestExecution {
   private readonly worker: PtcWorkerPort;
   private readonly controller = new AbortController();
   private readonly childCalls = new Map<string, PtcChildCallRecord>();
@@ -172,11 +174,12 @@ class PtcQuickJsExecution {
   private readonly pendingHostCalls = new Map<object, Promise<void>>();
 
   constructor(
-    private readonly input: ExecutePtcQuickJsInput,
+    private readonly input: ExecutePtcGuestInput,
     private readonly limits: PtcLimits,
   ) {
-    this.worker = (input.workerFactory ?? createNodePtcWorker)(
-      input.workerUrl ?? defaultPtcWorkerUrl(),
+    this.worker = (input.workerFactory ?? createBunPtcWorker)(
+      input.workerUrl ?? defaultPtcGuestUrl(),
+      input.scriptRoots,
     );
   }
 
@@ -426,44 +429,26 @@ class PtcQuickJsExecution {
   }
 
   /**
-   * Answers one blocked `load`. The Worker is parked on the shared memory, so
-   * the value goes in as bytes and the wait is released; a key the Session no
-   * longer holds answers with the missing marker.
+   * Answers one `load` round trip. The sandboxed guest shares no memory with
+   * the host, so the value goes back as a `store_value` message; a key the
+   * Session no longer holds answers with no value at all.
    */
   private async handleStoreLoad(
     message: Extract<PtcGuestOutboundMessage, { readonly type: 'store_load' }>,
   ): Promise<void> {
-    const control = new Int32Array(message.buffer, 0, 2);
-    if (this.stopReason || this.finished) {
-      this.releaseLoad(control, PTC_STORE_LOAD.stopped, 0);
-      return;
-    }
+    if (this.stopReason || this.finished) return;
     try {
       const json = await this.input.store?.read(message.key);
-      if (json === undefined) {
-        this.releaseLoad(control, PTC_STORE_LOAD.ready, PTC_STORE_LOAD.missing);
-        return;
-      }
-      const encoded = new TextEncoder().encode(json);
-      const capacity = message.buffer.byteLength - PTC_STORE_LOAD.headerBytes;
-      if (encoded.byteLength > capacity) {
-        // The index said the value was smaller than it is; the program cannot
-        // use a partial value, so it is told the key holds nothing.
-        this.releaseLoad(control, PTC_STORE_LOAD.ready, PTC_STORE_LOAD.missing);
-        return;
-      }
-      new Uint8Array(message.buffer, PTC_STORE_LOAD.headerBytes).set(encoded);
-      this.releaseLoad(control, PTC_STORE_LOAD.ready, encoded.byteLength);
+      if (this.stopReason || this.finished) return;
+      this.worker.postMessage({
+        type: 'store_value',
+        requestId: message.requestId,
+        ...(json === undefined ? {} : { valueJson: json }),
+      });
     } catch {
       // A read failure must not park the program forever.
-      this.releaseLoad(control, PTC_STORE_LOAD.ready, PTC_STORE_LOAD.missing);
+      this.worker.postMessage({ type: 'store_value', requestId: message.requestId });
     }
-  }
-
-  private releaseLoad(control: Int32Array, state: number, bytes: number): void {
-    Atomics.store(control, 1, bytes);
-    Atomics.store(control, 0, state);
-    Atomics.notify(control, 0);
   }
 
   private handleStoreMessage(message: StoreMessage): void {
@@ -1057,14 +1042,36 @@ class PtcQuickJsExecution {
  * archive the Worker cannot run from (Electron's app.asar) passes its own
  * `workerUrl` through `HarnessDependencies.ptc`.
  */
-export function defaultPtcWorkerUrl(): URL {
-  return new URL('./quickjs-worker.js', import.meta.url);
+export function defaultPtcGuestUrl(): URL {
+  const built = new URL('./bun-worker.js', import.meta.url);
+  // Source run (bun start / tests): bun executes the TS guest as-is.
+  const source = new URL('./bun-worker.ts', import.meta.url);
+  const execDir = dirname(process.execPath);
+  const candidates = [
+    built,
+    source,
+    // AOT binary (bin/cairn): the built guests sit in dist/ beside it.
+    pathToFileURL(join(execDir, 'bun-worker.js')),
+    pathToFileURL(join(execDir, '..', 'dist', 'bun-worker.js')),
+  ];
+  return candidates.find((candidate) => existsSync(candidate)) ?? built;
 }
 
-function createNodePtcWorker(url: URL): PtcWorkerPort {
-  return new Worker(url, {
-    execArgv: process.execArgv.filter((argument) => !argument.startsWith('--input-type')),
-  });
+function createBunPtcWorker(url: URL, scriptRoots?: PtcScriptRoots): PtcWorkerPort {
+  // The guest imports user scripts from these roots; the bwrap sandbox mounts
+  // them read-only, so the mount list, not guest code, is the access rule.
+  const roots = [
+    ...new Set(
+      [
+        ...(scriptRoots?.project ? [scriptRoots.project] : []),
+        ...(scriptRoots?.user ? [scriptRoots.user] : []),
+        ...(scriptRoots?.skills ?? []),
+        ...(scriptRoots?.homeDir ? [scriptRoots.homeDir] : []),
+        ...(scriptRoots?.workspaceDir ? [scriptRoots.workspaceDir] : []),
+      ].filter((root) => root.startsWith('/')),
+    ),
+  ];
+  return createBwrapBunWorkerPort({ entryUrl: url, bindDirectories: roots, label: 'run_code' });
 }
 
 function emptyDetails(): PtcExecutionDetails {

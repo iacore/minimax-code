@@ -8,11 +8,20 @@
   "engines": {
     "node": ">=22.19 <23 || >=24.2 <27"
   },
+  "bin": {
+    "cairn": "bin/cairn"
+  },
+  "trustedDependencies": [
+    "mcode"
+  ],
   "scripts": {
     "build": "node scripts/build.mjs",
+    "aot": "node scripts/aot.mjs",
+    "prepare": "node scripts/aot.mjs",
+    "postinstall": "node scripts/aot.mjs",
     "release:cli": "node scripts/release-cli.mjs",
-    "start": "node dist/cli.js",
-    "mcode": "node dist/cli.js",
+    "start": "bun packages/tui/src/index.ts",
+    "mcode": "bun packages/tui/src/index.ts",
     "verify": "node scripts/verify.mjs",
     "test:smoke": "node --test test/smoke.test.mjs",
     "test:policy": "node scripts/run-vitest-suite.mjs policy",

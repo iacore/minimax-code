@@ -1,104 +1,214 @@
-import { parentPort } from 'node:worker_threads';
+// The sandboxed Browser-program guest: a plain `bun` process under bwrap
+// (the shared harness spawn), one program per process, speaking the
+// worker-protocol messages over stdio as one JSON message per line.
+import { createInterface } from 'node:readline';
 
-import { settleInBackground } from '../../../infra/async/settle.js';
-import { runBrowserProgram } from './program-runtime.js';
+import {
+  BROWSER_PROGRAM_GUEST_SETUP,
+} from './guest-library.js';
 import type {
+  BrowserProgramFailure,
   BrowserProgramInboundMessage,
   BrowserProgramOutboundMessage,
   BrowserProgramStartMessage,
+  BrowserProgramStateCapture,
 } from './worker-protocol.js';
 
-/**
- * Worker entry of Browser programs: one program per Worker. The host ends the
- * Worker when the program is done or a limit is reached, so nothing here has
- * to clean up after a stop.
- */
-if (!parentPort) throw new Error('Browser program Worker requires a parent MessagePort.');
-
-const port = parentPort;
 const replies = new Map<number, (resultJson: string) => void>();
-let nextOp = 0;
 let started = false;
 let opRoundTripMs = 0;
 
 function post(message: BrowserProgramOutboundMessage): void {
-  port.postMessage(message);
+  process.stdout.write(`${JSON.stringify(message)}\n`);
 }
 
-async function start(message: BrowserProgramStartMessage): Promise<void> {
-  let disposeFailure: string | undefined;
-  const result = await runBrowserProgram({
-    code: message.code,
-    ...(message.initialStateJson === undefined
-      ? {}
-      : { initialStateJson: message.initialStateJson }),
-    maxHeapBytes: message.maxHeapBytes,
-    deadlineAt: message.deadlineAt,
-    onConsole: (line) => post({ type: 'console', line }),
-    onDisposeFailed: (failure) => {
-      disposeFailure = failure;
-    },
-    callOp: (opJson) =>
-      new Promise<string>((resolve) => {
-        nextOp += 1;
-        const id = nextOp;
-        const sentAt = performance.now();
-        replies.set(id, (resultJson) => {
-          opRoundTripMs += performance.now() - sentAt;
-          resolve(resultJson);
-        });
-        post({ type: 'op', id, opJson });
-      }),
+createInterface({ input: process.stdin }).on('line', (line) => {
+  if (!line.trim()) return;
+  let message: BrowserProgramInboundMessage;
+  try {
+    message = JSON.parse(line) as BrowserProgramInboundMessage;
+  } catch {
+    return;
+  }
+  if (message.type === 'start') {
+    if (started) return;
+    started = true;
+    void startOrReport(message);
+    return;
+  }
+  const resolve = replies.get(message.id);
+  if (!resolve) return;
+  replies.delete(message.id);
+  resolve(message.resultJson);
+});
+
+process.on('SIGTERM', () => process.exit(0));
+process.on('SIGINT', () => process.exit(0));
+
+let nextOpId = 0;
+
+function callOp(opJson: string): Promise<string> {
+  return new Promise<string>((resolve) => {
+    const sentAt = performance.now();
+    const opId = nextOpId++;
+    replies.set(opId, (resultJson) => {
+      opRoundTripMs += performance.now() - sentAt;
+      resolve(resultJson);
+    });
+    post({ type: 'op', id: opId, opJson });
   });
-  const reported = disposeFailure === undefined ? {} : { disposeFailure };
-  post(
-    result.ok
-      ? {
-          type: 'done',
-          ok: true,
-          ...(result.valueJson === undefined ? {} : { valueJson: result.valueJson }),
-          state: result.state,
-          opRoundTripMs,
-          ...reported,
-        }
-      : {
-          type: 'done',
-          ok: false,
-          error: result.error,
-          ...(result.state ? { state: result.state } : {}),
-          opRoundTripMs,
-          ...reported,
-        },
-  );
 }
 
-/** Every start ends in exactly one `done`, also when the runtime itself fails. */
+/** JSON-safe encode with the guest's own wording for every refusal. */
+function programEncode(value: unknown, label: string): unknown {
+  if (value === undefined) return undefined;
+  const seen = new Set<object>();
+  const visit = (input: unknown, path: string): unknown => {
+    let item: unknown = input;
+    if (item !== null && typeof item === 'object' && typeof (item as { toJSON?: unknown }).toJSON === 'function') {
+      item = (item as { toJSON(key?: string): unknown })(path);
+    }
+    if (item === null || typeof item === 'string' || typeof item === 'boolean') return item;
+    if (typeof item === 'number') return Number.isFinite(item) ? item : null;
+    if (item === undefined || typeof item === 'function' || typeof item === 'symbol') return undefined;
+    if (typeof item === 'bigint')
+      throw new TypeError(`${label} is not JSON at ${path}: BigInt; convert it with String() or Number().`);
+    if (item instanceof Map)
+      throw new TypeError(`${label} is not JSON at ${path}: a Map; convert it with Object.fromEntries(map).`);
+    if (item instanceof Set)
+      throw new TypeError(`${label} is not JSON at ${path}: a Set; convert it with Array.from(set).`);
+    if (item instanceof Promise)
+      throw new TypeError(`${label} is not JSON at ${path}: a Promise; await it first.`);
+    if (seen.has(item as object))
+      throw new TypeError(`${label} is not JSON at ${path}: a circular reference.`);
+    seen.add(item as object);
+    let out: unknown;
+    if (Array.isArray(item)) {
+      out = item.map((entry, index) => {
+        const next = visit(entry, `${path}[${index}]`);
+        return next === undefined ? null : next;
+      });
+    } else {
+      const plain: Record<string, unknown> = {};
+      for (const name of Object.keys(item as Record<string, unknown>)) {
+        const next = visit(
+          (item as Record<string, unknown>)[name],
+          path === '$' ? `$.${name}` : `${path}.${name}`,
+        );
+        if (next !== undefined) plain[name] = next;
+      }
+      out = plain;
+    }
+    seen.delete(item as object);
+    return out;
+  };
+  const plain = visit(value, '$');
+  return plain === undefined ? undefined : plain;
+}
+
+function encodeState(): BrowserProgramStateCapture {
+  try {
+    const encoded = programEncode(
+      (globalThis as { state?: unknown }).state === undefined ? {} : (globalThis as { state: unknown }).state,
+      'state',
+    );
+    return { json: JSON.stringify(encoded ?? {}) };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+function describeFailure(raw: unknown): BrowserProgramFailure {
+  const record = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const read = (key: string): string | undefined => {
+    const value = record[key];
+    return typeof value === 'string' && value ? value : undefined;
+  };
+  const name = read('name') ?? 'Error';
+  const message = read('message') ?? String(raw);
+  const code = read('code');
+  return {
+    kind: code ? 'browser' : 'guest',
+    name,
+    message,
+    ...(code ? { code } : {}),
+    ...(read('recovery') ? { recovery: read('recovery') } : {}),
+  };
+}
+
 async function startOrReport(message: BrowserProgramStartMessage): Promise<void> {
   try {
-    await start(message);
+    const result = await runProgram(message);
+    post(
+      result.ok
+        ? {
+            type: 'done',
+            ok: true,
+            ...(result.valueJson === undefined ? {} : { valueJson: result.valueJson }),
+            state: result.state,
+            opRoundTripMs,
+          }
+        : {
+            type: 'done',
+            ok: false,
+            error: result.error,
+            ...(result.state ? { state: result.state } : {}),
+            opRoundTripMs,
+          },
+    );
   } catch (error) {
     post({
       type: 'done',
       ok: false,
-      error: {
-        kind: 'guest',
-        name: 'Error',
-        message: error instanceof Error ? error.message : String(error),
-      },
+      error: describeFailure(error),
       opRoundTripMs,
     });
   }
 }
 
-port.on('message', (message: BrowserProgramInboundMessage) => {
-  if (message.type === 'start') {
-    if (started) return;
-    started = true;
-    settleInBackground(startOrReport(message));
-    return;
+async function runProgram(
+  message: BrowserProgramStartMessage,
+): Promise<{ ok: true; valueJson?: string; state: BrowserProgramStateCapture } | { ok: false; error: BrowserProgramFailure; state?: BrowserProgramStateCapture }> {
+  const logHost = (line: string): void => post({ type: 'console', line });
+  // The guest library speaks to these two globals, then deletes them.
+  (globalThis as Record<string, unknown>).__programOp = callOp;
+  (globalThis as Record<string, unknown>).__programConsole = logHost;
+  // The former timer setup's `sleep`, native now: the library reads it off
+  // globalThis and programs `await sleep(ms)`. Bun's own setTimeout stays;
+  // the deadline is enforced by the host ending the sandbox.
+  (globalThis as Record<string, unknown>).sleep = (ms: number): Promise<void> =>
+    new Promise((resolve) => setTimeout(resolve, ms));
+  // Plain-JS setup strings from the host bundle: the whole
+  // browser/Page/Locator API plus the error classes. They run natively here.
+  new Function(BROWSER_PROGRAM_GUEST_SETUP)();
+  if (message.initialStateJson !== undefined) {
+    try {
+      (globalThis as Record<string, unknown>).state = JSON.parse(message.initialStateJson);
+    } catch {
+      (globalThis as Record<string, unknown>).state = {};
+    }
   }
-  const reply = replies.get(message.id);
-  if (!reply) return;
-  replies.delete(message.id);
-  reply(message.resultJson);
-});
+
+  let value: unknown;
+  try {
+    const AsyncFunction = Object.getPrototypeOf(async function noop() {}).constructor as
+      new (...args: string[]) => (...args: unknown[]) => Promise<unknown>;
+    const program = new AsyncFunction('console', message.code);
+    value = await program(console);
+  } catch (raw) {
+    const failure = describeFailure(raw);
+    const state = encodeState();
+    return { ok: false, error: failure, ...(state.json !== undefined ? { state } : {}) };
+  }
+  const state = encodeState();
+  try {
+    const encoded = value === undefined ? undefined : programEncode(value, 'return value');
+    return {
+      ok: true,
+      ...(encoded === undefined ? {} : { valueJson: JSON.stringify(encoded) }),
+      state,
+    };
+  } catch (error) {
+    return { ok: false, error: describeFailure(error), state };
+  }
+}

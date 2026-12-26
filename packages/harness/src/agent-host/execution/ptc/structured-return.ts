@@ -88,7 +88,7 @@ const PTC_RETURN_SHORTEN_LIMITS = {
   maxEmbedDepth: 4,
   /**
    * Larger values are not parsed, as the executor does not parse them either
-   * (quickjs-executor completeGuest); they keep their beginning, reported as
+   * (ptc-executor completeGuest); they keep their beginning, reported as
    * parse_failed. Bounds the time and memory of shortening.
    */
   maxParseBytes: PTC_LIMITS.maxBridgeMessageBytes,

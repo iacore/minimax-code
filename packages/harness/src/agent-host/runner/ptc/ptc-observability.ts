@@ -15,7 +15,7 @@ import { reportPtcStoreMetrics } from '../observability/ptc-store-metrics.js';
 
 import { ptcScriptInvocation, type PtcExecutionResult } from '../../execution/ptc/contracts.js';
 import type { PtcReturnShortenReport } from '../../execution/ptc/structured-return.js';
-import type { executePtcQuickJs } from './quickjs-executor.js';
+import type { executePtcGuest } from './ptc-executor.js';
 
 /**
  * Turn-level PTC state logs and remote metrics. Each log line and its metric
@@ -647,7 +647,7 @@ function ptcTimeoutLogFields(wallClock: PtcWallClock, wallClockMs?: number) {
 
 /** Failure code or the incomplete flag; never guest messages, which may echo code. */
 function ptcProgramOutcomeFields(
-  result: Awaited<ReturnType<typeof executePtcQuickJs>>,
+  result: Awaited<ReturnType<typeof executePtcGuest>>,
 ): Readonly<Record<string, unknown>> {
   if (result.status !== 'completed') return { error_code: result.error.code };
   return result.incomplete ? { incomplete: true } : {};
@@ -834,7 +834,7 @@ export function logRunCodeRejected(
 export function logRunCodeFinished(
   context: RunCodeLogContext,
   parentToolCallId: string,
-  result: Awaited<ReturnType<typeof executePtcQuickJs>>,
+  result: Awaited<ReturnType<typeof executePtcGuest>>,
   children: {
     readonly verdicts: ReadonlyMap<string, DesktopPtcTruncationVerdict>;
     readonly failures: ReadonlyMap<string, ChildFailureNote>;

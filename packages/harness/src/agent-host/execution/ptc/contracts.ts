@@ -81,7 +81,11 @@ export const PTC_LIMITS = {
   // call for how long its code is. The heap, compute, wall clock and bridge
   // limits below are what bound a program.
   maxHeapBytes: 64 * 1024 * 1024,
-  maxComputeMs: 1_000,
+  // PTC restrictions are disabled: the compute budget was a 1s CPU ceiling
+  // that killed legitimate programs (long builds inside run_code). The bun
+  // guest ignores the heap number; wall clock and tool calls below still bound
+  // a program through the batch deadline.
+  maxComputeMs: Number.MAX_SAFE_INTEGER,
   // Default only. run_code passes the time left until the Agent Core batch
   // deadline (raised by timeout_ms), the same deadline that refuses late
   // child calls, so the guest never outlives or undercuts that cutoff.
@@ -91,7 +95,8 @@ export const PTC_LIMITS = {
   shutdownGraceMs: 5_000,
   // Every admitted call counts, failed ones included. Calls past the limit are
   // refused with PTC_TOOL_CALL_LIMIT_EXCEEDED instead of stopping the program.
-  maxToolCalls: 100,
+  // Disabled alongside the compute budget (PTC restrictions off).
+  maxToolCalls: Number.MAX_SAFE_INTEGER,
   // Parallel tools only; a sequential (writing) tool still runs alone.
   maxConcurrentToolCalls: 16,
   // One serialized message: a child result, a call's arguments, the return
@@ -424,25 +429,6 @@ export function validatePtcStoreWrite(write: PtcStoreWrite, maxValueBytes: numbe
 }
 
 /**
- * The shared memory one blocked `load` is answered through: `Int32Array(buffer,
- * 0, 2)` is `[state, bytesWritten]` and the value starts at `headerBytes`. The
- * Worker allocates it and parks on it, the host writes the answer into it; both
- * sides read the layout from here so the two cannot disagree.
- */
-export const PTC_STORE_LOAD = {
-  /** The Worker is parked and the host has not answered yet. */
-  pending: 0,
-  /** The host answered; `bytesWritten` is the value's length, or `missing`. */
-  ready: 1,
-  /** The execution stopped while the Worker was parked. */
-  stopped: 2,
-  /** Size of the two control words before the value. */
-  headerBytes: 8,
-  /** `bytesWritten` of an answer that found no value under the key. */
-  missing: -1,
-} as const;
-
-/**
  * The store as one program sees it. Writes are staged and only persisted when
  * the program itself ends (returned or threw); a stopped, timed-out or crashed
  * program discards them, so a timed-out program never leaves half its work
@@ -521,21 +507,28 @@ interface PtcGuestStopMessage {
 }
 
 /**
- * A `load(key)` that needs the host: the Worker allocated `buffer` from the
- * index size and now blocks on it, so the host answers by writing the value
- * into the shared memory instead of replying with a message.
+ * A `load(key)` that needs the host. The sandboxed guest is a subprocess and
+ * shares no memory with the host, so the load is one async round trip: the
+ * guest asks and the host answers with `store_value`; the guest's `load`
+ * returns a Promise for that answer.
  */
 interface PtcGuestStoreLoadMessage {
   readonly type: 'store_load';
   readonly requestId: string;
   readonly key: string;
-  /** `Int32Array(buffer, 0, 2)` is `[state, bytesWritten]`; the value starts at byte 8. */
-  readonly buffer: SharedArrayBuffer;
+}
+
+/** The host's answer to one `store_load`; absent `valueJson` means the key holds nothing. */
+interface PtcGuestStoreValueMessage {
+  readonly type: 'store_value';
+  readonly requestId: string;
+  readonly valueJson?: string;
 }
 
 export type PtcGuestInboundMessage =
   | PtcGuestStartMessage
   | PtcGuestToolResultMessage
+  | PtcGuestStoreValueMessage
   | PtcGuestStopMessage;
 
 interface PtcGuestReadyMessage {

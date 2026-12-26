@@ -5,6 +5,10 @@ export const MINIMAX_CODE_SUPPORTED_NODE_VERSIONS = '22.19+, 24, 25, or 26';
 export const TUI_BUILD_PROFILE = 'tui';
 export const MINIMAX_CODE_PACKAGE_NAME = '@minimax-ai/code';
 
+// Replaced at bundle time (scripts/build.mjs `define`); absent when running
+// from source, where the package.json read below always succeeds.
+declare const __CLI_VERSION__: string | undefined;
+
 interface PackageManifest {
   name: string;
   version: string;
@@ -26,6 +30,11 @@ export function resolveTuiPackageVersion(moduleUrl: string | URL = import.meta.u
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
+  }
+  // AOT binary: there is no package.json beside /$bunfs — the version was
+  // baked in by the bundle's define.
+  if (typeof __CLI_VERSION__ === 'string' && __CLI_VERSION__.length > 0) {
+    return __CLI_VERSION__;
   }
   throw new Error(`Cannot resolve ${MINIMAX_CODE_PACKAGE_NAME} package version`);
 }

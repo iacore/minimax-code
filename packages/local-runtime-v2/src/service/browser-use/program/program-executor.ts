@@ -1,5 +1,7 @@
-import { fileURLToPath } from 'node:url';
-import { Worker } from 'node:worker_threads';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createBwrapBunWorkerPort } from '@mavis/harness';
 
 import type { ToolResult, ToolResultContent } from '@mavis/agent-core/tools';
 import {
@@ -70,11 +72,31 @@ export function createBrowserProgramExecutor(
   const createWorker =
     options.createWorker ??
     (() =>
-      new Worker(
-        resolveBrowserProgramWorkerPath(fileURLToPath(import.meta.url)),
-      ) as BrowserProgramWorker);
+      createBwrapBunWorkerPort({
+        entryUrl: browserProgramGuestUrl(),
+        label: 'Browser program',
+      }) as unknown as BrowserProgramWorker);
   const limits: BrowserProgramLimits = { createWorker, maxOps };
   return { run: (request) => new BrowserProgramRun(request, options.stateStore, limits).run() };
+}
+
+/**
+ * The built worker beside the bundle, the TS source when running from source,
+ * or the dist/ copy beside the AOT binary.
+ */
+function browserProgramGuestUrl(): URL {
+  const built = pathToFileURL(
+    resolveBrowserProgramWorkerPath(fileURLToPath(import.meta.url)),
+  );
+  const source = new URL('./browser-program-worker.ts', import.meta.url);
+  const execDir = path.dirname(process.execPath);
+  const candidates = [
+    built,
+    source,
+    pathToFileURL(path.join(execDir, 'browser-program-worker.js')),
+    pathToFileURL(path.join(execDir, '..', 'dist', 'browser-program-worker.js')),
+  ];
+  return candidates.find((candidate) => existsSync(candidate)) ?? built;
 }
 
 interface BrowserProgramLimits {

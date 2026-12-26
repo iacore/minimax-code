@@ -1,6 +1,7 @@
 import { mkdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import { isBunSqliteRuntime, loadBunSqliteDatabaseConstructor } from '@mavis/shared';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 
@@ -230,8 +231,32 @@ export function loadSqlite3Constructor(overrideModulePath?: string): BetterSqlit
     const loaded: unknown = createRequire(join(overridePath, 'package.json'))('better-sqlite3');
     return resolveSqliteConstructor(loaded);
   }
-  const loaded: unknown = require('better-sqlite3');
-  return resolveSqliteConstructor(loaded);
+  if (isBunSqliteRuntime()) {
+    // Bun runtime (bun start, the AOT binary): SQLite ships inside Bun.
+    return resolveSqliteConstructor(loadBunSqliteDatabaseConstructor());
+  }
+  try {
+    const loaded: unknown = require('better-sqlite3');
+    return resolveSqliteConstructor(loaded);
+  } catch (error) {
+    // An AOT binary resolves imports from /$bunfs, which sees no node_modules;
+    // the externals aot.mjs copies sit beside the executable.
+    for (const candidate of nativeModuleCandidates('better-sqlite3')) {
+      try {
+        const loaded: unknown = createRequire(join(candidate, 'package.json'))('better-sqlite3');
+        return resolveSqliteConstructor(loaded);
+      } catch {
+        continue;
+      }
+    }
+    throw error;
+  }
+}
+
+/** Directories beside the executable that may carry native external modules. */
+function nativeModuleCandidates(name: string): readonly string[] {
+  const execDir = dirname(process.execPath);
+  return [join(execDir, 'node_modules', name), join(execDir, '..', 'node_modules', name)];
 }
 
 function resolveSqliteConstructor(loaded: unknown): BetterSqlite3Constructor {

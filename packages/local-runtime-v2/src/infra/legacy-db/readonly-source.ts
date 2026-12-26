@@ -3,6 +3,7 @@ import { Buffer } from 'node:buffer';
 import { existsSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import { isBunSqliteRuntime, loadBunSqliteDatabaseConstructor } from '@mavis/shared';
 
 import {
   buildLegacyMessagePage,
@@ -255,11 +256,33 @@ class SqliteLegacyOpencodeReadonlySource {
   }
   private constructorFor(): DatabaseConstructor {
     const overridePath = process.env.MAVIS_SQLITE3_MODULE_PATH?.trim();
-    const require = overridePath
-      ? createRequire(join(overridePath, 'package.json'))
-      : createRequire(import.meta.url);
-    const loaded = require('better-sqlite3') as unknown;
-    return ((loaded as { default?: DatabaseConstructor }).default ?? loaded) as DatabaseConstructor;
+    if (overridePath) {
+      const loaded = createRequire(join(overridePath, 'package.json'))('better-sqlite3') as unknown;
+      return ((loaded as { default?: DatabaseConstructor }).default ?? loaded) as DatabaseConstructor;
+    }
+    if (isBunSqliteRuntime()) {
+      const loaded = loadBunSqliteDatabaseConstructor() as unknown;
+      return ((loaded as { default?: DatabaseConstructor }).default ?? loaded) as DatabaseConstructor;
+    }
+    try {
+      const loaded = createRequire(import.meta.url)('better-sqlite3') as unknown;
+      return ((loaded as { default?: DatabaseConstructor }).default ?? loaded) as DatabaseConstructor;
+    } catch (error) {
+      // AOT binary: the externals aot.mjs copies sit beside the executable.
+      const execDir = dirname(process.execPath);
+      for (const candidate of [
+        join(execDir, 'node_modules', 'better-sqlite3'),
+        join(execDir, '..', 'node_modules', 'better-sqlite3'),
+      ]) {
+        try {
+          const loaded = createRequire(join(candidate, 'package.json'))('better-sqlite3') as unknown;
+          return ((loaded as { default?: DatabaseConstructor }).default ?? loaded) as DatabaseConstructor;
+        } catch {
+          continue;
+        }
+      }
+      throw error;
+    }
   }
 }
 

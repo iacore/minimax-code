@@ -14,6 +14,10 @@ export async function resolveBuiltinPromptAssetsDir(): Promise<string> {
         resolve(here, '../assets/agents'),
         resolve(here, 'assets/agents'),
         resolve(process.cwd(), 'packages/local-runtime-v2/assets/agents'),
+        // AOT binary: assets sit beside the executable (bin/assets/agents) or in
+        // the dist/ layout next to it.
+        resolve(dirname(process.execPath), 'assets/agents'),
+        resolve(dirname(process.execPath), '..', 'dist', 'assets', 'agents'),
         resolve(process.cwd(), 'assets/agents'),
         resolve(process.cwd(), 'assets/local-runtime-v2/agents'),
       ];

@@ -8,6 +8,7 @@ import {
   chmodSync,
   writeFileSync,
 } from "node:fs";
+import { renameSync } from "node:fs";
 import { createRequire } from "node:module";
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from "node:url";
@@ -31,7 +32,10 @@ const packages = new Map(
   }),
 );
 const location = createTuiBundleModuleLocationConfig();
-const outdir = path.join(root, "dist");
+// Builds into a staging directory and swaps it into dist/ at the very end, so
+// a build that dies halfway (killed, interrupted) never corrupts the live dist/
+// — which is load-bearing: the sandboxed PTC guest spawns from dist/bun-worker.js.
+const outdir = path.join(root, ".dist-staging");
 rmSync(outdir, { recursive: true, force: true });
 mkdirSync(outdir, { recursive: true });
 
@@ -80,15 +84,17 @@ const result = await build({
   entryPoints: {
     cli: "packages/tui/src/index.ts",
     "image-preview-worker": "packages/tui/src/host/image-preview-worker.ts",
-    // run_code resolves its Worker beside the bundled caller (ptcWorkerUrl).
-    "quickjs-worker":
-      "packages/harness/src/agent-host/runner/ptc/quickjs-worker.ts",
+    // run_code resolves its sandbox guest beside the bundled caller (ptcWorkerUrl).
+    "bun-worker":
+      "packages/harness/src/agent-host/runner/ptc/bun-worker.ts",
     "browser-program-worker":
       "packages/local-runtime-v2/src/service/browser-use/program/browser-program-worker.ts",
     'mcode-tools': 'packages/tui/src/cli/mcode-tools-entry.ts',
     'matrix-mcp-stdio': 'packages/agent-tools/src/desktop/matrix-mcp-stdio.ts',
   },
-  external: cliExternalModules,
+  // bun:sqlite is a Bun builtin: the node dist bundle leaves it external, and
+  // only the Bun runtime (bun start, the AOT binary) ever reaches the require.
+  external: [...cliExternalModules, 'bun:sqlite'],
   outdir,
   bundle: true,
   splitting: true,
@@ -166,14 +172,19 @@ cpSync(
   path.join(outdir, "photon_rs_bg.wasm"),
 );
 
-// run_code's QuickJS Worker (getQuickJS -> release-sync variant) loads its
-// wasm from beside dist/quickjs-worker.js.
-const quickJsRequire = createRequire(
-  createRequire(path.join(root, "packages/local-runtime-v2/package.json")).resolve(
-    "quickjs-emscripten",
-  ),
-);
-cpSync(
-  quickJsRequire.resolve("@jitl/quickjs-wasmfile-release-sync/wasm"),
-  path.join(outdir, "emscripten-module.wasm"),
-);
+// The atomic swap, last: everything above wrote into .dist-staging.
+const live = path.join(root, "dist");
+const attic = path.join(root, ".dist-attic");
+rmSync(attic, { recursive: true, force: true });
+let replaced = false;
+try {
+  renameSync(live, attic);
+  replaced = true;
+} catch {}
+try {
+  renameSync(outdir, live);
+} catch (error) {
+  if (replaced) renameSync(attic, live);
+  throw error;
+}
+rmSync(attic, { recursive: true, force: true });
