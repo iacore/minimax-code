@@ -378,7 +378,7 @@ export class TuiCommandFlow {
       }
     }
     if (!command && !seedHasResources(seed) && !this.options.composerDraft.hasContent()) {
-      return 'consumed';
+      return this.continueEmptyPrompt();
     }
     if (this.shellSubmissionPending || this.options.bashFlow?.isRunning()) {
       this.options.setHint('Shell command running · Esc or Ctrl+C to cancel');
@@ -1642,6 +1642,45 @@ export class TuiCommandFlow {
       this.setSessionRetryable(sessionId, true);
       this.appendProtectedActionError(error);
     }
+    return 'consumed';
+  }
+
+  /**
+   * An empty prompt continues the conversation: a hidden continuation Turn with
+   * no user message appended. Idle sessions only — a running Turn or a pending
+   * interaction keeps the old no-op, and a session that has not started yet has
+   * nothing to continue.
+   */
+  private async continueEmptyPrompt(): Promise<TuiCommandSubmitDisposition> {
+    const chat = this.options.controller.snapshot();
+    const sessionId = chat.session?.sessionId;
+    if (
+      !sessionId ||
+      chat.status !== 'idle' ||
+      chat.activeTurnId !== undefined ||
+      chat.cancelling ||
+      chat.retiringTurnId !== undefined
+    ) {
+      return 'consumed';
+    }
+    if (this.options.interactionFlow.hasPending()) return 'consumed';
+    if (this.options.isStopped?.()) return 'consumed';
+    try {
+      const status = await this.options.controller.submit('', {
+        clientIntent: 'continue',
+        beforeTurnAdmission: (activeSessionId) =>
+          this.options.featureFlow.applyPendingModelSelection(activeSessionId),
+        onRuntimeAccepted: (activeSessionId) => {
+          void this.options.controller
+            .refreshSessionMetadata(activeSessionId)
+            .catch(() => undefined);
+        },
+      });
+      if (status === 'failed') this.setSessionRetryable(sessionId, true);
+    } catch (error) {
+      this.appendProtectedActionError(error);
+    }
+    this.options.onChanged();
     return 'consumed';
   }
 

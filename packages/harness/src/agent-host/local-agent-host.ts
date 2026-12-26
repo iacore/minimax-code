@@ -373,7 +373,8 @@ export class LocalAgentHost<
               preflight.assembly.turnStartHandlers,
               preflight.assemblyContext,
               acceptedInput.request.requiresInputReview === true &&
-                acceptedInput.request.clientIntent !== 'retry-continuation',
+                acceptedInput.request.clientIntent !== 'retry-continuation' &&
+                acceptedInput.request.clientIntent !== 'continue',
               isUserAuthoredTurnSource(acceptedInput.request.provenance.source),
             ),
         );

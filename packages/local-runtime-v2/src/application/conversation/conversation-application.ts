@@ -47,7 +47,10 @@ import type {
   TurnService,
   TurnSystemOwner,
 } from "../../service/turn-system/index.js";
-import { DEFAULT_RETRY_CONTINUATION_PROMPT } from "../../service/turn-system/index.js";
+import {
+  DEFAULT_CONTINUE_TURN_PROMPT,
+  DEFAULT_RETRY_CONTINUATION_PROMPT,
+} from "../../service/turn-system/index.js";
 import {
   AttachmentRegistrationError,
   attachmentRegistrationResponse,
@@ -585,11 +588,9 @@ async function toDirectSendInput(
     attachments.length > 0,
   );
   const retryContinuation = clientIntent === "retry-continuation";
-  const text = directSendText(
-    req.content,
-    retryContinuation,
-    attachments.length > 0,
-  );
+  // Both hidden continuation intents send no visible user turn.
+  const hiddenContinuation = retryContinuation || clientIntent === "continue";
+  const text = directSendText(req.content, clientIntent, attachments.length > 0);
   if (text === undefined) {
     return {
       submission: undefined,
@@ -610,7 +611,7 @@ async function toDirectSendInput(
         : {}),
       ...(req.turnId ? { requestedTurnId: req.turnId } : {}),
       ...(clientIntent ? { clientIntent } : {}),
-      ...(retryContinuation ? { hideUserMessage: true } : {}),
+      ...(hiddenContinuation ? { hideUserMessage: true } : {}),
     },
     discardCreated: materialized.discardCreated,
   };
@@ -893,12 +894,14 @@ interface PreparedDirectSendInput {
 
 function directSendText(
   content: string | undefined,
-  retryContinuation: boolean,
+  clientIntent: string | undefined,
   hasAttachments: boolean,
 ): string | undefined {
   const text = content ?? "";
   if (text.trim().length > 0 || hasAttachments) return text;
-  return retryContinuation ? DEFAULT_RETRY_CONTINUATION_PROMPT : undefined;
+  if (clientIntent === "retry-continuation") return DEFAULT_RETRY_CONTINUATION_PROMPT;
+  if (clientIntent === "continue") return DEFAULT_CONTINUE_TURN_PROMPT;
+  return undefined;
 }
 
 function normalizedRetryClientIntent(
@@ -906,8 +909,10 @@ function normalizedRetryClientIntent(
   content: string | undefined,
   hasAttachments: boolean,
 ): string | undefined {
-  if (clientIntent !== "retry-continuation") return clientIntent;
-  return content?.trim() || hasAttachments ? "retry-message" : clientIntent;
+  if (clientIntent !== "retry-continuation" && clientIntent !== "continue") return clientIntent;
+  if (!content?.trim() && !hasAttachments) return clientIntent;
+  // Written text belongs to the user: a continue intent then adds nothing.
+  return clientIntent === "retry-continuation" ? "retry-message" : undefined;
 }
 
 function toAgentHostUserInput(

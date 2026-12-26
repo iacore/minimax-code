@@ -121,7 +121,7 @@ export {
   resolveMessageAuthorship,
   resolveGenuineUserQueryText,
 } from './execution/message-query-authorship.js';
-export { DEFAULT_RETRY_CONTINUATION_PROMPT } from '@mavis/harness';
+export { DEFAULT_RETRY_CONTINUATION_PROMPT, DEFAULT_CONTINUE_TURN_PROMPT } from '@mavis/harness';
 export { createProductionSessionTitleModel } from './execution/model-text-completion.js';
 export {
   HistoryMutationError,

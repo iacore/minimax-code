@@ -200,7 +200,7 @@ function directSubmissionPriority(
   input: SubmitTurnSubmission,
 ): Pick<TurnActivationSubmission, 'admissionPriority'> {
   if (input.resumePausedQueue) return { admissionPriority: { kind: 'paused-queue-send' } };
-  return input.clientIntent === 'retry-continuation'
+  return input.clientIntent === 'retry-continuation' || input.clientIntent === 'continue'
     ? { admissionPriority: { kind: 'retry-continuation' } }
     : {};
 }

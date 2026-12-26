@@ -131,6 +131,7 @@ export { agentShellInstructions } from './agent-host/preparation/config/agent-sh
 export {
   DEFAULT_OUTPUT_REVISION_INSTRUCTION,
   DEFAULT_RETRY_CONTINUATION_PROMPT,
+  DEFAULT_CONTINUE_TURN_PROMPT,
   readOutputRevisionInstruction,
   RETRY_CONTINUATION_PROMPT_KEY,
 } from './agent-host/preparation/config/prompt-templates.js';

@@ -1011,7 +1011,11 @@ export interface EnqueueTuiMessageOptions {
 
 export type TuiPlanClientIntent = 'plan-entry' | 'plan-exit';
 export type TuiPausedQueueSendIntent = 'paused-queue-keep' | 'paused-queue-clear';
-export type TuiClientIntent = TuiPlanClientIntent | 'retry-continuation' | TuiPausedQueueSendIntent;
+export type TuiClientIntent =
+  | TuiPlanClientIntent
+  | 'retry-continuation'
+  | 'continue'
+  | TuiPausedQueueSendIntent;
 
 export interface TuiAccountStatus {
   status: 'ready' | 'needs-login' | 'warning' | 'unknown';

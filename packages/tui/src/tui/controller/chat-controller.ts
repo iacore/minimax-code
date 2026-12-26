@@ -428,7 +428,9 @@ export class TuiChatController {
     const content = rawContent.trim();
     const displayContent = options.displayContent?.trim() ?? content;
     const attachments = options.attachments ?? [];
-    const isRetryContinuation = options.clientIntent === 'retry-continuation';
+    // A hidden continuation (retry or empty prompt) sends no user message.
+    const isRetryContinuation =
+      options.clientIntent === 'retry-continuation' || options.clientIntent === 'continue';
     if (!content && attachments.length === 0 && !isRetryContinuation) return 'ignored';
     if (this.activeTurn || this.runCoordinator.activeTurnId()) {
       throw new Error('A turn is already running in this or another Session.');

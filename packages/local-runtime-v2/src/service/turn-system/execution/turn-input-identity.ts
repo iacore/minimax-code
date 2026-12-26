@@ -108,6 +108,7 @@ function consumesQueuePause(input: TurnExecutionSubmission, foreground: boolean)
   return (
     foreground &&
     input.clientIntent !== 'retry-continuation' &&
+    input.clientIntent !== 'continue' &&
     input.clientIntent !== 'cloud-handoff'
   );
 }
