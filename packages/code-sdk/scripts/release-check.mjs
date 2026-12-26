@@ -105,8 +105,13 @@ const { name, version } = manifest;
 const spec = `${name}@${version}`;
 
 step('npm registry configuration');
+// --workspaces=false: npm 12 refuses `config get` inside a workspace member
+// without it (ENOWORKSPACES), even when it is run from the package's own dir.
 const npmConfig = (key) =>
-  normalizeRegistry(run('npm', ['config', 'get', key], { cwd: packageDir, capture: true }).stdout);
+  normalizeRegistry(
+    run('npm', ['config', 'get', key, '--workspaces=false'], { cwd: packageDir, capture: true })
+      .stdout,
+  );
 const scopedRegistry = npmConfig(`${PACKAGE_SCOPE}:registry`);
 const defaultRegistry = npmConfig('registry');
 const registryProblem = scopedRegistryProblem(scopedRegistry);
