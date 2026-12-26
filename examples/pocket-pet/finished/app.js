@@ -24,7 +24,7 @@ const action = $("#action"),
 
 let state = createTimer(demo ? DEMO_MS : POMODORO_MS);
 let hold = idleHold();
-let raf = 0;
+let loopTimer = 0;
 let swallowClick = false; // the click that follows a completed hold must not resume
 
 if (demo) {
@@ -101,8 +101,8 @@ function loop() {
   state = tick(state, now);
   if (state.status !== "running") hold = idleHold();
   render(now);
-  cancelAnimationFrame(raf);
-  raf = state.status === "running" ? requestAnimationFrame(loop) : 0;
+  clearTimeout(loopTimer);
+  loopTimer = state.status === "running" ? setTimeout(loop, 16) : 0;
 }
 
 function startHold() {

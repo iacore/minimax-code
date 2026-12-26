@@ -102,9 +102,7 @@ describe('config state lock', () => {
     expect(
       withStateLockSync(paths, () => {
         // A slow update, then another process takes the guard.
-        while (Date.now() - startedAt < 150) {
-          // busy
-        }
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.max(0, 150 - (Date.now() - startedAt)));
         fs.writeFileSync(paths.guardPath, '');
       }),
     ).toBe(true);

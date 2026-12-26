@@ -149,7 +149,19 @@ describe('event-driven turn state machine', () => {
     expect(after).toMatchObject({ cancelled: true, runningPtc: [], assistantTurnActive: false });
   });
 
-  it('10. snapshots and counters stay consistent across a full event sequence', () => {
+  it('10. machines are independent instances: no module-level singleton state', () => {
+    const first = collect();
+    const second = collect();
+    first.machine.post({ type: 'user-message', id: 'm1', text: 'first' });
+    expect(first.machine.snapshot().turnsStarted).toBe(1);
+    expect(second.machine.snapshot().turnsStarted).toBe(0);
+    expect(second.effects).toEqual([]);
+    second.machine.post({ type: 'ptc-invocation', id: 'p1', program: 'second' });
+    expect(first.machine.snapshot().runningPtc).toEqual([]);
+    expect(second.machine.snapshot().runningPtc).toEqual(['p1']);
+  });
+
+  it('11. snapshots and counters stay consistent across a full event sequence', () => {
     const { machine } = collect();
     const events: TurnMachineEvent[] = [
       { type: 'user-message', id: 'm1', text: 'a' },

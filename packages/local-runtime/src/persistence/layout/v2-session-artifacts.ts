@@ -723,6 +723,16 @@ function writeJsonAtomicSync(filePath: string, value: unknown): void {
  * the same Electron app) holds a handle on the target file.  Retry a few
  * times with a short back-off to ride out the lock.
  */
+function sleepSync(ms: number): void {
+  const bun = (globalThis as { Bun?: { sleepSync?: (ms: number) => void } }).Bun;
+  if (bun?.sleepSync) {
+    bun.sleepSync(ms);
+    return;
+  }
+  // Block without spinning; the lock is typically released within milliseconds.
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 function renameSyncWithRetry(src: string, dest: string, maxRetries = 3): void {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -731,11 +741,7 @@ function renameSyncWithRetry(src: string, dest: string, maxRetries = 3): void {
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
       if ((code === 'EPERM' || code === 'EACCES') && attempt < maxRetries) {
-        // Busy-wait; the lock is typically released within milliseconds.
-        const deadline = Date.now() + 50 * (attempt + 1);
-        while (Date.now() < deadline) {
-          /* spin */
-        }
+        sleepSync(50 * (attempt + 1));
         continue;
       }
       throw err;

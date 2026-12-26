@@ -704,10 +704,8 @@ export const PROGRAM_PAGE_SOURCE = String.raw`function (request, selectMutation)
     return { x: box.x + offset.x, y: box.y + offset.y, width: box.width, height: box.height };
   };
   const nextFrame = () => new Promise((resolve) => {
-    let done = false;
-    const finish = () => { if (!done) { done = true; resolve(); } };
-    requestAnimationFrame(finish);
-    setTimeout(finish, 34);
+    // Timer callback only: never requestAnimationFrame.
+    setTimeout(resolve, 16);
   });
   const deepHit = (startX, startY) => {
     let x = startX;

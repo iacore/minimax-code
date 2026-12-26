@@ -14,4 +14,4 @@ if [ ! -f "$dir/dist/cli.js" ]; then
   echo "cairn: $dir/dist/cli.js is missing — run 'pnpm build' in $dir first" >&2
   exit 1
 fi
-exec bun "$dir/dist/cli.js" "$@"
+exec bun --experimental-http2-client "$dir/dist/cli.js" "$@"

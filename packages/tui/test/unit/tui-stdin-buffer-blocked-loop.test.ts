@@ -16,10 +16,8 @@ afterEach(() => {
 });
 
 function blockEventLoop(ms: number): void {
-  const blockedUntil = Date.now() + ms;
-  while (Date.now() < blockedUntil) {
-    // Simulates a synchronous render that keeps the event loop busy.
-  }
+  // Simulates a synchronous render that keeps the event loop busy without spinning.
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 /** Feeds a StdinBuffer from a real socket so bytes can queue in the kernel while the loop is blocked. */
