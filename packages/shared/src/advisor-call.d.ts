@@ -1,0 +1,10 @@
+export declare const ADVISOR_CALL_TIMEOUT_MS: number;
+export declare const ADVISOR_ANSWERED_OUTCOMES: ReadonlySet<string>;
+export declare function isAdvisorAnsweredOutcome(outcome: unknown): boolean;
+export declare const ADVISOR_LIMIT_HINT_MS: number;
+export declare const ADVISOR_REVIEW_OPENING_TAG: '<advisor-review>';
+export declare const ADVISOR_REVIEW_CLOSING_TAG: '</advisor-review>';
+export declare function isAdvisorReviewUserContent(content: unknown): boolean;
+export declare const ADVISOR_REVIEW_DEFAULT_EVERY_STEPS: number;
+export declare const ADVISOR_REVIEW_MAX_EVERY_STEPS: number;
+export declare function isAdvisorReviewEverySteps(value: unknown): value is number;

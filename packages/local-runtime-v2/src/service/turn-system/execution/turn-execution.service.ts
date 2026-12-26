@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 
 import { describeEvalTurnAbort, type CompactionOutcome } from '@mavis/harness';
 import { normalizeAbortSource } from '@mavis/agent-core/pi-turn-runner';
@@ -40,6 +40,7 @@ import {
 } from './turn-input-identity.js';
 import type { ContextResetPolicy } from './context-reset/admission.js';
 import { contextResetRoute } from './context-reset/requests.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export interface TurnExecutionServiceOptions {
   readonly repository: TurnRepository;
@@ -73,7 +74,7 @@ export function createTurnExecutionService(
   options: TurnExecutionServiceOptions,
 ): TurnExecutionService {
   const nowMs = options.nowMs ?? Date.now;
-  const makeTurnId = options.makeTurnId ?? (() => `turn_${randomUUID()}`);
+  const makeTurnId = options.makeTurnId ?? (() => `turn_${sequentialId()}`);
   const pending = new PendingSubmissions();
   const context = { options, nowMs, makeTurnId, pending };
   const resetContext = contextResetRoute(options, nowMs, makeTurnId);

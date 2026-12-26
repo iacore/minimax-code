@@ -1,0 +1,7 @@
+export function isPidAlive(pid: number): boolean
+  try
+    process.kill(pid, 0)
+    return true
+  catch error
+    e := error
+    return e?.code !== 'ESRCH'

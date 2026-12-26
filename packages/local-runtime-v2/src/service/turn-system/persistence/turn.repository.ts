@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 
 import { and, desc, eq, gt, inArray, lt, sql } from 'drizzle-orm';
 
@@ -49,13 +49,14 @@ import {
   persistedTurnConsumesQueuePause,
   publishQueueFacts,
 } from './turn-ingress-persistence.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const DEFAULT_LEASE_MS = 30 * 60 * 1_000;
 export function createTurnRepository(options: TurnRepositoryOptions): TurnRepository {
   const nowMs = options.nowMs ?? Date.now;
-  const makeLeaseId = options.makeLeaseId ?? (() => `turn-lease:${randomUUID()}`);
+  const makeLeaseId = options.makeLeaseId ?? (() => `turn-lease:${sequentialId()}`);
   const makeDeletionOwnerId =
-    options.makeDeletionOwnerId ?? (() => `session-delete:${randomUUID()}`);
+    options.makeDeletionOwnerId ?? (() => `session-delete:${sequentialId()}`);
   const isLeaseOwnerAlive: (ownerId: string) => boolean | undefined =
     options.isLeaseOwnerAlive ?? (() => undefined);
   const isLeaseOwnerCurrent = options.isLeaseOwnerCurrent ?? (() => true);

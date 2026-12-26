@@ -1,0 +1,12 @@
+const OPEN_TAG = '<system-reminder>'
+const CLOSE_TAG = '</system-reminder>'
+
+export function wrapSystemReminderBlocks(blocks)
+  `${OPEN_TAG}\n${blocks.join('\n\n')}\n${CLOSE_TAG}`
+
+export function unwrapSystemReminder(text)
+  let value = text?.trim() ?? ''
+  if !value then return ''
+  if value.startsWith(OPEN_TAG) then value = value.slice(OPEN_TAG.length)
+  if value.endsWith(CLOSE_TAG) then value = value.slice(0, -CLOSE_TAG.length)
+  value.trim()

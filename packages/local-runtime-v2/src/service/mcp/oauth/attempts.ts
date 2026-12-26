@@ -2,12 +2,13 @@
  * In-memory authorization attempts (plan §5.3). PKCE verifier, state, registration and the
  * discovery snapshot never leave process memory; at most one attempt exists per credential key.
  */
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import type { OAuthClientInformationMixed } from '@mavis/mcp/oauth';
 import type { CallbackLease } from './callback-server.js';
 import type { McpAuthStartResult, McpOAuthBinding, McpOAuthErrorCode } from './contracts.js';
 import type { StoredRegistration } from './credential-store.js';
 import type { DiscoveryResult } from './discovery.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export const ATTEMPT_TIMEOUT_MS = 10 * 60_000;
 
@@ -46,7 +47,7 @@ export function deferred<T>(): Deferred<T> {
 }
 
 export function newAttemptSecrets(): { id: string; state: string } {
-  return { id: randomUUID(), state: randomBytes(32).toString('base64url') };
+  return { id: sequentialId(), state: randomBytes(32).toString('base64url') };
 }
 
 export class AttemptRegistry {

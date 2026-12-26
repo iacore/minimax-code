@@ -9,6 +9,7 @@ import {
   CONTEXT_USAGE_COMPONENT_KINDS,
   type ContextUsageComponent,
 } from '@mavis/agent-core/protocol';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 import type { AgentHostCompactionDependencies, AgentHostDependencies } from '../contracts.js';
 import { hasComputerUseHistory } from '../runner/eval-reporter.js';
@@ -1082,11 +1083,7 @@ function assertAttemptSequence(value: number): void {
 }
 
 function createAttemptNamespace(): string {
-  const randomUUID = globalThis.crypto?.randomUUID;
-  if (typeof randomUUID !== 'function') {
-    throw new ContextCompactionResultValidationError('attemptId');
-  }
-  return Reflect.apply(randomUUID, globalThis.crypto, []);
+  return sequentialId();
 }
 
 export function observeCompactionBestEffort(

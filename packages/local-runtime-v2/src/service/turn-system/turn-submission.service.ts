@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 import { basename } from 'node:path';
 
 import {
@@ -26,6 +26,7 @@ import { createUserMessageId } from '../session-system/index.js';
 import { resolveGenuineUserQueryText } from './execution/message-query-authorship.js';
 import { sessionClioQueuedQueryId } from '../session-clio/index.js';
 import type { QueuedTurnCompletionRegistry } from './queued-turn-completion.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 interface TurnSubmissionServiceOptions {
   readonly activation: {
@@ -78,7 +79,7 @@ export interface TurnSubmissionService {
 export function createTurnSubmissionService(
   options: TurnSubmissionServiceOptions,
 ): TurnSubmissionService {
-  const makeTurnId = options.makeTurnId ?? (() => `turn_${randomUUID()}`);
+  const makeTurnId = options.makeTurnId ?? (() => `turn_${sequentialId()}`);
   return {
     submit: (input) =>
       input.allowQueue

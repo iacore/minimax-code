@@ -1,0 +1,16 @@
+import { wrapInternalContext } from './internal-context-fragment.js'
+
+/** True for a pause caused by a verification that ended without a verdict. */
+export function isVerificationInterruptedReason(reason)
+  const pausedVerifier = typeof reason === 'string' && reason.startsWith('paused(verifier_')
+  const routeUnavailable = reason === 'paused(route_unavailable)'
+  pausedVerifier || routeUnavailable
+
+/** One-shot notice appended to the first working Goal Turn after such a resume. */
+export function renderVerificationInterruptedNotice(reason)
+  const body =
+    `The last verification of this goal was interrupted before it reached a verdict (reason: ${reason}). ` +
+    'It will not be re-run on its own, and the earlier completion proposal no longer stands. ' +
+    'Re-check the work against the objective now and fix anything that is missing or broken. ' +
+    'When the objective is met, submit completion again with update_goal; the host verifies that new proposal.'
+  wrapInternalContext('goal', body)

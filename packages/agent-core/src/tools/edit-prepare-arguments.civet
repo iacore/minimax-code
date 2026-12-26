@@ -1,0 +1,22 @@
+export function prepareEditArguments(args)
+  if !args || typeof args !== 'object' || Array.isArray(args)
+    return args
+  const record = args
+  let prepared = record
+
+  if typeof record.edits === 'string'
+    try
+      const parsed = JSON.parse(record.edits)
+      if Array.isArray(parsed)
+        prepared = { ...record, edits: parsed }
+    catch
+      // Leave invalid JSON untouched so schema validation reports it normally.
+
+  if typeof prepared.oldText !== 'string' || typeof prepared.newText !== 'string'
+    return prepared
+  const edits = Array.isArray(prepared.edits) ? [...prepared.edits] : []
+  const { oldText: _oldText, newText: _newText, ...rest } = prepared
+  return {
+    ...rest,
+    edits: [...edits, { oldText: prepared.oldText, newText: prepared.newText }],
+  }

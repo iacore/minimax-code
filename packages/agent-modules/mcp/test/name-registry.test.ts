@@ -116,8 +116,8 @@ describe('McpNameRegistry', () => {
     const a = plugin('alpha', 'docs'); const b = plugin('beta', 'docs');
     // Populate this instance before the other process adds an assignment.
     registry.assignServers([]);
-    const moduleUrl = new URL('../src/runtime/name-registry.ts', import.meta.url).href;
-    const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
+    const moduleUrl = new URL('../src/runtime/name-registry.civet', import.meta.url).href;
+    const child = spawn(process.env.BUN_BIN ?? 'bun', ['-e', `
       import { lockSync } from 'proper-lockfile';
       import { McpNameRegistry } from ${JSON.stringify(moduleUrl)};
       new McpNameRegistry(${JSON.stringify(path)}).assignServers(${JSON.stringify([a])});

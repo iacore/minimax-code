@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { copyFile, lstat, mkdir, realpath, rename, rm, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
@@ -32,6 +32,7 @@ import {
   type CanvasService,
   type CanvasServiceOptions,
 } from './contracts.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 interface ResolvedCanvasContext {
   readonly sessionId: string;
@@ -432,7 +433,7 @@ async function materializeAssetProjection(
     expectedBytes,
   );
   if (existingRelativePath) return existingRelativePath;
-  const tempPath = resolve(canonicalTargetDirectory, `.${randomUUID()}.canvas-import`);
+  const tempPath = resolve(canonicalTargetDirectory, `.${sequentialId()}.canvas-import`);
   try {
     await replaceProjectedFile(canonicalSource, tempPath, canonicalTargetPath);
   } finally {

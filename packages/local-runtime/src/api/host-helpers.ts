@@ -79,6 +79,7 @@ import type { LocalSkillHubStore } from "../skills/hub-api.js";
 import type { LocalSkillEnabledStatePort } from "../skills/registry.js";
 import type { ThreadGoalRuntimeEventSink } from "../thread-goal/events.js";
 import type { LocalApiAgentRoutes } from "./routes/agents.js";
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export {
   buildLocalHardDenyReason,
@@ -526,12 +527,7 @@ export function readRequestedFramework(
 
 // ─── Agent name + model id helpers ─────────────────────────────────────
 export function buildGeneratedAgentName(): string {
-  const random =
-    globalThis.crypto?.randomUUID?.().replaceAll("-", "").slice(0, 12) ??
-    `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`.slice(
-      0,
-      12,
-    );
+  const random = sequentialId().replace(/[^a-z0-9]/gi, '').toLowerCase();
   return `agent-${random}`;
 }
 
@@ -722,10 +718,7 @@ export function encodeSSEEvent(
 }
 
 export function makeId(prefix: string): string {
-  const random =
-    globalThis.crypto?.randomUUID?.().replaceAll("-", "") ??
-    `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
-  return `${prefix}_${random}`;
+  return `${prefix}_${sequentialId()}`;
 }
 
 export function serializePermissionRequest(

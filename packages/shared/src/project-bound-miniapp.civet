@@ -1,0 +1,44 @@
+export const PROJECT_BOUND_MINIAPP_MAX_LENGTH = 128
+
+CONTROL_CHARACTER := /\p{Cc}/u
+
+function boundedText(value: unknown)
+  if typeof value !== 'string'
+    return null
+  trimmed := value.trim()
+  if trimmed.length < 1 || trimmed.length > PROJECT_BOUND_MINIAPP_MAX_LENGTH
+    return null
+  CONTROL_CHARACTER.test(trimmed) ? null : trimmed
+
+/** A record from JSON (or a bare object literal), never a class instance or array. */
+function isPlainObject(value: unknown)
+  if !value || typeof value !== 'object' || Array.isArray(value)
+    return false
+  prototype := Object.getPrototypeOf(value)
+  prototype === Object.prototype || prototype === null
+
+export function parseProjectBoundMiniApp(value: unknown)
+  if !isPlainObject(value)
+    return null
+  // Own keys, including non-enumerable and symbol ones: only the two persisted fields may exist.
+  keys := Reflect.ownKeys(value)
+  if keys.length !== 2 || !keys.includes('pluginId') || !keys.includes('displayName')
+    return null
+  pluginId := boundedText(value.pluginId)
+  displayName := boundedText(value.displayName)
+  pluginId && displayName ? { pluginId, displayName } : null
+
+/** Undefined means no supported canonical value; null is an explicit unbind. */
+export function parseProjectBoundMiniAppMetadata(json: string | undefined)
+  try
+    metadata := JSON.parse(json ?? '{}')
+    if !isPlainObject(metadata) || !Object.hasOwn(metadata, 'boundMiniApp')
+      return undefined
+    value := metadata.boundMiniApp
+    return value === null ? null : (parseProjectBoundMiniApp(value) ?? undefined)
+  catch
+    return undefined
+
+export function serializeProjectBoundMiniAppPatch(value): string
+  bound := value === null ? null : { pluginId: value.pluginId.trim(), displayName: value.displayName.trim() }
+  return JSON.stringify({ boundMiniApp: bound })

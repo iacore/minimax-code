@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 import type {
   SandboxFilesystemPolicy,
   SandboxLocalAccess,
@@ -24,6 +24,7 @@ import type {
   SandboxRuntimeEvent,
   SandboxInvocationOutcome,
 } from './contracts.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export interface LocalSandboxStatus {
   readonly surface: 'bash-only';
@@ -81,7 +82,7 @@ export class SandboxObservability {
   readonly #resolveViolationAttribution?: SandboxObservabilityOptions['resolveViolationAttribution'];
   readonly #violations: SanitizedSandboxViolation[] = [];
   #nextSequence = 1;
-  readonly #runtimeId = randomUUID();
+  readonly #runtimeId = sequentialId();
   readonly #options: SandboxObservabilityOptions;
   readonly #attribution = new Map<
     string,
@@ -158,7 +159,7 @@ export class SandboxObservability {
     snapshot: SandboxObservation,
   ): SandboxInvocationTrace {
     this.pruneAttribution();
-    const attemptId = randomUUID();
+    const attemptId = sequentialId();
     const frozenIdentity = Object.freeze({ ...identity });
     const trace = new SandboxInvocationTrace(
       frozenIdentity,

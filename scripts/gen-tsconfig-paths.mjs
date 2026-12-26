@@ -14,12 +14,12 @@ const configPath = "tsconfig.standalone.json";
 const { packageRoots } = readExtraction(root);
 
 const paths = {};
-for (const { specifier, file } of packageExportEntries(root, packageRoots)) {
+for (const { specifier, file, types } of packageExportEntries(root, packageRoots)) {
   if (paths[specifier])
     throw new Error(
       `Duplicate export specifier ${specifier} in ${paths[specifier][0]} and ./${file}`,
     );
-  paths[specifier] = [`./${file}`];
+  paths[specifier] = [`./${types ?? file}`];
 }
 const expected = Object.fromEntries(
   Object.keys(paths)

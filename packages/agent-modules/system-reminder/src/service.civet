@@ -1,0 +1,157 @@
+import { performance } from 'node:perf_hooks'
+import { getEvolutionReminder, boundMap } from './evolution.js'
+import { touchTodoStateTurn } from './todo-state.js'
+import { stripProviderSuffix } from './providers.js'
+import { wrapSystemReminderBlocks } from './envelope.js'
+
+export class SystemReminderService
+  turnCounts = new Map()
+
+  memorySnapshots = new Map()
+  lastSkillReminderAt = new Map()
+  nextMemoryReminderAt = new Map()
+  memoryReminderGap = new Map()
+  nextSkillReminderAt = new Map()
+  skillReminderGap = new Map()
+
+  constructor(collector, registry, dataDir, logger, logCtx, config, disableSrModels = new Set(), modelSelectionService)
+    this.collector = collector
+    this.registry = registry
+    this.dataDir = dataDir
+    this.logger = logger
+    this.logCtx = logCtx
+    this.config = config
+    this.disableSrModels = disableSrModels
+    this.modelSelectionService = modelSelectionService
+
+  async buildReminder(session, msg, options)
+    const diagEnabled = options?.withDiagnostic === true
+    const totalStart = diagEnabled ? performance.now() : 0
+    let criticalOnly = false
+    let disabledModelKey
+    let resolvedModelID
+
+    const disableModelPrefixes = this.config.disableModelPrefixes
+    const needsModelPreview = (this.disableSrModels.size > 0 || disableModelPrefixes.length > 0) && this.modelSelectionService
+
+    if needsModelPreview
+      try
+        const final = await this.modelSelectionService.resolveForSend({
+          sessionId: session.sessionId,
+          agentName: session.agentName,
+          requestModel: msg.model,
+          dryRun: true,
+        })
+        resolvedModelID = final.modelID
+        const modelKey = `${final.providerID}/${final.modelID}`
+        if this.disableSrModels.has(modelKey)
+          criticalOnly = true
+          disabledModelKey = modelKey
+      catch err
+        this.logger.warn(
+          this.logCtx(),
+          `Failed to preview model for SR disable check — running normal pipeline sessionId=${session.sessionId} err=${err instanceof Error ? err.message : String(err)}`,
+        )
+
+    try
+      const turnCount = this.incrementTurn(session.sessionId)
+
+      const collectStart = diagEnabled ? performance.now() : 0
+      const data = await this.collector.collect(session, msg, turnCount)
+      const collectDurationMs = diagEnabled ? performance.now() - collectStart : 0
+
+      if data.skillEvolveEnabled && resolvedModelID && disableModelPrefixes.length > 0
+        if disableModelPrefixes.some((p) => resolvedModelID.startsWith(p))
+          data.skillEvolveEnabled = false
+          // Proposal trigger requires skill-evolve as parent gate; cascade.
+          data.skillProposalEnabled = false
+
+      if data.activeTodoState
+        touchTodoStateTurn(session.sessionId, turnCount)
+        data.activeTodoState.lastUpdatedTurn = turnCount
+
+      data.evolutionReminder = getEvolutionReminder(
+        data.agentMemorySnapshot,
+        session.sessionId,
+        session.agentName,
+        turnCount,
+        this,
+      )
+
+      const baseProviders = criticalOnly ? this.registry.resolveCritical(session.frameworkType) : this.registry.resolve(session.frameworkType)
+      const allowlist = data.systemReminders
+      const allowedNames = allowlist ? new Set(allowlist.map((e) => e.name)) : null
+      const sessionAllowlist = session.reminderAllowlist
+      const sessionDenylist = session.reminderDenylist
+      function isAllowedProvider(np)
+        const name = stripProviderSuffix(np.name)
+        if allowedNames && !allowedNames.has(name) then return false
+        if sessionDenylist?.has(name) then return false
+        !sessionAllowlist || sessionAllowlist.has(name)
+      const namedProviders = baseProviders.filter(isAllowedProvider)
+
+      const blocks = []
+      const providerDiagnostics = []
+
+      for np of namedProviders
+        const pStart = diagEnabled ? performance.now() : 0
+        const result = await np.fn(data)
+        const pDuration = diagEnabled ? performance.now() - pStart : 0
+        const trimmed = result?.trim() || undefined
+
+        if trimmed
+          blocks.push(trimmed)
+
+        if diagEnabled
+          providerDiagnostics.push({
+            name: np.name,
+            fired: !!trimmed,
+            output: trimmed,
+            durationMs: Math.round(pDuration * 100) / 100,
+            critical: np.critical,
+          })
+
+      if criticalOnly
+        this.logger.info(
+          this.logCtx(),
+          `SR injection limited to critical providers sessionId=${session.sessionId} modelKey=${disabledModelKey ?? 'unknown'} providers=${namedProviders.length} blocks=${blocks.length}`,
+        )
+
+      const fullText = blocks.length === 0 ? null : wrapSystemReminderBlocks(blocks)
+
+      let diagnostic
+      if diagEnabled
+        diagnostic = {
+          fullText,
+          criticalOnly,
+          providers: providerDiagnostics,
+          collectDurationMs: Math.round(collectDurationMs * 100) / 100,
+          totalDurationMs: Math.round((performance.now() - totalStart) * 100) / 100,
+        }
+
+      return { text: fullText ?? undefined, diagnostic }
+    catch err
+      this.logger.error(
+        this.logCtx(),
+        `Failed to build system reminder sessionId=${session.sessionId} err=${err instanceof Error ? err.message : String(err)}`,
+      )
+      return { text: undefined }
+
+  getTurnCount(sessionId)
+    this.turnCounts.get(sessionId) ?? 0
+
+  onSessionRemoved(sessionId)
+    this.turnCounts.delete(sessionId)
+    this.memorySnapshots.delete(sessionId)
+    this.lastSkillReminderAt.delete(sessionId)
+    this.nextMemoryReminderAt.delete(sessionId)
+    this.memoryReminderGap.delete(sessionId)
+    this.nextSkillReminderAt.delete(sessionId)
+    this.skillReminderGap.delete(sessionId)
+    this.collector.onSessionRemoved(sessionId)
+
+  incrementTurn(sessionId)
+    const count = (this.turnCounts.get(sessionId) ?? 0) + 1
+    this.turnCounts.set(sessionId, count)
+    boundMap(this.turnCounts)
+    count

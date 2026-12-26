@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 
 import { parseArchiveTitleVerdict } from './archived-root-title.js';
 import { TitleGenerationBudget } from '../title/title-generation-budget.js';
@@ -14,6 +14,7 @@ import {
   type TitleModelStream,
   type TitleResolvedModel,
 } from '../title/title-model-completion.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const CONFIG_FIELD_SAFETY_SCENE = 205;
 
@@ -44,7 +45,7 @@ export class ArchiveTitleModelAdapter<TAgentConfig, TModel> implements RootArchi
 
   constructor(private readonly options: ArchiveTitleModelAdapterOptions<TAgentConfig, TModel>) {
     this.nowMs = options.nowMs ?? Date.now;
-    this.makeTurnId = options.makeTurnId ?? (() => `turn_archive_title_${randomUUID()}`);
+    this.makeTurnId = options.makeTurnId ?? (() => `turn_archive_title_${sequentialId()}`);
   }
 
   async summarize(input: RootArchiveTitleModelInput): Promise<string | null> {

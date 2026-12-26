@@ -1,0 +1,7 @@
+export function isBackgroundTaskUserMessage(message)
+  if typeof message !== 'object' || message === null then return false
+  const hostMetadata = Reflect.get(message, 'hostMetadata')
+  typeof hostMetadata === 'object' &&
+    hostMetadata !== null &&
+    !Array.isArray(hostMetadata) &&
+    Object.hasOwn(hostMetadata, 'backgroundTaskOrigin')

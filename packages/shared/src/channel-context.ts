@@ -8,7 +8,8 @@
  * for end-to-end message tracing from IM platform to agent response.
  */
 
-import { randomUUID, getRandomValues } from 'node:crypto';
+import { getRandomValues } from 'node:crypto';
+import { sequentialId } from './sequential-id.js';
 import type { ChannelPlatform, SessionStrategy } from './channel-route.js';
 
 /**
@@ -89,7 +90,7 @@ export interface ChannelContext {
  * Compatible with the existing `RequestContext.traceId` format.
  */
 function generateTraceId(): string {
-  return randomUUID().replace(/-/g, '');
+  return sequentialId();
 }
 
 /** Generate a 16-char hex span ID. */

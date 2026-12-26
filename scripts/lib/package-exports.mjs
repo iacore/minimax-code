@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 // Single derivation of "package export specifier -> source file" for the workspace.
@@ -7,6 +7,7 @@ import path from "node:path";
 // instead. Keeping one implementation prevents the type-check path map and the test
 // resolver from disagreeing about the same package.
 function sourceOf(target) {
+  if (target.endsWith(".civet")) return target;
   return target
     .replace(/^\.\/dist\//u, "./src/")
     .replace(/\.d\.ts$/u, ".ts")
@@ -29,11 +30,15 @@ export function packageExportEntries(root, packageRoots) {
       if (!target || !subpath.startsWith(".")) continue;
       const specifier = manifest.name + (subpath === "." ? "" : subpath.slice(1));
       const source = sourceOf(target);
+      const file = `${directory}/${source.replace(/^\.\//u, "")}`;
+      // A Civet entry compiles to TypeScript; its sibling .d.ts is what tsc reads.
+      const declaration = file.endsWith(".civet") ? file.replace(/\.civet$/u, ".d.ts") : file;
       entries.push({
         specifier,
         directory,
         // Repository-relative POSIX path to the source entry point.
-        file: `${directory}/${source.replace(/^\.\//u, "")}`,
+        file,
+        types: existsSync(path.join(root, declaration)) ? declaration : file,
       });
     }
   }

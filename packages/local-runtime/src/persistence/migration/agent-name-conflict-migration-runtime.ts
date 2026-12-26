@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 import fs from 'node:fs';
 
 import type { DatabaseLike } from '../db.js';
@@ -21,6 +21,7 @@ import {
   rewriteStructuredValue,
   tableColumns,
 } from './agent-name-conflict-migration-files.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const JSON_COLUMNS = new Set([
   'record_json',
@@ -291,7 +292,7 @@ function appendSessionMetadataEvent(
   const createdAtMs = nowMs();
   const event = {
     schemaVersion: 1,
-    eventId: `evt_${sessionId}_${lastSeq + 1}_${randomUUID().replace(/-/g, '')}`,
+    eventId: `evt_${sessionId}_${lastSeq + 1}_${sequentialId().replace(/-/g, '')}`,
     sessionId,
     seq: lastSeq + 1,
     createdAtMs,

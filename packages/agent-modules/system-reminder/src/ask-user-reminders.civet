@@ -1,0 +1,90 @@
+const ASK_USER_POLICY_BODIES = {
+  block: "User setting: every ask_user question in this context waits for the user's reply, and the async parameter is ignored. Each question pauses the task until the user responds, so ask only when you cannot proceed without the answer.",
+  skip: "User setting: ask_user never waits for a reply in this context, and the async parameter is ignored. Each call returns immediately; if the user answers, the answer arrives later as a new message.",
+  auto: "User setting: ask_user follows the async parameter again. Earlier ask-user-policy notes in this conversation no longer apply.",
+  'goal-skip': "User setting: in Goal mode each ask_user question waits up to 60 seconds for the user's reply, and the async parameter is ignored. If the user does not answer in time, the recommended option of each question (or its first option) is selected automatically and returned to you, marked as not confirmed by the user.",
+}
+
+const ASK_USER_POLICIES = ['block', 'skip', 'auto', 'goal-skip']
+
+/** Render the `<ask-user-policy>` declaration for one effective policy. */
+export function buildAskUserPolicyBlock(policy)
+  ['<ask-user-policy>', ASK_USER_POLICY_BODIES[policy], '</ask-user-policy>'].join('\n')
+
+/** Question timing and quality guidance for managed models. */
+export function buildAskUserGuidanceBlock()
+  [
+    "<ask-user-guidance>",
+    "Call `ask_user` before building on a guess when the answer decides what you deliver: a choice between mutually exclusive versions or directions, a fact only the user knows (such as an approved level, the contracting party, or the intended use), or the scope, permissions, or stop conditions of something you create for the user. Do not ask for anything the conversation or files already state.",
+    "Decide execution details yourself. A default is reasonable only if a wrong guess costs the user nothing: a whole deliverable built on a guessed direction is not a default, even though the file can be rewritten, and building several versions instead of asking is not a default either.",
+    "Whenever you need the user's decision or material to continue, call `ask_user`; a question written in your reply shows no questionnaire.",
+    "Before calling, check that the answers would let you finish without asking again. How the user sends material, a name, or a tone never replaces the scope, constraints, or permissions you need.",
+    "Put related decisions in one questionnaire, one decision per question. Every question needs 2–4 options. For open-ended input, offer likely choices as options; the user can type a custom answer, so never add an \"Other\" option.",
+    "Keep it brief and put everything the user needs in the question and its options. Aim for at most 200 characters per question and at most 50 characters per option, counting the label and its description together.",
+    "Put one recommended option first with `recommended: true`; it marks your suggestion, not the user's answer. Do not invent facts, sources, or user preferences.",
+    "</ask-user-guidance>"
+  ].join('\n')
+
+/**
+ * Latest runtime-rendered policy declaration in chronological `texts`, or
+ * undefined when history carries none (never declared, or compacted away).
+ */
+export function findLatestAskUserPolicyDeclaration(texts)
+  let index = texts.length - 1
+  while index >= 0
+    const text = texts[index] ?? ''
+    let latest
+    for policy of ASK_USER_POLICIES
+      const offset = text.lastIndexOf(buildAskUserPolicyBlock(policy))
+      const better = !latest || offset > latest.offset
+      if offset >= 0 && better then latest = { policy, offset }
+    if latest then return latest.policy
+    index -= 1
+  undefined
+
+export function hasAskUserGuidance(texts)
+  const block = buildAskUserGuidanceBlock()
+  texts.some((text) => text.includes(block))
+
+/**
+ * Decide both AskUser reminders for one Turn start.
+ */
+export function decideAskUserReminders(input)
+  const effective = input.effectivePolicy
+  if !input.hasAskUserTool
+    return {
+      policy: { injected: false, reason: 'no-ask-user-tool', effective },
+      guidance: { injected: false, reason: 'no-ask-user-tool' },
+    }
+  const declared = findLatestAskUserPolicyDeclaration(input.historyTexts)
+  const policyReason = policyDecisionReason(effective, declared)
+  const injectPolicy = policyReason === 'first-declaration' || policyReason === 'policy-changed' || policyReason === 'restore-auto'
+  let guidanceReason
+  if !input.managedProvider
+    guidanceReason = 'unmanaged-provider'
+  else if hasAskUserGuidance(input.historyTexts)
+    guidanceReason = 'already-in-history'
+  else
+    guidanceReason = 'missing-from-history'
+  const injectGuidance = guidanceReason === 'missing-from-history'
+  const blocks = [
+    ...(injectGuidance ? [buildAskUserGuidanceBlock()] : []),
+    ...(injectPolicy ? [buildAskUserPolicyBlock(effective)] : []),
+  ]
+  const reminder = blocks.length > 0 ? ['<system-reminder>', ...blocks, '</system-reminder>'].join('\n') : undefined
+  return {
+    ...(reminder ? { reminder } : {}),
+    policy: {
+      injected: injectPolicy,
+      reason: policyReason,
+      effective,
+      ...(declared ? { declared } : {}),
+    },
+    guidance: { injected: injectGuidance, reason: guidanceReason },
+  }
+
+function policyDecisionReason(effective, declared)
+  if declared === effective then return 'already-declared'
+  if declared === undefined
+    return effective === 'auto' ? 'auto-without-declaration' : 'first-declaration'
+  effective === 'auto' ? 'restore-auto' : 'policy-changed'

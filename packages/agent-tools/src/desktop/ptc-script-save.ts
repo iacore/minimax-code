@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import {
   constants,
   copyFileSync,
@@ -22,6 +22,7 @@ import {
   ptcScriptFirstLine,
   ptcScriptSingleLine,
 } from './ptc-script-text.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export const SAVE_PTC_SCRIPT_NAME = 'save_run_code_script';
 
@@ -170,7 +171,7 @@ function savePtcScript(
   // temporary name is random and created exclusively, so two saves in the same
   // millisecond, or a name another process already took, can never be written
   // through.
-  const temporary = join(directory, `.${input.name}.${randomUUID()}.tmp`);
+  const temporary = join(directory, `.${input.name}.${sequentialId()}.tmp`);
   writeFileSync(temporary, content, { encoding: 'utf8', flag: 'wx' });
   const overwritten = existing === 'file';
   publishScript(temporary, path, overwritten, input.overwrite === true);

@@ -1,0 +1,402 @@
+import { boundMap } from './evolution.js'
+import {
+  buildAgentContextBlock,
+  buildSlimAgentContextBlock,
+  buildPeersUpdateBlock,
+  buildCliSunsetMemoryNoticeBlock,
+  buildMemorySkillReminder,
+  buildProactiveMemoryBlock,
+  buildMemoryTopicsBlock,
+  buildPersonaMissingBlock,
+  buildBootstrapBlock,
+  buildTeamMemoryBlock,
+  buildEvolutionReminderBlock,
+  buildRelevantMemoryBlock,
+  buildUserMemoryUpdateBlock,
+  buildAgentMemoryUpdateBlock,
+  buildMemorySummaryUpdateBlock,
+  buildDailyMemoryUpdateBlock,
+  buildIdentityUpdateBlock,
+  buildConfigUpdateBlock,
+  buildInboundMetaBlock,
+  buildActivePlanReminderBlock,
+  buildSkillEvolutionChannelsBlock,
+  buildAsyncAuditBlock,
+  buildMediaOutputReminderBlock,
+  buildTaskCompletionReminderBlock,
+  buildBoardNudgeBlock,
+  buildWorktreeReminderBlock,
+  buildSecretEnvBlock,
+} from './blocks.js'
+import { SystemReminderRegistry } from './registry.js'
+import { shouldInjectTodoCompletionReminder } from './todo-state.js'
+
+export const COLD_START_COOLDOWN_MS = 6 * 60 * 60 * 1000
+
+export function stripProviderSuffix(name)
+  name.endsWith('Provider') ? name.slice(0, -'Provider'.length) : name
+
+export function findReminderPolicy(input, providerName)
+  if !input.systemReminders then return undefined
+  const key = stripProviderSuffix(providerName)
+  input.systemReminders.find((e) => e.name === key)
+
+export function effectiveInterval(level, override, defaultIntervals)
+  const src = override && override.length > 0 ? override : defaultIntervals
+  const idx = Math.min(level, src.length - 1)
+  const raw = src[idx] ?? src[src.length - 1] ?? 0
+  typeof raw === 'string' ? Number(raw) : raw
+
+export function effectiveMs(override, fallback)
+  if override === undefined || override === null then return fallback
+  typeof override === 'string' ? Number(override) : override
+
+export function effectiveMsOr(override)
+  if override === undefined || override === null then return undefined
+  typeof override === 'string' ? Number(override) : override
+
+const coldStartLastInjectedAt = new Map()
+
+function coldStartKey(input, kind)
+  const id = input.env?.sessionId ?? input.env?.agentName ?? 'unknown'
+  `${id}::${kind}`
+
+function tryEnterColdStart(input, kind, cooldownOverrideMs, now = Date.now())
+  const key = coldStartKey(input, kind)
+  const last = coldStartLastInjectedAt.get(key)
+  const cooldown = cooldownOverrideMs ?? COLD_START_COOLDOWN_MS
+  if last !== undefined && now - last < cooldown then return false
+  coldStartLastInjectedAt.set(key, now)
+  true
+
+export function _resetColdStartCooldownForTests()
+  coldStartLastInjectedAt.clear()
+
+function isColdStartAudience(input)
+  if input.env?.agentRole === 'orchestrator' then return true
+  if input.creationSource === 'manual' then return true
+  false
+
+export function agentContextProvider(input)
+  if !input.env then return undefined
+  if input.turnCount !== undefined && input.turnCount > 1
+    return buildSlimAgentContextBlock(input.env)
+  buildAgentContextBlock(input.env, { teamModeOff: input.teamModeOff })
+
+export function peersUpdateProvider(input)
+  if input.teamModeOff then return undefined
+  if !input.peersChanged || !input.env?.peers?.length then return undefined
+  buildPeersUpdateBlock(input.env.peers)
+
+export function activePlanReminderProvider(input)
+  if input.teamModeOff then return undefined
+  if input.env?.agentRole !== 'orchestrator' then return undefined
+  if !input.activePlans?.length then return undefined
+  buildActivePlanReminderBlock(input.activePlans)
+
+export function memorySkillReminderProvider(input)
+  if !input.env then return undefined
+  const skillOpts = {
+    skillEvolveEnabled: input.skillEvolveEnabled === true,
+    skillProposalEnabled: input.skillProposalEnabled === true,
+  }
+  const turn = input.turnCount ?? 0
+  if turn < 1
+    return memorySkillReminderBlock(input, skillOpts)
+
+  const sessionId = input.env.sessionId ?? 'unknown'
+  const state = memorySkillReminderState.get(sessionId)
+  const policy = findReminderPolicy(input, 'memorySkillReminderProvider')
+  const overrideIntervals = policy?.frequency?.intervals
+
+  if turn <= 1 || !state
+    memorySkillReminderState.set(sessionId, { lastInjectedAt: turn, backoffLevel: 0 })
+    boundMap(memorySkillReminderState)
+    return memorySkillReminderBlock(input, skillOpts)
+
+  if turn < state.lastInjectedAt
+    memorySkillReminderState.set(sessionId, { lastInjectedAt: turn, backoffLevel: 0 })
+    boundMap(memorySkillReminderState)
+    return memorySkillReminderBlock(input, skillOpts)
+
+  const interval = effectiveInterval(state.backoffLevel, overrideIntervals, MEMORY_SKILL_REMINDER_DEFAULTS)
+  if turn - state.lastInjectedAt >= interval
+    memorySkillReminderState.set(sessionId, { lastInjectedAt: turn, backoffLevel: state.backoffLevel + 1 })
+    boundMap(memorySkillReminderState)
+    return memorySkillReminderBlock(input, skillOpts)
+
+  undefined
+
+function memorySkillReminderBlock(input, skillOpts)
+  const block = buildMemorySkillReminder(input.memorySkillReminder, {
+    ...skillOpts,
+    scene: input.env.scene,
+    dataDir: input.env.dataDir,
+  })
+  block || undefined
+
+export function proactiveMemoryProvider(input)
+  if input.proactiveMemoryEnabled !== true then return undefined
+  buildProactiveMemoryBlock()
+
+const memorySkillReminderState = new Map()
+const MEMORY_SKILL_REMINDER_DEFAULTS = [10, 20, 40]
+
+export function _resetMemorySkillReminderStateForTests()
+  memorySkillReminderState.clear()
+
+export function memoryTopicsProvider(input)
+  if !input.env then return undefined
+  if input.turnCount !== undefined && input.turnCount !== 1 then return undefined
+  const block = buildMemoryTopicsBlock(input.memoryTopics)
+  block || undefined
+
+export function cliSunsetMemoryNoticeProvider(input)
+  if input.turnCount !== undefined && input.turnCount !== 1 then return undefined
+  const block = buildCliSunsetMemoryNoticeBlock(input.cliSunsetMemoryNotice)
+  block || undefined
+
+export function personaMissingProvider(input)
+  if !input.personaMissing then return undefined
+  if !isColdStartAudience(input) then return undefined
+  const policy = findReminderPolicy(input, 'personaMissingProvider')
+  const cooldownMs = policy?.thresholds?.cooldown_ms
+  if !tryEnterColdStart(input, 'persona_missing', effectiveMsOr(cooldownMs)) then return undefined
+  const personaPath = input.personaPath ?? '<unknown>'
+  const agentName = input.env?.agentName ?? '<agent>'
+  buildPersonaMissingBlock(personaPath, agentName, { scene: input.env?.scene })
+
+export function createBranchNotificationProvider(formatLocalDateTime)
+  function provider(input)
+    if !input.branchNotifications?.length then return undefined
+    const lines = []
+    for n of input.branchNotifications
+      const title = n.title ?? '(untitled)'
+      const finishedAt = formatLocalDateTime(n.finishedAt)
+      lines.push(`- "${title}" (${n.branchSessionId}) finished at ${finishedAt} without sending a report. Use \`mavis session messages ${n.branchSessionId}\` to check its results.`)
+    [
+      '<branch-finish-alert>',
+      'The following branch sessions finished without reporting back to you:',
+      ...lines,
+      'Review their results and take action if needed.',
+      '</branch-finish-alert>',
+    ].join('\n')
+  provider
+
+export function pendingSessionRemindersProvider(input)
+  if !input.pendingSessionReminders?.length then return undefined
+  const trimmed = input.pendingSessionReminders.map((c) => c.trim())
+  const kept = trimmed.filter(Boolean)
+  kept.join('\n\n')
+
+export function taskCompletionReminderProvider(input)
+  const sessionId = input.env?.sessionId
+  const turn = input.turnCount ?? 0
+  if !input.activeTodoState then return undefined
+  if !sessionId || turn < 1 then return undefined
+  const policy = findReminderPolicy(input, 'taskCompletionReminderProvider')
+  const intervalTurns = effectiveMs(policy?.thresholds?.todo_reminder_interval_turns, 5)
+  const summary = shouldInjectTodoCompletionReminder(sessionId, turn, intervalTurns)
+  if !summary then return undefined
+  buildTaskCompletionReminderBlock(summary)
+
+export function evolutionReminderProvider(input)
+  if !input.evolutionReminder?.trim() then return undefined
+  buildEvolutionReminderBlock(input.evolutionReminder.trim())
+
+export function bootstrapProvider(input)
+  if !input.needsBootstrap then return undefined
+  if !input.isGitWorkspace then return undefined
+  if !isColdStartAudience(input) then return undefined
+  const policy = findReminderPolicy(input, 'bootstrapProvider')
+  const cooldownMs = policy?.thresholds?.cooldown_ms
+  if !tryEnterColdStart(input, 'bootstrap_check', effectiveMsOr(cooldownMs)) then return undefined
+  buildBootstrapBlock(input.workspaceDir, { scene: input.env?.scene })
+
+export function worktreeReminderProvider(input)
+  if input.env?.scene === 'local' then return undefined
+  if !input.isGitWorkspace then return undefined
+  if input.isInsideWorktree then return undefined
+  const policy = findReminderPolicy(input, 'worktreeReminderProvider')
+  const cooldownMs = policy?.thresholds?.cooldown_ms
+  if !tryEnterColdStart(input, 'worktree_check', effectiveMsOr(cooldownMs)) then return undefined
+  buildWorktreeReminderBlock()
+
+export function teamMemoryProvider(input)
+  if !input.teamMemoryIndex?.trim() then return undefined
+  buildTeamMemoryBlock(input.teamMemoryIndex.trim())
+
+export function relevantMemoryProvider(input)
+  if !input.relevantMemory?.trim() then return undefined
+  buildRelevantMemoryBlock(input.relevantMemory.trim())
+
+export function userMemoryUpdateProvider(input)
+  if !input.userMemoryUpdate?.trim() then return undefined
+  buildUserMemoryUpdateBlock(input.userMemoryUpdate.trim())
+
+export function agentMemoryUpdateProvider(input)
+  if !input.agentMemoryUpdate?.trim() then return undefined
+  buildAgentMemoryUpdateBlock(input.agentMemoryUpdate.trim())
+
+export function memorySummaryUpdateProvider(input)
+  if !input.memorySummaryUpdate?.trim() then return undefined
+  buildMemorySummaryUpdateBlock(input.memorySummaryUpdate.trim())
+
+export function dailyMemoryUpdateProvider(input)
+  if !input.dailyMemoryUpdate?.trim() then return undefined
+  buildDailyMemoryUpdateBlock(input.dailyMemoryUpdate.trim())
+
+export function identityUpdateProvider(input)
+  if !input.identityUpdate?.display_name then return undefined
+  buildIdentityUpdateBlock(input.identityUpdate)
+
+export function configUpdateProvider(input)
+  if !input.configUpdate then return undefined
+  buildConfigUpdateBlock()
+
+export function inboundMetaProvider(input)
+  if !input.inboundMeta || Object.keys(input.inboundMeta).length === 0 then return undefined
+  buildInboundMetaBlock(input.inboundMeta)
+
+export function skillEvolutionChannelsProvider(input)
+  if input.turnCount !== undefined && input.turnCount !== 1 then return undefined
+  if !input.skillEvolveEnabled then return undefined
+  buildSkillEvolutionChannelsBlock({
+    skillProposalEnabled: input.skillProposalEnabled === true,
+  })
+
+export const skillSignalReportingProvider = skillEvolutionChannelsProvider
+
+const asyncAuditState = new Map()
+const ASYNC_AUDIT_DEFAULTS = [5, 10, 20]
+
+export function _resetAsyncAuditStateForTests()
+  asyncAuditState.clear()
+
+export function asyncAuditProvider(input)
+  if input.mavisEnabled === false then return undefined
+  if input.cronEnabled === false then return undefined
+  const turn = input.turnCount ?? 0
+  if turn < 1 then return undefined
+
+  const sessionId = input.env?.sessionId ?? 'unknown'
+  const state = asyncAuditState.get(sessionId)
+  const policy = findReminderPolicy(input, 'asyncAuditProvider')
+  const overrideIntervals = policy?.frequency?.intervals
+
+  if turn <= 1 || !state
+    asyncAuditState.set(sessionId, { lastInjectedAt: turn, backoffLevel: 0 })
+    return buildAsyncAuditBlock()
+
+  if turn < state.lastInjectedAt
+    asyncAuditState.set(sessionId, { lastInjectedAt: turn, backoffLevel: 0 })
+    return buildAsyncAuditBlock()
+
+  const interval = effectiveInterval(state.backoffLevel, overrideIntervals, ASYNC_AUDIT_DEFAULTS)
+  if turn - state.lastInjectedAt >= interval
+    asyncAuditState.set(sessionId, { lastInjectedAt: turn, backoffLevel: state.backoffLevel + 1 })
+    return buildAsyncAuditBlock()
+
+  undefined
+
+const mediaOutputState = new Map()
+const MEDIA_OUTPUT_DEFAULTS = [10, 20, 40]
+
+export function _resetMediaOutputStateForTests()
+  mediaOutputState.clear()
+
+export function mediaOutputReminderProvider(input)
+  const turn = input.turnCount ?? 0
+  if turn < 1 then return undefined
+  if input.env?.agentRole !== 'orchestrator' && input.creationSource !== 'manual'
+    return undefined
+
+  const sessionId = input.env?.sessionId ?? 'unknown'
+  const state = mediaOutputState.get(sessionId)
+  const policy = findReminderPolicy(input, 'mediaOutputReminderProvider')
+  const overrideIntervals = policy?.frequency?.intervals
+
+  if turn <= 1 || !state
+    mediaOutputState.set(sessionId, { lastInjectedAt: turn, backoffLevel: 0 })
+    return buildMediaOutputReminderBlock({ scene: input.env?.scene })
+
+  if turn < state.lastInjectedAt
+    mediaOutputState.set(sessionId, { lastInjectedAt: turn, backoffLevel: 0 })
+    return buildMediaOutputReminderBlock({ scene: input.env?.scene })
+
+  const interval = effectiveInterval(state.backoffLevel, overrideIntervals, MEDIA_OUTPUT_DEFAULTS)
+  if turn - state.lastInjectedAt >= interval
+    mediaOutputState.set(sessionId, { lastInjectedAt: turn, backoffLevel: state.backoffLevel + 1 })
+    return buildMediaOutputReminderBlock({ scene: input.env?.scene })
+
+  undefined
+
+const secretEnvReminderState = new Map()
+
+function djb2Hash(str)
+  let hash = 5381
+  let i = 0
+  while i < str.length
+    hash = ((hash << 5) + hash + str.charCodeAt(i)) | 0
+    i += 1
+  hash >>> 0
+
+export function _resetSecretEnvReminderStateForTests()
+  secretEnvReminderState.clear()
+
+export function secretEnvReminderProvider(input)
+  if input.secretNames === undefined then return undefined
+  if input.secretNames.length === 0 then return undefined
+
+  const sessionId = input.env?.sessionId ?? 'unknown'
+  const sorted = [...input.secretNames].sort()
+  const hash = djb2Hash(sorted.join('|'))
+  const state = secretEnvReminderState.get(sessionId)
+  const turn = input.turnCount ?? 0
+  const firstTurn = turn <= 1 || !state
+  const namesChanged = !!state && state.hash !== hash
+
+  if !firstTurn && !namesChanged then return undefined
+
+  secretEnvReminderState.set(sessionId, { hash })
+  boundMap(secretEnvReminderState)
+  buildSecretEnvBlock(sorted)
+
+export function createBoardNudgeProvider(nudgeRegistry)
+  function provider(input)
+    if !input.env?.sessionId then return undefined
+    const nudge = nudgeRegistry.get(input.env.sessionId)
+    if !nudge then return undefined
+    nudgeRegistry.clear(input.env.sessionId)
+    buildBoardNudgeBlock(nudge.boardPath)
+  provider
+
+export function createDefaultRegistry(formatLocalDateTime)
+  const registry = new SystemReminderRegistry()
+  registry.append('agentContextProvider', agentContextProvider)
+  registry.append('peersUpdateProvider', peersUpdateProvider)
+  registry.append('activePlanReminderProvider', activePlanReminderProvider)
+  registry.append('memorySkillReminderProvider', memorySkillReminderProvider)
+  registry.append('proactiveMemoryProvider', proactiveMemoryProvider)
+  registry.append('memoryTopicsProvider', memoryTopicsProvider)
+  registry.append('cliSunsetMemoryNoticeProvider', cliSunsetMemoryNoticeProvider)
+  registry.append('personaMissingProvider', personaMissingProvider)
+  registry.append('branchNotificationProvider', createBranchNotificationProvider(formatLocalDateTime))
+  registry.appendCritical('pendingSessionRemindersProvider', pendingSessionRemindersProvider)
+  registry.appendCritical('taskCompletionReminderProvider', taskCompletionReminderProvider)
+  registry.append('evolutionReminderProvider', evolutionReminderProvider)
+  registry.append('bootstrapProvider', bootstrapProvider)
+  registry.append('worktreeReminderProvider', worktreeReminderProvider)
+  registry.append('teamMemoryProvider', teamMemoryProvider)
+  registry.append('userMemoryUpdateProvider', userMemoryUpdateProvider)
+  registry.append('agentMemoryUpdateProvider', agentMemoryUpdateProvider)
+  registry.append('memorySummaryUpdateProvider', memorySummaryUpdateProvider)
+  registry.append('dailyMemoryUpdateProvider', dailyMemoryUpdateProvider)
+  registry.append('identityUpdateProvider', identityUpdateProvider)
+  registry.append('configUpdateProvider', configUpdateProvider)
+  registry.append('inboundMetaProvider', inboundMetaProvider)
+  registry.append('skillEvolutionChannelsProvider', skillEvolutionChannelsProvider)
+  registry.appendCritical('mediaOutputReminderProvider', mediaOutputReminderProvider)
+  registry.appendCritical('asyncAuditProvider', asyncAuditProvider)
+  registry.append('secretEnvReminderProvider', secretEnvReminderProvider)
+  registry

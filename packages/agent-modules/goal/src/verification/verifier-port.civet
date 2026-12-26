@@ -1,0 +1,11 @@
+/** Typed verifier failure that preserves every available physical-call usage sample. */
+export class VerificationDispatchError extends Error {
+  override readonly name = 'VerificationDispatchError'
+
+  constructor(code, message, usage, options) {
+    super(message, options)
+    this.code = code
+    this.usage = usage
+    this.traceRef = options?.traceRef
+  }
+}

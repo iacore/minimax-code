@@ -1,0 +1,10 @@
+export declare const MEMORY_CLEANUP_CRON_NAME: 'memory-cleanup';
+export declare const CRON_SESSION_PURPOSE_PREFIX: 'cron:';
+export declare function createCronSessionPurpose(agentName: string, cronName: string): string;
+export declare function formatCronRunTitle(cronName: string, _input?: number | Date): string;
+export declare function parseCronSessionPurpose(purpose: string | undefined): { agentName: string; cronName: string } | null;
+export declare function isLegacyMemoryCleanupTitle(title: string | undefined): boolean;
+export declare function isSelfReminderId(cronId: string | undefined): boolean;
+export declare const SELF_REMINDER_NAME_PREFIX: '@self-reminder/';
+export declare function isSelfReminderName(cronName: string | undefined): boolean;
+export declare function formatSelfReminderName(reminderId: string): string;

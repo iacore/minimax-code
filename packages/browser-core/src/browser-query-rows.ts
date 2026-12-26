@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 import { mkdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,6 +6,7 @@ import path from 'node:path';
 import { OMIT_DATA_URLS_SOURCE } from './browser-data-url.js';
 import { PAGE_CREDENTIAL_CONTROL_SOURCE, REDACTED_VALUE } from './browser-form-state.js';
 import { asNumber, asString, byteLength, isRecord } from './browser-state.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 /**
  * `query kind: "rows"`: one fixed host-owned read that turns every element
@@ -324,7 +325,7 @@ export async function writeRowsFile(
   const { rows, truncatedCells } = shapeRows(request, read, read.rows.length);
   const directory = path.join(os.tmpdir(), ROWS_FILE_DIRECTORY);
   await mkdir(directory, { recursive: true, mode: 0o700 });
-  const file = path.join(directory, `rows-${Date.now()}-${randomUUID().slice(0, 8)}.json`);
+  const file = path.join(directory, `rows-${Date.now()}-${sequentialId()}.json`);
   const header = JSON.stringify({
     url: read.url,
     title: read.title,

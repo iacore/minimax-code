@@ -1,0 +1,16 @@
+export function isEmptyTurnMessage(message)
+  let hasContent = false
+  for block of message.content
+    if block.type === 'text'
+      const text = block.text ?? ''
+      if text.length > 0
+        hasContent = true
+    else if block.type === 'thinking'
+      const thinking = block.thinking ?? ''
+      if thinking.length > 0
+        hasContent = true
+    else
+      // toolCall, media, redacted thinking, provider-specific blocks:
+      // all count as content; only their absence is emptiness.
+      hasContent = true
+  !hasContent

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 
 import type { ReviewPreferencesService } from './preferences.js';
 import type { ReviewChangedFile, ReviewChangedRange, ReviewMode, ReviewTrigger } from './types.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const execFileAsync = promisify(execFile);
 
@@ -65,7 +66,7 @@ export class ReviewPreparationService {
       collectChangedLines(input.workspace),
     ]);
     const context: PreparedReviewContext = {
-      reviewRunId: `review_${randomUUID()}`,
+      reviewRunId: `review_${sequentialId()}`,
       workspace: input.workspace,
       responseLanguage,
       ...gitContext,

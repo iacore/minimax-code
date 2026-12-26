@@ -1,0 +1,45 @@
+/**
+ * Hard-link requirement of the local data directory.
+ *
+ * The local runtime writes every new data file to a private staging file and
+ * publishes it with an atomic hard link, so a concurrent writer is never
+ * overwritten and a reader never sees a half-written file. A filesystem
+ * without hard links (FAT32, exFAT, some network shares and cloud-file
+ * mounts) therefore cannot hold the data directory. The runtime raises this
+ * error only after a fresh probe in the same directory confirms the
+ * limitation, because on Windows the same errno codes can also mean another
+ * process briefly held the file. Presentation layers match the stable code,
+ * not the message.
+ *
+ * @module
+ */
+
+/** Stable machine-readable reason for product and CLI presentation layers. */
+export const HARD_LINK_UNSUPPORTED_ERROR_CODE = 'HARD_LINK_UNSUPPORTED'
+
+export class HardLinkUnsupportedError
+  constructor(directoryPath: string, cause: unknown)
+    linkErrorCode := errnoCode(cause)
+    detail := linkErrorCode ? ` (${linkErrorCode})` : ''
+    base := new Error(`Cannot store data in ${directoryPath}: its filesystem does not support hard links${detail}. MiniMax Code writes its data directory with atomic hard links, so the data directory must be on a filesystem that supports them, such as NTFS, APFS, or ext4; FAT32, exFAT, and some network or cloud-synced drives do not. Move the data directory to a supported drive.`, { cause })
+    Object.setPrototypeOf(base, HardLinkUnsupportedError.prototype)
+    base.name = 'HardLinkUnsupportedError'
+    base.code = HARD_LINK_UNSUPPORTED_ERROR_CODE
+    base.directoryPath = directoryPath
+    base.linkErrorCode = linkErrorCode
+    return base
+
+Object.setPrototypeOf(HardLinkUnsupportedError.prototype, Error.prototype)
+
+export function isHardLinkUnsupportedError(error: unknown)
+  if !(error instanceof Error)
+    return false
+  e := error
+  return e.code === HARD_LINK_UNSUPPORTED_ERROR_CODE
+
+function errnoCode(error: unknown)
+  if typeof error !== 'object' || error === null
+    return undefined
+  e := error
+  code := e.code
+  return typeof code === 'string' && code.length > 0 ? code : undefined

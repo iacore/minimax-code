@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 import { existsSync } from 'node:fs';
 import { mkdir, rename, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -34,6 +34,7 @@ import {
 } from './local-memory-store-utils.js';
 import { FsLocalMemoryTracking } from './local-memory-tracking.js';
 import { ensureEmptyMainFile, readMainFile } from './local-memory-main-file.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const MAIN_MEMORY_FILE = 'MEMORY.md';
 const USER_MEMORY_FILE = 'user.md';
@@ -441,7 +442,7 @@ export class FsLocalMemoryStore {
 
   private async writeFileAtomic(filePath: string, content: string): Promise<void> {
     await mkdir(dirname(filePath), { recursive: true });
-    const tmp = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
+    const tmp = `${filePath}.${process.pid}.${sequentialId()}.tmp`;
     await writeFile(tmp, content, 'utf8');
     await rename(tmp, filePath);
   }

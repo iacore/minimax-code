@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -68,6 +68,7 @@ import {
 } from '../../sessions/lifecycle/orphan-sweep.js';
 
 import { spaceChanges, importContents, type SaveSpaceInput } from './validation.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 type SpaceRow = typeof bunnySpaces.$inferSelect;
 /** What a save would write, and the row it replaces. */
@@ -230,7 +231,7 @@ export class ArtifactLibraryService {
     return { spaces };
   }
   async saveSpace(input: SaveSpaceInput) {
-    const id = input.id ?? randomUUID();
+    const id = input.id ?? sequentialId();
     // A missing item, an invalid field or a taken name gets its own error before any review:
     // the write could not land anyway, so its text does not leave the process. The review runs
     // outside the per-space queue, as context.md's does; the queue checks everything again.
@@ -530,7 +531,7 @@ export class ArtifactLibraryService {
   ) {
     const { name, data, category } = importContents(input);
     this.requireSpace(spaceId);
-    const assetKey = randomUUID();
+    const assetKey = sequentialId();
     const workspaceDir = path.join(this.directory(spaceId), SPACE_ARTIFACTS_DIR, SPACE_IMPORTS_DIR);
     const id = artifactId('', assetKey);
     await mkdir(workspaceDir, { recursive: true });

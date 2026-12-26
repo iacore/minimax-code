@@ -1,0 +1,30 @@
+export const INTERNAL_CONTEXT_OPEN_PREFIX = '<archon_internal_context source="'
+export const INTERNAL_CONTEXT_CLOSE_TAG = '</archon_internal_context>'
+
+const SOURCE_PATTERN = /^[a-z][a-z0-9_]*$/
+
+/** Wrap body in the archon internal-context XML envelope with the given source tag. */
+export function wrapInternalContext(source, body)
+  if !SOURCE_PATTERN.test(source)
+    throw new Error(`invalid internal_context source: ${JSON.stringify(source)}`)
+  `${INTERNAL_CONTEXT_OPEN_PREFIX}${source}">\n${body}\n${INTERNAL_CONTEXT_CLOSE_TAG}`
+
+/** True when the message is a user message that is exactly one internal-context wrapper. */
+export function isInternalContextMessage(message)
+  if message.role !== 'user'
+    return false
+  const content = message.content
+  if typeof content === 'string'
+    return matchesWrapper(content)
+  if !Array.isArray(content) || content.length !== 1
+    return false
+  const first = content[0]
+  if !first || typeof first !== 'object'
+    return false
+  if first.type !== 'text' || typeof first.text !== 'string'
+    return false
+  matchesWrapper(first.text)
+
+function matchesWrapper(text)
+  const trimmed = text.trim()
+  trimmed.startsWith(INTERNAL_CONTEXT_OPEN_PREFIX) && trimmed.endsWith(INTERNAL_CONTEXT_CLOSE_TAG)

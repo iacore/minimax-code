@@ -1,9 +1,10 @@
-import { randomUUID } from 'node:crypto';
+
 import fs from 'node:fs';
 
 import { isPidAlive } from '@mavis/shared';
 
 import { PRIVATE_CONFIG_FILE_MODE } from './private-config-file.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 /**
  * A short synchronous cross-process lock. getConfig() is synchronous, so neither
@@ -102,7 +103,7 @@ function acquireGuard(guardPath: string, deadline: number): number | undefined {
 function underGuard(guardPath: string, deadline: number, action: () => void): boolean {
   const guard = acquireGuard(guardPath, deadline);
   if (guard === undefined) return false;
-  const token = `${process.pid} ${randomUUID()}`;
+  const token = `${process.pid} ${sequentialId()}`;
   try {
     fs.writeSync(guard, token);
     action();
@@ -168,7 +169,7 @@ export function withStateLockSync(
   update: (lock: HeldStateLock) => void,
   alive: (pid: number) => boolean = isPidAlive,
 ): boolean {
-  const token = `${process.pid} ${randomUUID()}`;
+  const token = `${process.pid} ${sequentialId()}`;
   const deadline = Date.now() + WAIT_MS;
   let fd: number | undefined;
   while (fd === undefined) {

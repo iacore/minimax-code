@@ -11,41 +11,45 @@
       "types": "./src/mavis-tags.ts",
       "import": "./dist/mavis-tags.js"
     },
+    "./sequential-id": {
+      "types": "./src/sequential-id.ts",
+      "import": "./dist/sequential-id.js"
+    },
     "./llm-error-classifier": {
       "types": "./src/llm-error-classifier.ts",
       "import": "./dist/llm-error-classifier.js"
     },
     "./navigation-text": {
-      "types": "./src/navigation-text.ts",
+      "types": "./src/navigation-text.civet",
       "import": "./dist/navigation-text.js"
     },
     "./source-citation-id": {
-      "types": "./src/source-citation-id.ts",
+      "types": "./src/source-citation-id.civet",
       "import": "./dist/source-citation-id.js"
     },
     "./source-provenance": {
-      "types": "./src/source-provenance.ts",
+      "types": "./src/source-provenance.civet",
       "import": "./dist/source-provenance.js",
       "default": "./dist/source-provenance.js"
     },
     "./file-source-citation": {
-      "types": "./src/file-source-citation.ts",
+      "types": "./src/file-source-citation.civet",
       "import": "./dist/file-source-citation.js"
     },
     "./shell-source-stages": {
-      "types": "./src/shell-source-stages.ts",
+      "types": "./src/shell-source-stages.civet",
       "import": "./dist/shell-source-stages.js"
     },
     "./fetched-web-sources": {
-      "types": "./src/fetched-web-sources.ts",
+      "types": "./src/fetched-web-sources.civet",
       "import": "./dist/fetched-web-sources.js"
     },
     "./models-dev": {
-      "types": "./src/models-dev.ts",
+      "types": "./src/models-dev.civet",
       "import": "./dist/models-dev.js"
     },
     "./llm-retry-event": {
-      "types": "./src/llm-retry-event.ts",
+      "types": "./src/llm-retry-event.civet",
       "import": "./dist/llm-retry-event.js"
     },
     "./questionnaire": {
@@ -53,15 +57,15 @@
       "import": "./dist/questionnaire.js"
     },
     "./keyed-operation-lane": {
-      "types": "./src/keyed-operation-lane.ts",
+      "types": "./src/keyed-operation-lane.civet",
       "import": "./dist/keyed-operation-lane.js"
     },
     "./turn-identity": {
-      "types": "./src/turn-identity.ts",
+      "types": "./src/turn-identity.civet",
       "import": "./dist/turn-identity.js"
     },
     "./turn-message-kind": {
-      "types": "./src/turn-message-kind.ts",
+      "types": "./src/turn-message-kind.civet",
       "import": "./dist/turn-message-kind.js"
     },
     "./global-events": {
@@ -69,11 +73,11 @@
       "import": "./dist/global-events.js"
     },
     "./cron-model": {
-      "types": "./src/cron-model.ts",
+      "types": "./src/cron-model.civet",
       "import": "./dist/cron-model.js"
     },
     "./cron-purpose": {
-      "types": "./src/cron-purpose.ts",
+      "types": "./src/cron-purpose.civet",
       "import": "./dist/cron-purpose.js"
     },
     "./metrics-proxy": {
@@ -105,7 +109,7 @@
       "import": "./dist/runtime-boundary-env.js"
     },
     "./runtime-i18n": {
-      "types": "./src/runtime-i18n/index.ts",
+      "types": "./src/runtime-i18n/index.civet",
       "import": "./dist/runtime-i18n/index.js"
     },
     "./product-time": {
@@ -128,7 +132,7 @@
       "default": "./dist/bounded-json-stringify.js"
     },
     "./subagent-roles": {
-      "types": "./src/subagent-roles.ts",
+      "types": "./src/subagent-roles.civet",
       "import": "./dist/subagent-roles.js"
     },
     "./image-dimensions": {
@@ -148,11 +152,11 @@
       "import": "./dist/agent-mention/index.js"
     },
     "./agent-avatar": {
-      "types": "./src/agent-avatar.ts",
+      "types": "./src/agent-avatar.civet",
       "import": "./dist/agent-avatar.js"
     },
     "./product-build-identity": {
-      "types": "./src/product-build-identity.ts",
+      "types": "./src/product-build-identity.civet",
       "import": "./dist/product-build-identity.js",
       "default": "./dist/product-build-identity.js"
     },
@@ -185,15 +189,15 @@
       "import": "./dist/local-runtime-diagnostics/types.js"
     },
     "./local-runtime-diagnostics/event-sink": {
-      "types": "./src/local-runtime-diagnostics/event-sink.ts",
+      "types": "./src/local-runtime-diagnostics/event-sink.civet",
       "import": "./dist/local-runtime-diagnostics/event-sink.js"
     },
     "./local-runtime-diagnostics/redaction": {
-      "types": "./src/local-runtime-diagnostics/redaction.ts",
+      "types": "./src/local-runtime-diagnostics/redaction.civet",
       "import": "./dist/local-runtime-diagnostics/redaction.js"
     },
     "./local-runtime-diagnostics/jsonl-file-sink": {
-      "types": "./src/local-runtime-diagnostics/jsonl-file-sink.ts",
+      "types": "./src/local-runtime-diagnostics/jsonl-file-sink.civet",
       "import": "./dist/local-runtime-diagnostics/jsonl-file-sink.js"
     },
     "./safety-check-v2": {
@@ -201,59 +205,59 @@
       "import": "./dist/safety-check-v2.js"
     },
     "./plugin-mention": {
-      "types": "./src/plugin-mention.ts",
+      "types": "./src/plugin-mention.civet",
       "import": "./dist/plugin-mention.js"
     },
     "./memory-limits": {
-      "types": "./src/memory-limits.ts",
+      "types": "./src/memory-limits.civet",
       "import": "./dist/memory-limits.js"
     },
     "./base64": {
-      "types": "./src/base64.ts",
+      "types": "./src/base64.civet",
       "import": "./dist/base64.js"
     },
     "./local-resource-errors": {
-      "types": "./src/local-resource-errors.ts",
+      "types": "./src/local-resource-errors.civet",
       "import": "./dist/local-resource-errors.js"
     },
     "./platform-error-codes": {
-      "types": "./src/platform-error-codes.ts",
+      "types": "./src/platform-error-codes.civet",
       "import": "./dist/platform-error-codes.js"
     },
     "./mcp-invoke-arguments": {
-      "types": "./src/mcp-invoke-arguments.ts",
+      "types": "./src/mcp-invoke-arguments.civet",
       "import": "./dist/mcp-invoke-arguments.js"
     },
     "./thinking-effort": {
-      "types": "./src/thinking-effort.ts",
+      "types": "./src/thinking-effort.civet",
       "import": "./dist/thinking-effort.js"
     },
     "./byok-error-attribution": {
-      "types": "./src/byok-error-attribution.ts",
+      "types": "./src/byok-error-attribution.civet",
       "import": "./dist/byok-error-attribution.js"
     },
     "./advisor-call": {
-      "types": "./src/advisor-call.ts",
+      "types": "./src/advisor-call.civet",
       "import": "./dist/advisor-call.js"
     },
     "./hard-link-support": {
-      "types": "./src/hard-link-support.ts",
+      "types": "./src/hard-link-support.civet",
       "import": "./dist/hard-link-support.js"
     },
     "./sensitive-paths": {
-      "types": "./src/sensitive-paths.ts",
+      "types": "./src/sensitive-paths.civet",
       "import": "./dist/sensitive-paths.js"
     },
     "./rollout-bucket": {
-      "types": "./src/rollout-bucket.ts",
+      "types": "./src/rollout-bucket.civet",
       "import": "./dist/rollout-bucket.js"
     },
     "./local-runtime-managed-skills": {
-      "types": "./src/local-runtime-managed-skills.ts",
+      "types": "./src/local-runtime-managed-skills.civet",
       "import": "./dist/local-runtime-managed-skills.js"
     },
     "./next-step": {
-      "types": "./src/next-step.ts",
+      "types": "./src/next-step.civet",
       "import": "./dist/next-step.js"
     },
     "./local-runtime-logging/metric-registry": {
@@ -262,7 +266,7 @@
       "default": "./dist/local-runtime-logging/metric-registry.js"
     },
     "./storage-cleanup": {
-      "types": "./src/storage-cleanup.ts",
+      "types": "./src/storage-cleanup.civet",
       "import": "./dist/storage-cleanup.js",
       "default": "./dist/storage-cleanup.js"
     },
@@ -271,11 +275,11 @@
       "import": "./dist/miniapp-suggestion.js"
     },
     "./nested-runtime-guard": {
-      "types": "./src/nested-runtime-guard.ts",
+      "types": "./src/nested-runtime-guard.civet",
       "import": "./dist/nested-runtime-guard.js"
     },
     "./bunny-links": {
-      "types": "./src/bunny-links.ts",
+      "types": "./src/bunny-links.civet",
       "import": "./dist/bunny-links.js"
     },
     "./bunny-task-report": {
@@ -283,7 +287,7 @@
       "import": "./dist/bunny-task-report.js"
     },
     "./bunny-assignment-purpose": {
-      "types": "./src/bunny-assignment-purpose.ts",
+      "types": "./src/bunny-assignment-purpose.civet",
       "import": "./dist/bunny-assignment-purpose.js"
     },
     "./agent-coordination": {
@@ -291,12 +295,12 @@
       "import": "./dist/agent-coordination.js"
     },
     "./plugin-id": {
-      "types": "./src/plugin-id.ts",
+      "types": "./src/plugin-id.civet",
       "import": "./dist/plugin-id.js",
       "default": "./dist/plugin-id.js"
     },
     "./local-runtime-safety": {
-      "types": "./src/local-runtime-safety.ts",
+      "types": "./src/local-runtime-safety.civet",
       "import": "./dist/local-runtime-safety.js"
     },
     "./subagent-model-rules": {
@@ -304,23 +308,23 @@
       "import": "./dist/subagent-model-rules.js"
     },
     "./pptx-rendering": {
-      "types": "./src/pptx-rendering.ts",
+      "types": "./src/pptx-rendering.civet",
       "import": "./dist/pptx-rendering.js"
     },
     "./project-icon": {
-      "types": "./src/project-icon.ts",
+      "types": "./src/project-icon.civet",
       "import": "./dist/project-icon.js"
     },
     "./segment-context-budget": {
-      "types": "./src/segment-context-budget.ts",
+      "types": "./src/segment-context-budget.civet",
       "import": "./dist/segment-context-budget.js"
     },
     "./memory-context-budget": {
-      "types": "./src/memory-context-budget.ts",
+      "types": "./src/memory-context-budget.civet",
       "import": "./dist/memory-context-budget.js"
     },
     "./mcode-context-mode": {
-      "types": "./src/mcode-context-mode.ts",
+      "types": "./src/mcode-context-mode.civet",
       "import": "./dist/mcode-context-mode.js"
     },
     "./drive-assets": {
@@ -328,7 +332,7 @@
       "import": "./dist/drive-assets.js"
     },
     "./local-user-input": {
-      "types": "./src/local-user-input.ts",
+      "types": "./src/local-user-input.civet",
       "import": "./dist/local-user-input.js"
     },
     "./logging/provider-error-summary": {
@@ -336,15 +340,15 @@
       "import": "./dist/logging/provider-error-summary.js"
     },
     "./memory-version": {
-      "types": "./src/memory-version.ts",
+      "types": "./src/memory-version.civet",
       "import": "./dist/memory-version.js"
     },
     "./project-bound-miniapp": {
-      "types": "./src/project-bound-miniapp.ts",
+      "types": "./src/project-bound-miniapp.civet",
       "import": "./dist/project-bound-miniapp.js"
     },
     "./goal-verifier-purpose": {
-      "types": "./src/goal-verifier-purpose.ts",
+      "types": "./src/goal-verifier-purpose.civet",
       "import": "./dist/goal-verifier-purpose.js"
     }
   },

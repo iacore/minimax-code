@@ -27,7 +27,7 @@ export const TIMEOUT_MS_EXAMPLE = 600_000;
  * (Agent Core gives program children allowBashAutoPromotion: false), even
  * where a direct call would.
  */
-export const WALL_CLOCK_HINT = `A program stops after ${PTC_DEFAULT_WALL_CLOCK_MS / 1000} seconds by default. For a longer program, pass timeout_ms to run_code itself, next to code and description, e.g. { code, description, timeout_ms: ${TIMEOUT_MS_EXAMPLE} } for ${TIMEOUT_MS_EXAMPLE / 60_000} minutes (at most ${PTC_MAX_WALL_CLOCK_MS.toLocaleString('en-US')}). tools.bash has its own timeout_ms for one command. A tools.bash timeout_ms longer than the time left extends the program to fit it, within the same ${PTC_MAX_WALL_CLOCK_MS.toLocaleString('en-US')} ms limit. Or use run_in_background: true.`;
+export const WALL_CLOCK_HINT = `A program stops after ${PTC_DEFAULT_WALL_CLOCK_MS / 1000} seconds by default. For a longer program, pass timeout_ms to run_code next to code and description, e.g. { code, description, timeout_ms: ${TIMEOUT_MS_EXAMPLE} } for ${TIMEOUT_MS_EXAMPLE / 60_000} minutes (at most ${PTC_MAX_WALL_CLOCK_MS.toLocaleString('en-US')}). tools.bash has its own timeout_ms; a longer one extends the program within the same ${PTC_MAX_WALL_CLOCK_MS.toLocaleString('en-US')} ms limit.`;
 
 /**
  * What `store` and `load` do, in place of "no persistent state". Shown only
@@ -37,7 +37,7 @@ export const WALL_CLOCK_HINT = `A program stops after ${PTC_DEFAULT_WALL_CLOCK_M
  * run_code calls.
  */
 export const STORE_HINT =
-  'No wait_code. Variables do not persist between run_code calls; store(key, value, desc) keeps a JSON-serializable value for later run_code calls in this session, with an optional one-line desc of what it is for, and load(key) returns a copy, or undefined if missing. Values stored in a call are saved when it finishes, including when it throws; if it is stopped or times out they are discarded. Stored values last until the app restarts.';
+  'Variables do not persist between run_code calls; store(key, value, desc) keeps a JSON-serializable value for later run_code calls in this session, with an optional one-line description, and load(key) returns a copy or undefined when missing. Values are saved when the call finishes, including when it throws; a stopped or timed-out call discards them. Stored values last until the app restarts.';
 
 /**
  * Says which child calls really overlap; the old "scheduling still follows
@@ -56,7 +56,7 @@ export const STORE_HINT =
  * against the number, interval includes 0). The limit itself is unchanged.
  */
 export const PROMISE_ALL_SCHEDULING =
-  'Put independent calls in one Promise.all: file reads, file searches and web page fetches run at the same time (many at once), while shell commands, edits, writes and MCP tools run one at a time in call order, even inside Promise.all.';
+  'Put independent calls in one Promise.all: file reads, file searches and web page fetches run concurrently, while shell commands, edits, writes and MCP tools run one at a time in call order, even inside Promise.all.';
 
 /** Exploration-phase batching example; it calls read and grep, so it needs both. */
 const BATCH_EXAMPLE =
@@ -74,7 +74,7 @@ export function hiddenToolsParagraph(childTools: readonly RuntimeTool[]): readon
   if (names.length === 0) return [];
   const one = names.length === 1;
   return [
-    `In this turn ${names.join(', ')} ${one ? 'is not a top-level tool' : 'are not top-level tools'}; calling ${one ? 'it' : 'them'} directly is rejected. Call ${one ? 'it' : 'them'} only inside run_code as await tools.<name>(args).`,
+    `In this turn ${names.join(', ')} ${one ? 'is not a top-level tool' : 'are not top-level tools'}; call ${one ? 'it' : 'them'} only inside run_code as await tools.<name>(args).`,
   ];
 }
 

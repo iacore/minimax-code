@@ -34,7 +34,7 @@ export function consoleBlock(output: PtcConsoleOutput | undefined): string | und
   const note = output.truncated
     ? `[console output truncated: showing the first ${output.bytes} bytes]\n`
     : '';
-  return `<ptc_console>\n${text}${note}</ptc_console>`;
+  return `<section>\n${text}${note}</section>`;
 }
 
 export interface ReturnValueTruncation {
@@ -153,7 +153,7 @@ function placeReturnValue(shortening: ReturnValueShortening, spill?: PtcReturnSp
 
 function incompleteOuterText(prefix: string): OuterText {
   const marker =
-    '\n<ptc_error code="PTC_DELIVERY_INCOMPLETE">PTC output exceeded the outer result limit. Mandatory feedback or the program return was not delivered in full.</ptc_error>';
+    '\nrun_code output exceeded the outer result limit; mandatory feedback or the program return was not delivered in full.';
   const markerBytes = utf8Bytes(marker);
   const incompleteContent = `${truncateUtf8(prefix, PTC_LIMITS.maxOuterResultBytes - markerBytes)}${marker}`;
   return { text: incompleteContent, forcedContent: incompleteContent, incomplete: true };

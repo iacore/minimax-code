@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 
 import {
   hasThinkingPrefixBinding,
@@ -25,6 +25,7 @@ import { applyRebuildLevel, type EmergencyEntry, type ReplacedContent } from './
 import { fitSoftLine } from './fit.js';
 import { readCarriedHandoff, renderIncident, type EmergencyIncident } from './handoff.js';
 import type { EmergencyFailureReason, EmergencyTurn } from './turn.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export interface EmergencyRebuildHost {
   readonly ports: SegmentCompactionPorts;
@@ -174,7 +175,7 @@ export async function emergencyRebuild(
     await host.rebuildCommitting(sessionId, current.segmentId);
     const commit: SegmentCompactionCommit = {
       result: segmentCommitResult({
-        compactionId: `bunny_emergency_${randomUUID()}`,
+        compactionId: `bunny_emergency_${sequentialId()}`,
         summary: segment.header.summary,
         messages: segment.messages,
         messagesBefore: current.records.length,

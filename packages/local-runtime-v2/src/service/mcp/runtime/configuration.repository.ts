@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 import fs from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -8,6 +8,7 @@ import { readRecord, normalizeServerName, normalizeServerConfig } from './config
 import { isRetiredLegacyMatrixMcpServerConfig } from './builtin-matrix.js';
 import { isRetiredLegacyCuMcpServerConfig } from './retired-cu.js';
 import { assertStoredMcpServerConfig, replacementFileMode } from './settings-config.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export interface LocalMcpFile extends Record<string, unknown> {
   mcpServers: Record<string, LocalMcpServerConfig>;
@@ -61,7 +62,7 @@ export async function readLocalMcpFile(
 }
 
 export async function writeLocalMcpFile(filePath: string, file: LocalMcpFile): Promise<void> {
-  const tempPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
+  const tempPath = `${filePath}.${process.pid}.${sequentialId()}.tmp`;
   await mkdir(dirname(filePath), { recursive: true });
   let handle: fs.promises.FileHandle | undefined;
   try {

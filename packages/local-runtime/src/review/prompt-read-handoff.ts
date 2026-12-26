@@ -1,6 +1,7 @@
-import { randomUUID } from 'node:crypto';
+
 
 import type { InternalTurnPromptReadRegistry, PromptReadScope } from '@mavis/agent-core';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export type ReviewPromptReadHandoff =
   | { readonly requestedTurnId: string }
@@ -15,7 +16,7 @@ export function reserveReviewPromptRead(
   promptRead: PromptReadScope | undefined,
   registry: InternalTurnPromptReadRegistry | undefined,
 ): ReviewPromptReadHandoff | undefined {
-  const requestedTurnId = `turn_review_${randomUUID()}`;
+  const requestedTurnId = `turn_review_${sequentialId()}`;
   if (!promptRead) return { requestedTurnId };
   if (!registry?.reserve(requestedTurnId)) return undefined;
   return { requestedTurnId, promptRead, registry };

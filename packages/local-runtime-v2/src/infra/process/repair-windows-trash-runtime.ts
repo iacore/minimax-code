@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 import { closeSync, lstatSync, openSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -9,6 +9,7 @@ import {
   type TrashRuntimeStatus,
 } from './ensure-trash-script.js';
 import { WINDOWS_TRASH_RUNTIME_FILES } from './trash-script-win.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const REPAIR_COOLDOWN_MS = 60_000;
 const lastRepairAttempts = new Map<string, number>();
@@ -89,7 +90,7 @@ function replaceWindowsTrashFiles(dataDir: string): void {
     // the pair is not a transaction, so the caller must verify and probe again.
     for (const file of files) {
       const target = path.join(binDir, file.name);
-      const temporary = `${target}.${randomUUID()}.tmp`;
+      const temporary = `${target}.${sequentialId()}.tmp`;
       const descriptor = openSync(temporary, 'wx');
       staged.push({ temporary, target });
       try {

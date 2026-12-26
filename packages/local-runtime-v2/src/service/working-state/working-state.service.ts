@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 import { and, asc, eq, inArray, isNotNull, isNull, lte, not, type SQL } from 'drizzle-orm';
 import type { BunnyDb } from '../../infra/db/bunny-store.js';
 import { logger } from '../../infra/logging/logger.js';
@@ -49,6 +49,7 @@ import {
   type WorkingStateRow as Row,
 } from './entries.js';
 import { renderWorkingStateDelta, renderWorkingStateHeader } from './render.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 /** One recorded ledger change; `operationId` makes a replayed compactor write a no-op. */
 interface LedgerChange {
@@ -96,7 +97,7 @@ export class WorkingStateService {
   constructor(private readonly options: WorkingStateOptions) {
     this.db = options.db;
     this.nowMs = options.nowMs ?? Date.now;
-    this.newId = options.newId ?? (() => `ws-${randomUUID().replaceAll('-', '').slice(0, 10)}`);
+    this.newId = options.newId ?? (() => `ws-${sequentialId()}`);
   }
 
   revision(): number {

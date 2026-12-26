@@ -1,0 +1,28 @@
+export const TOOL_REJECTION_REASONS = ['validation', 'business', 'safety_block']
+
+const rejectedToolCarriers = new WeakMap()
+
+export function markToolRejection(carrier, reason)
+  rejectedToolCarriers.set(carrier, reason)
+  const record = carrier
+  if record.details !== null && typeof record.details === 'object'
+    rejectedToolCarriers.set(record.details, reason)
+  if Array.isArray(record.content)
+    rejectedToolCarriers.set(record.content, reason)
+  carrier
+
+export function readToolRejectionReason(carrier)
+  if carrier === null || typeof carrier !== 'object' then return undefined
+  const direct = rejectedToolCarriers.get(carrier)
+  if direct !== undefined then return direct
+  const record = carrier
+  if record.details !== null && typeof record.details === 'object'
+    const fromDetails = rejectedToolCarriers.get(record.details)
+    if fromDetails !== undefined then return fromDetails
+  if Array.isArray(record.content)
+    return rejectedToolCarriers.get(record.content)
+  undefined
+
+export function toolResultIsError(result)
+  const isError = result.isError ?? result.details?.['is_error']
+  isError === true || result.details?.['ok'] === false

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import {
   cp,
@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 type OwnedWorktree = {
   readonly sourceDir: string;
@@ -315,7 +316,7 @@ async function createUnbornWorkspaceBase(sourceDir: string): Promise<SourceWorks
 }
 
 function defaultSuffix(): string {
-  return randomUUID().replaceAll('-', '');
+  return sequentialId();
 }
 
 async function copySourceOverlay(input: SourceOverlayInput): Promise<void> {

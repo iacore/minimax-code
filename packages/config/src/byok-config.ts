@@ -7,7 +7,7 @@
 import { sortThinkingEffortOptions } from '@mavis/shared/thinking-effort';
 import { MINIMAX_MODELS } from './minimax-model-catalog.js';
 
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import yaml from 'js-yaml';
@@ -20,6 +20,7 @@ import type {
   ModelsConfig,
   ProviderConfig,
 } from './config.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export function parseMinimaxApiConfig(raw: unknown): MinimaxApiConfig | undefined {
   if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
@@ -539,7 +540,7 @@ export function restrictLegacyByokBackups(configPath: string): void {
 function backupConfigForMigration(configPath: string): string {
   const backupPath = path.join(
     path.dirname(configPath),
-    `${LEGACY_BYOK_BACKUP_PREFIX}${Date.now()}.${randomUUID()}`,
+    `${LEGACY_BYOK_BACKUP_PREFIX}${Date.now()}.${sequentialId()}`,
   );
   restrictConfigFileSync(configPath);
   writePrivateConfigFileSync(backupPath, fs.readFileSync(configPath), true);

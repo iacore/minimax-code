@@ -1,0 +1,19 @@
+export function replaceAssistantText(content, text)
+  const textBlocks = content.filter((block) => block.type === 'text')
+  if textBlocks.length === 1 && textBlocks[0]?.text === text then return content
+
+  const replacement = { type: 'text', text }
+  const firstText = content.findIndex((block) => block.type === 'text')
+  if firstText !== -1
+    const result = []
+    content.forEach((block, index) =>
+      if index === firstText
+        result.push(replacement)
+      else if block.type !== 'text'
+        result.push(block)
+    )
+    return result
+  const firstToolCall = content.findIndex((block) => block.type === 'toolCall')
+  if firstToolCall !== -1
+    return [...content.slice(0, firstToolCall), replacement, ...content.slice(firstToolCall)]
+  [...content, replacement]

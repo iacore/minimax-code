@@ -1,4 +1,4 @@
-import { createCipheriv, createHash, hkdfSync, randomBytes, randomUUID } from 'node:crypto';
+import { createCipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
 import {
   chmodSync,
   mkdirSync,
@@ -13,6 +13,7 @@ import { arch, platform } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
 import { isTelemetryChannelEnabled, type MavisBuildEnv, type MavisRegion } from '@mavis/config';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export type TuiIncidentPhase = 'startup' | 'runtime' | 'shutdown';
 export const TUI_RUN_STEPS = ['ui', 'runtime', 'listen', 'flush'] as const;
@@ -224,7 +225,7 @@ export function captureTuiIncidentBestEffort(
 }
 
 class LocalTuiIncidentReporter implements TuiIncidentReporter {
-  readonly runId = randomUUID();
+  readonly runId = sequentialId();
   private readonly directory: string;
   private readonly markerPath: string;
   private readonly nowMs: () => number;
@@ -319,7 +320,7 @@ class LocalTuiIncidentReporter implements TuiIncidentReporter {
       if (severity === 'fatal') this.fatalIncidentCaptured = true;
       else this.nonFatalIncidentCount += 1;
 
-      const incidentId = randomUUID();
+      const incidentId = sequentialId();
       const eventLog = minimizeEventLog(
         {
           incidentId,
@@ -839,7 +840,7 @@ function readRunMarker(path: string): TuiRunMarker | undefined {
 }
 
 function writeJsonAtomically(directory: string, target: string, value: unknown): void {
-  const temporaryPath = join(directory, `.incident-${process.pid}-${randomUUID()}.tmp`);
+  const temporaryPath = join(directory, `.incident-${process.pid}-${sequentialId()}.tmp`);
   try {
     writeFileSync(temporaryPath, `${JSON.stringify(value)}\n`, {
       encoding: 'utf8',

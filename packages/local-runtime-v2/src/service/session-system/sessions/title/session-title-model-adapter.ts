@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 
 import { Type, validateToolArguments, type Tool, type ToolCall } from '@earendil-works/pi-ai';
 
@@ -15,6 +15,7 @@ import {
   type SessionTitleReviewDecision,
 } from './session-title-service.js';
 import type { SessionRecord } from '../repo/contract.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const SUBMIT_SESSION_TITLE = 'submit_session_title';
 const SESSION_TITLE_TOOL: Tool = {
@@ -54,7 +55,7 @@ export class SessionTitleModelAdapter<TAgentConfig, TModel> implements SessionTi
   private readonly makeTurnId: () => string;
 
   constructor(private readonly options: SessionTitleModelAdapterOptions<TAgentConfig, TModel>) {
-    this.makeTurnId = options.makeTurnId ?? (() => `turn_title_${randomUUID()}`);
+    this.makeTurnId = options.makeTurnId ?? (() => `turn_title_${sequentialId()}`);
   }
 
   async review(input: SessionTitleModelInput): Promise<SessionTitleReviewDecision | null> {

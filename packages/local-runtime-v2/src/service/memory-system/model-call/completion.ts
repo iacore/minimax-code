@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 import { withLLMRetry, type LLMRetryOptions } from '@mavis/agent-core/pi-turn-runner';
 import { streamSimple, type Tool } from '@earendil-works/pi-ai';
 import { ThinkingLevel, type IAgentConfig } from '@mavis/protocol';
@@ -14,6 +14,7 @@ import { readMemorySubmission } from './submission.js';
 import { callMemoryModel, type MemoryModelCallObserver } from './observed-call.js';
 import { runConsolidationAgent } from './consolidation-agent.js';
 import { runMemoryToolLoop } from './tool-loop.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 /**
  * Synthetic anchor for the runtime-wide memory model resolution. It is never a
@@ -71,7 +72,7 @@ export function createGlobalMemoryModelCompletion(input: {
       tools: [],
       skills: [],
     };
-    const turnId = `turn_memory_${randomUUID()}`;
+    const turnId = `turn_memory_${sequentialId()}`;
     const resolved = await input.preparation.resolveModel({
       sessionId: GLOBAL_MEMORY_MODEL_ANCHOR,
       turnId,

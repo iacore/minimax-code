@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 
 import {
   type CommittedQueueCapability,
@@ -15,6 +15,7 @@ import {
   type SubmitTurnSubmission,
   type TurnService,
 } from '../../service/turn-system/index.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 type DirectSendUserInput = SubmitTurnSubmission['input'];
 
@@ -143,7 +144,7 @@ export class DirectSendDeliveryService implements DirectSendDelivery {
     input: DirectSendInput,
     reservation: SessionStreamReservation,
   ): Promise<DirectSendResult> {
-    const idempotencyKey = input.requestedTurnId ?? `composer-steer:${randomUUID()}`;
+    const idempotencyKey = input.requestedTurnId ?? `composer-steer:${sequentialId()}`;
     const result = await this.options.turns.steer({
       sessionId: input.sessionId,
       input: input.input,
@@ -195,7 +196,7 @@ export class DirectSendDeliveryService implements DirectSendDelivery {
     input: DirectSendInput,
     reservation: ReturnType<DirectSendDeliveryServiceOptions['stream']['reserve']>,
   ): Promise<DirectSendResult> {
-    const idempotencyKey = input.requestedTurnId ?? `paused-queue-send:${randomUUID()}`;
+    const idempotencyKey = input.requestedTurnId ?? `paused-queue-send:${sequentialId()}`;
     const observedPause = await readQueuePause(this.options.queue, input.sessionId);
     const result = await this.options.turns.steer({
       sessionId: input.sessionId,

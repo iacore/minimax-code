@@ -1,0 +1,25 @@
+const CLASS_TO_DEF = new WeakMap()
+
+export function bindTool(def)
+  (target, _context) =>
+    CLASS_TO_DEF.set(target, def)
+    target
+
+export function toRuntimeTool(instance)
+  const def = CLASS_TO_DEF.get(instance.constructor)
+  if !def
+    throw new Error(
+      `toRuntimeTool: ${instance.constructor.name} is missing the @bindTool(...) decorator`,
+    )
+  const instanceReady = instance.ready
+  const defReady = def.ready
+  let ready = {}
+  if typeof instanceReady === 'function'
+    ready = { ready: () => instanceReady.call(instance) }
+  else if typeof defReady === 'function'
+    ready = { ready: () => defReady.call(def) }
+  return {
+    def,
+    impl: instance,
+    ...ready,
+  }

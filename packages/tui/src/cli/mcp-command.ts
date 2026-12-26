@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 import { realpath, stat } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 
@@ -23,6 +23,7 @@ import { createTuiRuntime, shutdownTuiRuntime } from '../runtime/lifecycle.js';
 import type { TuiMcpAuthPort, TuiMcpAuthScope, TuiMcpAuthTarget } from '../runtime/port.js';
 import { sanitizeTerminalText } from '../terminal-text.js';
 import { isSshSession } from '../tui/platform/terminal-capabilities.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const DEFAULT_POLL_INTERVAL_MS = 1_000;
 /** Slightly longer than the Runtime's 10-minute attempt expiry, so its outcome normally wins. */
@@ -135,7 +136,7 @@ async function resolveScope(request: McodeMcpCliRequest): Promise<ResolvedScope>
     throw new Error(`Project directory not found: ${sanitizeTerminalText(request.projectDir)}`);
   }
   return {
-    scope: { sessionId: `mcode-mcp-cli-${randomUUID()}`, workspaceRoot },
+    scope: { sessionId: `mcode-mcp-cli-${sequentialId()}`, workspaceRoot },
     workspaceDir: workspaceRoot,
   };
 }

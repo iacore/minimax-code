@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 
 import type {
   MiniAppCandidate,
@@ -47,6 +47,7 @@ import {
   type SupervisorPreparation as Preparation,
 } from './supervisor-transition.js';
 import { SupervisorCutoverCoordinator } from './supervisor-cutover.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 interface ReusableRuntime {
   readonly generation: Generation;
@@ -426,7 +427,7 @@ export class DefaultMiniAppSupervisor implements MiniAppSupervisor {
         ? generation.runtime
         : await this.ensureOnDemandRuntime(input.pluginId, generation);
     generation = this.admitRunningLease(input, runtime);
-    const leaseId = this.options.makeLeaseId?.() ?? randomUUID();
+    const leaseId = this.options.makeLeaseId?.() ?? sequentialId();
     generation.leases.add(leaseId);
     let released = false;
     return {
@@ -1112,11 +1113,11 @@ export class DefaultMiniAppSupervisor implements MiniAppSupervisor {
   }
 
   private makeMiniAppGeneration(): string {
-    return this.options.makeMiniAppGeneration?.() ?? randomUUID();
+    return this.options.makeMiniAppGeneration?.() ?? sequentialId();
   }
 
   private makeProcessGeneration(): string {
-    return this.options.makeProcessGeneration?.() ?? randomUUID();
+    return this.options.makeProcessGeneration?.() ?? sequentialId();
   }
 
   private observeRuntime(pluginId: string, runtime: MiniAppNodeRuntime): void {

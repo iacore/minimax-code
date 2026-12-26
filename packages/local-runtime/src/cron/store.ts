@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+
 
 import {
   CronConfigSchema,
@@ -11,6 +11,7 @@ import {
 } from '@mavis/cron';
 
 import { type DataDirInput, type DatabaseLike, withLocalRuntimeDb } from '../persistence/db.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 interface CronDbRow {
   agent_name?: string;
@@ -132,7 +133,7 @@ export class SqliteLocalCronStore implements CronStorePort {
         INSERT INTO local_runtime_crons (agent_name, cron_name, config_json, updated_at_ms, cron_id)
         VALUES (?, ?, ?, ?, ?)
       `,
-      ).run(agentName, cronName, JSON.stringify(parsed), this.nowMs(), randomUUID());
+      ).run(agentName, cronName, JSON.stringify(parsed), this.nowMs(), sequentialId());
     });
     return parsed;
   }
@@ -275,7 +276,7 @@ export class SqliteLocalCronStore implements CronStorePort {
   private ensureRowCronId(db: DatabaseLike, row: CronDbRow): string {
     if (typeof row.cron_id === 'string' && row.cron_id.length > 0) return row.cron_id;
     if (!row.agent_name || !row.cron_name) return '';
-    const minted = randomUUID();
+    const minted = sequentialId();
     db.prepare(
       `
       UPDATE local_runtime_crons

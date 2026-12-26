@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 import { readFile, stat } from 'node:fs/promises';
 import net from 'node:net';
 
@@ -13,6 +13,7 @@ import {
   type AuthLeaseUnauthorizedResult,
 } from './contracts.js';
 import { assertAuthLeaseClientEndpoint } from './endpoints.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 5_000;
 const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
@@ -60,7 +61,7 @@ export function createNodeAuthLeaseClient(
   ): Promise<AuthLeaseSuccessResult> {
     if (closed) throw new AuthLeaseProtocolError('BROKER_UNAVAILABLE');
     const connected = await ensureConnected();
-    const requestId = randomUUID();
+    const requestId = sequentialId();
     const requestValue = build(requestId, capability as string);
     return await new Promise<AuthLeaseSuccessResult>((resolve, reject) => {
       const timer = setTimeout(() => {

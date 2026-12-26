@@ -1,0 +1,60 @@
+/**
+ * `<queued-user-message>` — out-of-band user input that arrived mid-turn.
+ */
+/** Tag name — keep in one place; changing it requires updating both injection paths. */
+export const QUEUED_USER_MESSAGE_TAG = 'queued-user-message'
+
+/**
+ * Match any literal `<queued-user-message ...>` or `</queued-user-message>`
+ * sequence the user might have typed verbatim. Case-insensitive, attribute-
+ * tolerant, and matches both open and close forms in one pass so the
+ * sanitizer is a single-replace.
+ */
+const QUEUED_USER_MESSAGE_TAG_RE = /<\/?queued-user-message\b[^>]*>/giu
+
+/**
+ * Replace any literal opening / closing `<queued-user-message>` tag in `text`
+ * with an escaped form so the only real wrapper boundary is the one
+ * `wrapQueuedMessageText` inserts. Idempotent on already-escaped input.
+ */
+export function escapeQueuedUserMessageTags(text: string): string
+  if !text
+    return ''
+  return text.replace(QUEUED_USER_MESSAGE_TAG_RE, (match) => match.replace(/</gu, '&lt;').replace(/>/gu, '&gt;'))
+
+/** Escape a value so it is safe to embed inside an XML attribute. Replaces
+ *  the four characters that break attribute parsing. Conservative — keeps
+ *  Unicode and whitespace as-is. */
+function escapeAttributeValue(value: string): string
+  return value.replace(/&/gu, '&amp;').replace(/"/gu, '&quot;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;')
+
+/**
+ * Wrap a single drained user message in `<queued-user-message>` with metadata
+ * attributes. Input text is sanitized first so embedded tags cannot fake an
+ * outer boundary. Returns a single line of XML-ish text suitable for
+ * appending directly to an assistant transcript as `role:"user"` content.
+ *
+ * Empty / whitespace-only input returns an empty string — caller should
+ * skip injection entirely instead of emitting an empty wrapper.
+ */
+export function wrapQueuedMessageText(text: string, metadata = {})
+  if !text || !text.trim()
+    return ''
+  safeBody := escapeQueuedUserMessageTags(text)
+
+  attrs := []
+  if metadata.source
+    attrs.push(`source="${escapeAttributeValue(metadata.source)}"`)
+  if metadata.itemId
+    attrs.push(`item-id="${escapeAttributeValue(metadata.itemId)}"`)
+  if metadata.enqueuedAtMs && Number.isFinite(metadata.enqueuedAtMs)
+    attrs.push(`enqueued-at-ms="${metadata.enqueuedAtMs}"`)
+  attrSuffix := attrs.length > 0 ? ` ${attrs.join(' ')}` : ''
+  return `<${QUEUED_USER_MESSAGE_TAG}${attrSuffix}>\n${safeBody}\n</${QUEUED_USER_MESSAGE_TAG}>`
+
+/** Concatenate multiple wrapped queued messages with a blank line between
+ *  them so the model sees each one as a distinct out-of-band insertion.
+ *  Drops empty entries silently. */
+export function wrapQueuedMessageBatch(items)
+  wrapped := items.map((item) => wrapQueuedMessageText(item.text, item.metadata)).filter((text) => text.length > 0)
+  return wrapped.join('\n\n')

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import {
   lstatSync,
   mkdirSync,
@@ -39,6 +39,7 @@ import {
   type DataDirInput,
 } from '../persistence/layout/v2-paths.js';
 import { readRemoteAssetSource, type RemoteAssetTransport } from './remote-source.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 /** Strips trailing `char` repeats in linear time (no backtracking regex). */
 function trimTrailingChar(value: string, char: string): string {
@@ -322,12 +323,12 @@ async function materializeLocalAsset(
   const sha256 = createHash('sha256').update(source.buffer).digest('hex');
   const stamp = formatV2TimestampParts(now);
   const fileName = sanitizeV2PathSegment(input.fileName, 'attachment');
-  const assetId = `asset_${stamp.compact}_${sha256.slice(0, 12)}_${randomUUID().slice(0, 8)}`;
+  const assetId = `asset_${stamp.compact}_${sha256.slice(0, 12)}_${sequentialId()}`;
   const dir = resolveV2AssetDir(input.dataDir, now);
   await mkdir(dir, { recursive: true });
   const targetName = `${stamp.time}-${assetId}-${fileName}`;
   const targetPath = path.join(dir, targetName);
-  const tempPath = path.join(dir, `.${targetName}.${randomUUID().slice(0, 8)}.tmp`);
+  const tempPath = path.join(dir, `.${targetName}.${sequentialId()}.tmp`);
   const root = resolveV2DirectoryContract(input.dataDir).root;
   const record: LocalRuntimeAssetRecord = {
     schemaVersion: 1,
@@ -373,12 +374,12 @@ export function registerLocalAssetSync(input: RegisterLocalAssetInput): LocalRun
   const sha256 = createHash('sha256').update(source.buffer).digest('hex');
   const stamp = formatV2TimestampParts(now);
   const fileName = sanitizeV2PathSegment(input.fileName, 'attachment');
-  const assetId = `asset_${stamp.compact}_${sha256.slice(0, 12)}_${randomUUID().slice(0, 8)}`;
+  const assetId = `asset_${stamp.compact}_${sha256.slice(0, 12)}_${sequentialId()}`;
   const dir = resolveV2AssetDir(input.dataDir, now);
   mkdirSync(dir, { recursive: true });
   const targetName = `${stamp.time}-${assetId}-${fileName}`;
   const targetPath = path.join(dir, targetName);
-  const tempPath = path.join(dir, `.${targetName}.${randomUUID().slice(0, 8)}.tmp`);
+  const tempPath = path.join(dir, `.${targetName}.${sequentialId()}.tmp`);
   const root = resolveV2DirectoryContract(input.dataDir).root;
   const record: LocalRuntimeAssetRecord = {
     schemaVersion: 1,

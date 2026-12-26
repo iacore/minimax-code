@@ -1,0 +1,20 @@
+import { wrapInternalContext } from './internal-context-fragment.js'
+
+export const DEFAULT_BUDGET_LIMIT_TEMPLATE = 'The active thread goal has reached its token budget.'
+
+/**
+ * Hidden marker that opens the dedicated budget-summary Turn after a Goal
+ * transitions to budget_limited (tokens_used >= token_budget).
+ */
+export function renderBudgetLimitPrompt(goal, template = DEFAULT_BUDGET_LIMIT_TEMPLATE)
+  if !goal
+    return template ? wrapInternalContext('goal', template) : ''
+  const budgetText = goal.tokenBudget === null ? 'unlimited' : String(Math.max(0, Math.floor(goal.tokenBudget)))
+  let body = template.replaceAll('{{objective}}', escapeXmlText(goal.objective))
+  body = body.replaceAll('{{time_used_seconds}}', String(Math.max(0, Math.floor(goal.timeUsedSeconds))))
+  body = body.replaceAll('{{tokens_used}}', String(Math.max(0, Math.floor(goal.tokensUsed))))
+  body = body.replaceAll('{{token_budget}}', budgetText)
+  body ? wrapInternalContext('goal', body) : ''
+
+function escapeXmlText(input)
+  input.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')

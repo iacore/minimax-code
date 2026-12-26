@@ -1,0 +1,24 @@
+const STEER_INTERRUPTION = 'ToolSteerInterruption'
+
+function steerInterruption()
+  const reason = new Error('The user sent a new message.')
+  reason.name = STEER_INTERRUPTION
+  reason
+
+export function isToolSteerInterruption(signal)
+  const reason = signal?.aborted === true ? signal.reason : undefined
+  reason instanceof Error && reason.name === STEER_INTERRUPTION
+
+export function steerInterruptibleSignal(signal, steering, stop)
+  const steered = new AbortController()
+  const watch = () =>
+    if stop.aborted || steered.signal.aborted then return
+    // Subscribe before checking so steering admitted in between still wakes this call.
+    const wake = steering.changed()
+    if steering.pending()
+      steered.abort(steerInterruption())
+      return
+    wake?.addEventListener('abort', watch, { once: true, signal: stop })
+  watch()
+  // The tool's own signal comes first: a stop that already happened keeps its reason.
+  signal ? AbortSignal.any([signal, steered.signal]) : steered.signal

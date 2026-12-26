@@ -1,0 +1,88 @@
+export const TURN_REQUEST_PHASE = Symbol('mavis.turnRequestPhase')
+
+export function readTurnRequestPhase(options)
+  if !options || typeof options !== 'object' then return undefined
+  const phase = Reflect.get(options, TURN_REQUEST_PHASE)
+  phase === 'initial' || phase === 'iteration' || phase === 'compaction' ? phase : undefined
+
+export function withTurnRequestPhase(inner, phaseOf, header)
+  (model, context, options) =>
+    const phase = phaseOf()
+    let stamped
+    if header
+      const headers = { ...options?.headers }
+      headers[header] = phase
+      stamped = { ...options, headers }
+    else
+      stamped = { ...options }
+    Object.defineProperty(stamped, TURN_REQUEST_PHASE, {
+      value: phase,
+      // Enumerable so the object spread of later wrappers keeps it; symbol keys
+      // never reach JSON or provider payloads.
+      enumerable: true,
+    })
+    inner(model, context, stamped)
+
+export function isEffectiveOutputEvent(event)
+  const deltaTypes = ['text_delta', 'thinking_delta', 'toolcall_delta']
+  deltaTypes.includes(event.type) && typeof event.delta === 'string' && event.delta.length > 0
+
+const SERVER_TIMING_DURATION = /^dur=(\d+(?:\.\d+)?)$/iu
+
+export function parseGatewayServerTiming(value)
+  if !value then return undefined
+  const durations = new Map()
+  for entry of value.split(',')
+    const parts = entry.split(';')
+    const rawName = parts[0] ?? ''
+    const params = parts.slice(1)
+    const name = rawName.trim().toLowerCase()
+    if name !== 'gw' && name !== 'up' || durations.has(name) then continue
+    const matches = []
+    for param of params
+      const match = SERVER_TIMING_DURATION.exec(param.trim())
+      if match then matches.push(Number(match[1]))
+    durations.set(name, matches.length === 1 ? matches[0] : undefined)
+  const gwMs = durations.get('gw')
+  if gwMs === undefined || (durations.has('up') && durations.get('up') === undefined)
+    return undefined
+  return { gwMs, upMs: durations.get('up') ?? 0 }
+
+export function responseHeader(headers, name)
+  if !headers then return undefined
+  const wanted = name.toLowerCase()
+  const key = Object.keys(headers).find((candidate) => candidate.toLowerCase() === wanted)
+  key === undefined ? undefined : headers[key]
+
+export function managedTransportMs(headerWaitMs, timing)
+  if !timing || !Number.isFinite(headerWaitMs) then return undefined
+  const transportMs = headerWaitMs - timing.gwMs - timing.upMs
+  transportMs >= 0 ? transportMs : undefined
+
+export function createTurnVisibleTextMark()
+  let marked = false
+  let onMark
+  const mark = () =>
+    if marked then return
+    marked = true
+    onMark?.()
+  const bind = (next) =>
+    if onMark === undefined
+      onMark = next
+  return { mark, bind }
+
+export function turnPrepareStages(timing, marks)
+  const ends = [
+    ['accepted', timing.hostStartedAtMs],
+    ['assembling', timing.assembledAtMs],
+    ['preparing', timing.preparedAtMs],
+    ['persisting', marks.runningAtMs],
+    ['dispatching', marks.compacted ? undefined : marks.firstRequestAtMs],
+  ]
+  const stages = []
+  let startedAtMs = timing.acceptedAtMs
+  for [stage, endedAtMs] of ends
+    const ms = startedAtMs === undefined || endedAtMs === undefined ? undefined : endedAtMs - startedAtMs
+    if ms !== undefined && Number.isFinite(ms) && ms >= 0 then stages.push({ stage, ms })
+    startedAtMs = endedAtMs
+  stages

@@ -1,0 +1,31 @@
+/** Longest recovery time this project will schedule against. */
+export const THREAD_GOAL_USAGE_RECOVERY_MAX_HORIZON_MS = 8 * 24 * 60 * 60 * 1_000
+
+/** The only status reason whose quota recovers on a schedule. */
+export const THREAD_GOAL_AUTO_RECOVERABLE_USAGE_REASON = 'usage_limited(provider_quota)'
+
+/** Accept a candidate recovery time only when it is a usable future instant. */
+export function normalizeUsageRecoveryAtMs(candidate, nowMs)
+  if candidate === null || candidate === undefined
+    return undefined
+  if !Number.isSafeInteger(candidate)
+    return undefined
+  if !Number.isFinite(nowMs)
+    return undefined
+  if candidate <= nowMs
+    return undefined
+  if candidate > nowMs + THREAD_GOAL_USAGE_RECOVERY_MAX_HORIZON_MS
+    return undefined
+  candidate
+
+/** True when this Goal is parked on an account quota that recovers on its own. */
+export function isAwaitingUsageRecovery(goal)
+  const rightStatus = goal.status === 'usage_limited'
+  const rightReason = goal.statusReason === THREAD_GOAL_AUTO_RECOVERABLE_USAGE_REASON
+  rightStatus && rightReason && typeof goal.usageRecoveryAtMs === 'number'
+
+/** How long to wait before this Goal may continue by itself. */
+export function usageRecoveryDelayMs(goal, nowMs)
+  if !isAwaitingUsageRecovery(goal)
+    return undefined
+  Math.max(0, goal.usageRecoveryAtMs - nowMs)

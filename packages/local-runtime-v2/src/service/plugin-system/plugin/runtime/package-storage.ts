@@ -12,7 +12,7 @@ import {
   utimes,
   writeFile,
 } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+
 import path from 'node:path';
 
 import lockfile from 'proper-lockfile';
@@ -45,6 +45,7 @@ import type {
   PluginRepositoryScope,
   SqlitePluginRepository,
 } from './repository.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 interface PluginPackageStorageMetrics {
   localScan(
@@ -104,7 +105,7 @@ const hookPackageMaterializationTasks = new Map<string, Promise<string>>();
 const hookPackageReadOnlyTasks = new Map<string, Promise<void>>();
 const hookCacheGcTasks = new Map<string, Promise<void>>();
 const hookPackageLeaseOwner = Symbol('hookPackageLeaseOwner');
-const hookProcessInstanceId = randomUUID();
+const hookProcessInstanceId = sequentialId();
 const hookProcessLeaseStates = new Map<string, HookProcessLeaseState>();
 const hookLeaseFinalizer = new FinalizationRegistry<HookProcessLeaseState>((state) => {
   settleInBackground(releaseHookProcessLease(state));
@@ -564,7 +565,7 @@ async function acquireHookPackageLease(
       cacheRoot,
       '.leases',
       cacheKey,
-      `${String(process.pid)}-${hookProcessInstanceId}-${randomUUID()}.lease`,
+      `${String(process.pid)}-${hookProcessInstanceId}-${sequentialId()}.lease`,
     );
     state = {
       key,

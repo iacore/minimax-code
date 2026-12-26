@@ -1,0 +1,70 @@
+const MAX_HEADER_BYTES = 64 * 1024
+
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+
+export function imageDimensions(data, mimeType)
+  const bytes = decodeHeaderBytes(data)
+  if !bytes then return undefined
+  const declaredPng = typeof mimeType === 'string' && mimeType.toLowerCase().includes('png')
+  if declaredPng
+    return readPngDimensions(bytes) ?? readJpegDimensions(bytes)
+  readJpegDimensions(bytes) ?? readPngDimensions(bytes)
+
+function decodeHeaderBytes(data)
+  if data instanceof Uint8Array
+    if data.length === 0 then return undefined
+    return Buffer.from(data.buffer, data.byteOffset, Math.min(data.length, MAX_HEADER_BYTES))
+  if typeof data !== 'string' || data.length === 0 then return undefined
+  // Trim to a whole base64 group so the bounded prefix decodes cleanly.
+  const maxChars = Math.ceil((MAX_HEADER_BYTES * 4) / 3)
+  const prefix = data.length > maxChars ? data.slice(0, maxChars - (maxChars % 4)) : data
+  const bytes = Buffer.from(prefix, 'base64')
+  bytes.length > 0 ? bytes : undefined
+
+function readPngDimensions(bytes)
+  // Signature, then a fixed-offset IHDR chunk whose first two fields are the
+  // dimensions. Any deviation means this is not a PNG we can read.
+  if bytes.length < 24 then return undefined
+  for [index, expected] of PNG_SIGNATURE.entries()
+    if bytes[index] !== expected then return undefined
+  if bytes.toString('latin1', 12, 16) !== 'IHDR' then return undefined
+  validDimensions(bytes.readUInt32BE(16), bytes.readUInt32BE(20))
+
+function readJpegDimensions(bytes)
+  if bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8 then return undefined
+  let offset = 2
+  // Walk the segment chain: the frame header can sit behind EXIF, ICC or
+  // comment segments, so a fixed offset is not safe.
+  while offset + 3 < bytes.length
+    const marker = bytes[offset + 1]
+    if bytes[offset] !== 0xff || marker === undefined then return undefined
+    if marker === 0xff
+      // Fill byte before the next marker.
+      offset += 1
+      continue
+    if marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)
+      // Standalone marker, no payload length follows.
+      offset += 2
+      continue
+    // EOI or the start of entropy-coded data: no frame header will appear.
+    if marker === 0xd9 || marker === 0xda then return undefined
+    const segmentLength = bytes.readUInt16BE(offset + 2)
+    if segmentLength < 2 then return undefined
+    if isStartOfFrame(marker)
+      // A frame header is length(2) + precision(1) + height(2) + width(2) +
+      // component count(1). A shorter declared length means the dimension bytes
+      // would be read from outside the segment, fabricating a size.
+      if segmentLength < 8 then return undefined
+      if offset + 9 >= bytes.length then return undefined
+      return validDimensions(bytes.readUInt16BE(offset + 7), bytes.readUInt16BE(offset + 5))
+    offset += 2 + segmentLength
+  undefined
+
+function isStartOfFrame(marker)
+  // SOF0..SOF15, excluding DHT (0xc4), JPG (0xc8) and DAC (0xcc).
+  marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc
+
+function validDimensions(width, height)
+  if Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0
+    return { width, height }
+  undefined

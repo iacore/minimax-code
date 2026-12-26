@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 
 import { and, asc, desc, eq, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 
@@ -13,11 +13,12 @@ import {
   type CronRunTriggerSource,
 } from '../contracts.js';
 import { changes, invalid, text, timestamp } from './definition.repository.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export class SqliteCronRunRepository implements CronRunRepository {
   constructor(
     private readonly db: AppDb,
-    private readonly generateId: () => string = randomUUID,
+    private readonly generateId: () => string = sequentialId,
   ) {}
 
   insertPendingManualForDefinition(

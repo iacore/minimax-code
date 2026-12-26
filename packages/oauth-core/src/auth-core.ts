@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 import { watchFile, unwatchFile } from 'node:fs';
 import { lstat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -39,6 +39,7 @@ import {
   type AuthState,
   type AuthStatus,
 } from './state-store.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const DEFAULT_AUTHORIZATION_LEASE_MS = 10 * 60 * 1_000;
 const DEFAULT_STATE_POLL_INTERVAL_MS = 250;
@@ -224,7 +225,7 @@ export class MCodeOAuthCore {
       options.sleep ?? ((durationMs) => new Promise((resolve) => setTimeout(resolve, durationMs)));
     this.authorizationLeaseMs = options.authorizationLeaseMs ?? DEFAULT_AUTHORIZATION_LEASE_MS;
     this.statePollIntervalMs = options.statePollIntervalMs ?? DEFAULT_STATE_POLL_INTERVAL_MS;
-    this.createLeaseId = options.createLeaseId ?? randomUUID;
+    this.createLeaseId = options.createLeaseId ?? sequentialId;
   }
 
   async getStatus(): Promise<AuthStatusSnapshot> {
@@ -757,7 +758,7 @@ export class MCodeOAuthCore {
       );
       assertLoginNotCancelled(signal);
       const generation = Math.max(state.generation, credential?.generation ?? 0) + 1;
-      const stored = credentialFromGrant(grant, generation, this.now(), randomUUID());
+      const stored = credentialFromGrant(grant, generation, this.now(), sequentialId());
       await this.options.credentialStore.put(this.options.namespace.credentialKey, stored);
       try {
         assertLoginNotCancelled(signal);
@@ -1012,7 +1013,7 @@ export class MCodeOAuthCore {
     current: { state: AuthState; credential: StoredCredential },
     options: { rejected?: boolean } = {},
   ): Promise<AccessTokenLease> {
-    const transactionId = randomUUID();
+    const transactionId = sequentialId();
     const refreshing: AuthState = {
       ...current.state,
       status: 'refreshing',
@@ -1238,7 +1239,7 @@ export class MCodeOAuthCore {
       {
         phase,
         file,
-        correlationId: state.refresh?.id ?? randomUUID(),
+        correlationId: state.refresh?.id ?? sequentialId(),
         generation: state.generation,
         refreshResponseSucceeded,
       },
@@ -1393,7 +1394,7 @@ function credentialFromGrant(
   grant: OAuthTokenGrant,
   generation: number,
   now: number,
-  loginEpoch: string = randomUUID(),
+  loginEpoch: string = sequentialId(),
 ): StoredCredential {
   const credential: StoredCredential = {
     schemaVersion: 1,

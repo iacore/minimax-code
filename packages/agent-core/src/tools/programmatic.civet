@@ -1,0 +1,63 @@
+import { createHash } from 'node:crypto'
+
+const PROGRAMMATIC_ERROR_RAW = Symbol.for('mavis.programmaticTool.errorRaw')
+const PROGRAMMATIC_ERROR_DATA = Symbol.for('mavis.programmaticTool.errorData')
+
+export function attachProgrammaticErrorRaw(error, raw)
+  if raw === undefined || error === null || typeof error !== 'object' then return false
+  if !Object.isExtensible(error) then return false
+  Object.defineProperty(error, PROGRAMMATIC_ERROR_RAW, {
+    value: raw,
+    enumerable: false,
+    configurable: true,
+  })
+  true
+
+export function readProgrammaticErrorRaw(error)
+  if error === null || typeof error !== 'object' then return undefined
+  Reflect.get(error, PROGRAMMATIC_ERROR_RAW)
+
+export function attachProgrammaticErrorData(error, data)
+  if error === null || typeof error !== 'object' || !Object.isExtensible(error) then return false
+  Object.defineProperty(error, PROGRAMMATIC_ERROR_DATA, {
+    value: data,
+    enumerable: false,
+    configurable: true,
+  })
+  true
+
+export function readProgrammaticErrorData(error)
+  if error === null || typeof error !== 'object' then return undefined
+  const data = Reflect.get(error, PROGRAMMATIC_ERROR_DATA)
+  data !== null && typeof data === 'object' && !Array.isArray(data) ? data : undefined
+
+export function withProgrammaticResult(result, programmatic)
+  ({ ...result, programmatic: { ...result.programmatic, ...programmatic } })
+
+// Module-private, so only code that calls recordImageEncodedContent can mark
+// content; a hook that returns its own array, or edits this one, is not marked.
+const encodedContent = new WeakMap()
+
+export function recordImageEncodedContent(source, output, images)
+  const sourceDigest = contentDigest(source)
+  const outputDigest = contentDigest(output)
+  if sourceDigest === undefined || outputDigest === undefined || images.length === 0 then return
+  encodedContent.set(output, { source: sourceDigest, output: outputDigest, images })
+
+export function readImageEncodedContent(finalContent, ownContentJson)
+  if ownContentJson === undefined || finalContent === null || typeof finalContent !== 'object'
+    return undefined
+  const record = encodedContent.get(finalContent)
+  if !record || record.source !== digest(ownContentJson) then return undefined
+  record.output === contentDigest(finalContent) ? record.images : undefined
+
+function contentDigest(content)
+  try
+    const json = JSON.stringify(content)
+    return json === undefined ? undefined : digest(json)
+  catch
+    // Cycles or BigInt: such content cannot be shown to be the encoder's.
+    return undefined
+
+function digest(json)
+  createHash('sha256').update(json).digest('hex')

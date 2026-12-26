@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { appendFileSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+
 
 import {
   LOCAL_SESSION_LEDGER_SCHEMA_VERSION,
@@ -35,6 +35,7 @@ import {
   recoverFailedLedgerAppendSync,
   runInTransaction,
 } from './ledger-append-recovery.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export { LocalSessionLedgerCommitUncertainError } from './ledger-append-recovery.js';
 
@@ -364,5 +365,5 @@ function defaultEventId(sessionId: string, kind: string, seq: number): string {
 }
 
 function randomSuffix(): string {
-  return randomUUID().replace(/-/g, '');
+  return sequentialId().replace(/-/g, '');
 }

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { z } from 'zod';
@@ -21,6 +21,7 @@ import {
   parseReviewCandidateCorrectionsXml,
   parseReviewCandidateXml,
 } from './candidate-xml.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const execFileAsync = promisify(execFile);
 
@@ -320,7 +321,7 @@ async function projectReviewFinding(
     }
     const blobRevision = await readGitBlobRevision(context.workspace, finding.target.path);
     return {
-      id: `annotation_${randomUUID()}`,
+      id: `annotation_${sequentialId()}`,
       priority: finding.priority,
       targetType: 'file',
       path: finding.target.path,
@@ -378,7 +379,7 @@ async function projectReviewFinding(
     endLine: target.endLine,
   });
   return {
-    id: `annotation_${randomUUID()}`,
+    id: `annotation_${sequentialId()}`,
     priority: finding.priority,
     targetType: 'line-range',
     path: target.path,

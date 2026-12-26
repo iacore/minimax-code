@@ -1,0 +1,33 @@
+export class SystemReminderRegistry
+  defaults = []
+  perFramework = new Map()
+
+  append(name, provider)
+    this.defaults.push({ name, fn: provider, critical: false })
+    this
+
+  appendCritical(name, provider)
+    this.defaults.push({ name, fn: provider, critical: true })
+    this
+
+  appendFor(frameworkType, name, provider)
+    let list = this.perFramework.get(frameworkType)
+    if !list
+      list = []
+      this.perFramework.set(frameworkType, list)
+    list.push({ name, fn: provider, critical: false })
+    this
+
+  appendCriticalFor(frameworkType, name, provider)
+    let list = this.perFramework.get(frameworkType)
+    if !list
+      list = []
+      this.perFramework.set(frameworkType, list)
+    list.push({ name, fn: provider, critical: true })
+    this
+
+  resolve(frameworkType)
+    [...this.defaults, ...(this.perFramework.get(frameworkType) ?? [])]
+
+  resolveCritical(frameworkType)
+    this.resolve(frameworkType).filter((np) => np.critical)

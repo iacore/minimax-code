@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 
 import { and, asc, eq, inArray, isNotNull, lte, sql } from 'drizzle-orm';
 
@@ -52,6 +52,7 @@ import {
 } from './policy.js';
 import { ensureQueueRowsReadyInTransaction } from './readiness.js';
 import { queueExecutionSource, queueRoutingProvenance } from '../routing.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const DEFAULT_CLAIM_LEASE_MS = 30_000;
 
@@ -68,8 +69,8 @@ class DrizzleQueueRepository implements QueueRepository {
 
   constructor(private readonly options: QueueRepositoryOptions) {
     this.nowMs = options.nowMs ?? Date.now;
-    this.makeId = options.makeId ?? ((prefix) => `${prefix}_${randomUUID()}`);
-    this.claimOwnerId = options.claimOwnerId?.trim() || `queue-claim:${randomUUID()}`;
+    this.makeId = options.makeId ?? ((prefix) => `${prefix}_${sequentialId()}`);
+    this.claimOwnerId = options.claimOwnerId?.trim() || `queue-claim:${sequentialId()}`;
     this.claimLeaseMs = positiveInteger(options.claimLeaseMs, DEFAULT_CLAIM_LEASE_MS);
     this.isClaimOwnerAlive = options.isClaimOwnerAlive ?? (() => true);
   }

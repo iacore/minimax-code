@@ -1,0 +1,128 @@
+/** Threshold above which a string is treated as an inline binary payload. */
+export const INLINE_BINARY_INLINE_THRESHOLD = 1024
+
+/**
+ * Decide whether a content block carries an inline binary payload that
+ * must NOT be serialised into the display wire envelope.
+ *
+ * Matches:
+ *   - `{ type: 'image' | 'video' | 'audio', data: <base64>, mimeType: '...' }`
+ *   - `{ type: 'file', data: <base64> }`
+ *   - Any block whose `data` field is a large base64-shaped string, even if
+ *     the `type` discriminator is missing — this catches future block kinds
+ *     that we have not enumerated explicitly.
+ */
+export function isInlineBinaryContentBlock(block)
+  if !block || typeof block !== 'object' then return false
+  const b = block
+  const type = typeof b.type === 'string' ? b.type : ''
+  const data = b.data
+  if typeof data !== 'string' then return false
+
+  if type === 'image' || type === 'video' || type === 'audio' || type === 'file'
+    return true
+
+  // Heuristic fallback: large base64-looking strings without a recognised
+  // type. Uses length + charset to avoid misclassifying normal prose.
+  if data.length >= INLINE_BINARY_INLINE_THRESHOLD && isLikelyBase64(data)
+    return true
+  return false
+
+const BASE64_CHARS_RE = /^[A-Za-z0-9+/_=\s-]+$/
+
+/**
+ * Conservative base64 detector. Allows URL-safe alphabet and whitespace so
+ * the heuristic also catches line-wrapped base64 the way pi sometimes emits.
+ */
+export function isLikelyBase64(input)
+  if !input.length then return false
+  // Sample the first 256 chars to avoid scanning multi-megabyte strings.
+  const sample = input.length > 256 ? input.slice(0, 256) : input
+  BASE64_CHARS_RE.test(sample)
+
+/**
+ * Return a deep-cloned `content` array with inline-binary blocks stripped.
+ *
+ * The clone uses `structuredClone` when available (Node 17+) and falls back
+ * to a JSON round-trip otherwise. The fallback is safe because every
+ * surviving block is plain JSON-serialisable data (text strings, mimeType,
+ * small metadata).
+ */
+export function stripInlineBinaryFromContent(content)
+  if !Array.isArray(content) then return content
+  const filtered = content.filter((block) => !isInlineBinaryContentBlock(block))
+  if filtered.length === content.length then return content
+  cloneStructured(filtered)
+
+/**
+ * Deep-clone a JSON-safe value. We need a clone (not in-place strip)
+ * because `tc.result` is the same object pi retains in its in-memory
+ * `messages` array.
+ */
+function cloneStructured(value)
+  const structuredCloneFn = globalThis.structuredClone
+  if typeof structuredCloneFn === 'function'
+    return structuredCloneFn(value)
+  JSON.parse(JSON.stringify(value))
+
+/**
+ * Produce a display-safe copy of a tool-call result envelope.
+ *
+ * Behaviour:
+ *   - `content[]` — inline-binary blocks removed (the rest pass through).
+ *   - everything else (`details`, `text`, `isError`, …) — preserved as-is
+ *     because none of it can ship megabytes.
+ *
+ * The input is never mutated.
+ */
+export function sanitizeToolResultForDisplay(raw)
+  if raw === undefined || raw === null then return raw
+  if typeof raw !== 'object' then return raw
+  const shape = raw
+  const stripped = stripInlineBinaryFromContent(shape.content)
+  if stripped === shape.content then return raw
+  return { ...raw, content: stripped }
+
+/**
+ * Wrap a `RuntimeToolCall` for serialisation into the wire-level
+ * `ToolCall` shape. Always returns a deep clone — pi retains the
+ * original `tc.result` reference inside the assistant turn's `messages`
+ * array, and a future maintainer must not be able to mutate that state
+ * by editing the display copy. The clone additionally strips inline
+ * binary blocks from the display-side `result.content`.
+ */
+export function sanitizeToolCallForDisplay(tc)
+  if tc.result === undefined
+    // No result to strip, but still clone so the caller can mutate the
+    // returned envelope without leaking back into pi's state.
+    return cloneStructured(tc)
+  const sanitisedResult = sanitizeToolResultForDisplay(tc.result)
+  cloneStructured({
+    ...tc,
+    result: sanitisedResult,
+  })
+
+/**
+ * Companion helper for legacy payloads that have already been
+ * JSON-stringified (the `tool_call_result_data` wire field). Parses,
+ * strips inline binary, re-serialises. Falls back to a length-capped
+ * placeholder when the payload is not valid JSON or carries raw binary
+ * outside the structured shape.
+ */
+export function sanitizeWireToolCallResultData(raw)
+  if typeof raw !== 'string' then return raw
+  if raw.length === 0 then return raw
+  // Quick reject: if the payload is not even wrapped as a JSON object, we
+  // cannot safely strip structured fields. Cap it instead so an opaque
+  // 4MB string cannot sneak through.
+  const firstNonWs = raw.trimStart()[0]
+  if firstNonWs !== '{' && firstNonWs !== '['
+    return raw.length > INLINE_BINARY_INLINE_THRESHOLD ? `<omitted:non-json ${raw.length} bytes>` : raw
+  let parsed
+  try
+    parsed = JSON.parse(raw)
+  catch
+    return raw.length > INLINE_BINARY_INLINE_THRESHOLD ? `<omitted:invalid-json ${raw.length} bytes>` : raw
+  const cleaned = sanitizeToolResultForDisplay(parsed)
+  if cleaned === parsed then return raw
+  JSON.stringify(cleaned)

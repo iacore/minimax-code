@@ -19,7 +19,7 @@ export interface FinishedPtcRun {
 
 /**
  * Re-enters a hung-up loop the way background-task delivery does: one steer
- * carrying a <ptc-finished> notice. The turn hangs up after scheduling PTC;
+ * carrying the finished-run notice. The turn hangs up after scheduling PTC;
  * only this event brings the results back.
  */
 export async function startConversationPtcDeliveryTurn(input: {
@@ -93,25 +93,15 @@ function ptcDeliveryIdentity(runs: readonly FinishedPtcRun[]): string {
 
 export function buildPtcFinishedPrompt(runs: readonly FinishedPtcRun[]): string {
   return [
-    '<ptc-finished>',
+    '<section>',
     'PTC programs scheduled earlier have finished in this conversation.',
     ...runs.map((run) => {
-      const description = run.description
-        ? ` description="${escapeXmlAttribute(run.description)}"`
-        : '';
-      const endedAt = run.endedAtMs === undefined ? '' : ` ended_at_ms="${run.endedAtMs}"`;
-      return `  <run run_id="${escapeXmlAttribute(run.runId)}" status="${run.status}"${description}${endedAt}/>`;
+      const description = run.description ? ` (${run.description})` : '';
+      const endedAt = run.endedAtMs === undefined ? '' : `, ended at ${run.endedAtMs} ms`;
+      return `- run_id=${run.runId} status=${run.status}${description}${endedAt}`;
     }),
     'Use each run_id to read the delivered result, then report what matters to the user as a normal assistant reply in this conversation.',
     'Do not mention this internal notice unless it is necessary to explain the results.',
-    '</ptc-finished>',
+    '</section>',
   ].join('\n');
-}
-
-function escapeXmlAttribute(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('"', '&quot;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;');
 }

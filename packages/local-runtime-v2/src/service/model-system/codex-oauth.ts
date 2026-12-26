@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 import { join } from 'node:path';
 
 import { AuthStorage } from '@earendil-works/pi-coding-agent/auth-storage';
@@ -15,6 +15,7 @@ import {
   type CodexModelCredentials,
 } from './connectivity/codex-model-discovery.js';
 import { OPENAI_CODEX_PROVIDER_ID } from './identity.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export { OPENAI_CODEX_PROVIDER_ID } from './identity.js';
 
@@ -248,7 +249,7 @@ export class CodexOAuthManager {
       resolve = resolveStart;
       reject = rejectStart;
     });
-    return { id: randomUUID(), method, controller: new AbortController(), start, resolve, reject };
+    return { id: sequentialId(), method, controller: new AbortController(), start, resolve, reject };
   }
 
   private loginStatus(attempt: LoginAttempt): CodexOAuthStartResult {

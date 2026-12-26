@@ -1,0 +1,45 @@
+const MAX_EVIDENCE_CHARS = 200_000
+
+/**
+ * Find demonstrable reuse, not semantic relevance. Match substantive lines
+ * and complete clauses after excluding code, links and standalone values.
+ * Index all competing evidence once so shared text cannot attribute every hit.
+ * Callers only use these IDs for Web sources; App/File policies stay separate.
+ */
+export function collectUsedWebEvidenceIds(answer: string, evidenceById)
+  lineOwners := new Map()
+  clauseOwners := new Map()
+  for [id, evidence] of evidenceById
+    bounded := comparableProse(evidence)
+    for line of bounded.split(/\r?\n/u)
+      candidate := line.trim()
+      if isSubstantiveText(candidate)
+        addOwner(lineOwners, candidate, id)
+    for clause of comparableClauses(bounded)
+      addOwner(clauseOwners, clause, id)
+  used := new Set()
+  answerProse := comparableProse(answer)
+  for [line, owner] of lineOwners
+    if owner && answerProse.includes(line)
+      used.add(owner)
+  for clause of comparableClauses(answerProse)
+    owner := clauseOwners.get(clause)
+    if owner
+      used.add(owner)
+  return used
+
+function addOwner(owners, text: string, id: string): void
+  if !owners.has(text)
+    owners.set(text, id)
+  else if owners.get(text) !== id
+    owners.set(text, null)
+
+function comparableProse(text: string): string
+  return text.slice(0, MAX_EVIDENCE_CHARS).normalize('NFKC').replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/gu, '\n').replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/giu, '\n').replace(/<\/?(?:p|div|li|br|h[1-6])\b[^>]*>/giu, '\n').replace(/<[^>]*>/gu, '').replace(/!?\[[^\]\n]*\]\([^\n)]*\)/gu, '').replace(/https?:\/\/[^\s<>]+/giu, '')
+
+function comparableClauses(text: string): string[]
+  return text.split(/[\n。！？；，!?;]+|,(?!\d)|\.(?=\s|$)/u).map((clause) => clause.trim().replace(/^(?:[-+*]|\d+[.)]|#{1,6}|>)\s+/u, '')).map((clause) => clause.replace(/[*_`]/gu, '').trim()).map((clause) => /\p{Script=Han}/u.test(clause) ? clause.replace(/\s+/gu, '') : clause.replace(/\s+/gu, ' ')).filter(isSubstantiveText)
+
+function isSubstantiveText(text: string): boolean
+  hanCount := text.match(/\p{Script=Han}/gu)?.length ?? 0
+  return text.length <= 500 && (hanCount >= 7 || (hanCount === 0 && text.length >= 24 && (text.match(/\p{L}{2,}/gu)?.length ?? 0) >= 4))

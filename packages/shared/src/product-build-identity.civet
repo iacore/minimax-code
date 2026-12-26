@@ -1,0 +1,29 @@
+export function resolveProductBuildIdentity(options = {})
+  isInternalBuild := options.internalBuild === true
+  isInsideBuild := options.insideBuild === true
+
+  if isInternalBuild && isInsideBuild
+    throw new Error('A product build cannot be both internal and inside')
+
+  buildEnv := normalizeProductBuildEnvironment(options.buildEnv)
+  variant := isInsideBuild ? 'inside' : isInternalBuild ? 'internal' : 'standard'
+
+  return {
+    buildEnv,
+    variant,
+    isDev: buildEnv === 'dev',
+    isTest: buildEnv === 'test',
+    isStaging: buildEnv === 'staging',
+    isProd: buildEnv === 'prod',
+    isInternalBuild,
+    isInsideBuild,
+  }
+
+export function normalizeProductBuildEnvironment(buildEnv: string | undefined)
+  if buildEnv === 'development'
+    return 'dev'
+  if buildEnv === 'production'
+    return 'prod'
+  if buildEnv === 'dev' || buildEnv === 'test' || buildEnv === 'staging' || buildEnv === 'prod'
+    return buildEnv
+  return undefined

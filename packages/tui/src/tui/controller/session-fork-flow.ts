@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 
 import type {
   TuiMessage,
@@ -6,6 +6,7 @@ import type {
   TuiSessionForkPort,
   TuiSessionPort,
 } from '../../runtime/port.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const FORK_HISTORY_PAGE_SIZE = 100;
 const MAX_FORK_HISTORY_PAGES = 100;
@@ -56,7 +57,7 @@ export class TuiSessionForkFlow {
       const result = await forkSession.call(this.options.runtime, {
         sessionId: source.sessionId,
         assistantMessageId,
-        clientRequestId: (this.options.createRequestId ?? randomUUID)(),
+        clientRequestId: (this.options.createRequestId ?? sequentialId)(),
         useSuggestedTitle: true,
         createIsolatedWorktree: false,
       });

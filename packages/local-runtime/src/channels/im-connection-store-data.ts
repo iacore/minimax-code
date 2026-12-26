@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 
 import type { ChannelPlatform } from './route-api.js';
 import {
@@ -19,6 +19,7 @@ import {
   type LocalImConversation,
   type LocalImPhysicalBinding,
 } from './im-connection-types.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export {
   invalidImStorage,
@@ -312,5 +313,5 @@ function readMessageFilters(
 }
 
 export function newImEntityId(kind: string): string {
-  return `${kind}_${randomUUID()}`;
+  return `${kind}_${sequentialId()}`;
 }

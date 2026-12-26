@@ -1,0 +1,39 @@
+/**
+ * data: URL helpers. Moved verbatim from the UI's `utils/data-url.ts` so the
+ * shared asset-markup parser can classify media sources without a UI
+ * dependency. The UI module re-exports from here; do not fork another copy.
+ */
+export function isDataUrl(value: string): boolean
+  value.trim().startsWith('data:')
+
+function decodeBase64Utf8(value: string): string
+  if typeof globalThis.atob !== 'function'
+    throw new Error('Base64 decoding is not available in this environment.')
+
+  binary := globalThis.atob(value)
+  bytes := Uint8Array.from(binary, (character) => character.charCodeAt(0))
+  new TextDecoder().decode(bytes)
+
+export function parseDataUrlSource(value: string)
+  if !isDataUrl(value)
+    return null
+
+  commaIndex := value.indexOf(',')
+  if commaIndex < 0
+    return null
+
+  metadata := value.slice(5, commaIndex)
+  payload := value.slice(commaIndex + 1)
+  isBase64 := metadata.endsWith(';base64')
+  mimeType := (isBase64 ? metadata.slice(0, -7) : metadata).split(';')[0] || 'text/plain'
+
+  if mimeType.startsWith('image/')
+    return { mimeType, content: value }
+
+  try
+    return {
+      mimeType,
+      content: isBase64 ? decodeBase64Utf8(payload) : decodeURIComponent(payload),
+    }
+  catch
+    return null

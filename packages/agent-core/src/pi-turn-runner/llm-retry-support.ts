@@ -5,6 +5,7 @@
  * sleep. Kept apart so the retry loop stays readable.
  */
 import type { StreamFn } from '@earendil-works/pi-agent-core';
+import { sequentialId } from '@mavis/shared/sequential-id';
 import type {
   AssistantMessage,
   AssistantMessageEvent,
@@ -876,10 +877,7 @@ export function asError(value: unknown): Error {
 }
 
 export function defaultCallId(): string {
-  return (
-    globalThis.crypto?.randomUUID?.() ??
-    `llm-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
-  );
+  return sequentialId();
 }
 
 /**

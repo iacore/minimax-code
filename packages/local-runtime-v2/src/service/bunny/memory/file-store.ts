@@ -1,5 +1,5 @@
 import { resolveBunnyHomeDir } from '@mavis/shared/local-runtime-paths';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { GLOBAL_SCOPE_KEY, MemoryScopeMutationCoordinator } from '../../memory-system/index.js';
@@ -36,6 +36,7 @@ import {
   BunnyMemoryStateError,
   assertEntriesFit,
 } from './validation.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 interface StoreState {
   baseline: string;
@@ -262,7 +263,7 @@ export class BunnyMemoryFileStore {
   }
   private async saveState(state: StoreState): Promise<void> {
     const path = join(resolveBunnyHomeDir(this.dataDir), STATE_FILE);
-    const temp = `${path}.${randomUUID()}`;
+    const temp = `${path}.${sequentialId()}`;
     await writeFile(temp, JSON.stringify(state));
     await rename(temp, path);
   }
@@ -352,7 +353,7 @@ export class BunnyMemoryFileStore {
     const fitted = fitWritten(files['MEMORY.md']!, written);
     files['MEMORY.md'] = fitted.text;
     const archive = await this.readArchive();
-    const next = `${this.root}.next-${randomUUID()}`;
+    const next = `${this.root}.next-${sequentialId()}`;
     const backup = `${this.root}.previous`;
     let published = false;
     await mkdir(join(next, 'daily'), { recursive: true });
@@ -594,7 +595,7 @@ export class BunnyMemoryFileStore {
     await this.saveState({ ...state, lastLintMs: this.nowMs(), manualEdits: '' });
   }
   async createWorkDir(files: MemoryFiles): Promise<string> {
-    const work = join(dirname(this.root), `.memory-work-${randomUUID()}`);
+    const work = join(dirname(this.root), `.memory-work-${sequentialId()}`);
     await mkdir(join(work, 'daily'), { recursive: true });
     for (const [name, text] of Object.entries(files)) await writeFile(join(work, name), text);
     return work;

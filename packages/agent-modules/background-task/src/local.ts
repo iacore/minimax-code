@@ -1,5 +1,6 @@
-import { randomUUID } from 'node:crypto';
+
 import { TERMINAL_TASK_STATUSES } from './status.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export { TERMINAL_TASK_STATUSES } from './status.js';
 
@@ -239,7 +240,7 @@ export class InvalidTaskStatusTransitionError extends BackgroundTaskError {
 }
 
 export function createBackgroundTaskId(): string {
-  return `bg_${randomUUID()}`;
+  return `bg_${sequentialId()}`;
 }
 
 export function isTerminalTaskStatus(status: BackgroundTaskStatus): boolean {

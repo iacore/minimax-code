@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 import {
   chmodSync,
   existsSync,
@@ -16,6 +16,7 @@ import {
   readMcodePrefixPackageMetadata,
   type McodePrefixPackageMetadata,
 } from './prefix-update.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const RELEASES_DIRECTORY = 'releases';
 const CURRENT_FILE = 'current';
@@ -55,7 +56,7 @@ export function createMcodeVersionedPrefixStagingPrefix(
   return platformPath.join(
     activePrefix,
     RELEASES_DIRECTORY,
-    `.staging-${version}-${process.pid}-${randomUUID()}`,
+    `.staging-${version}-${process.pid}-${sequentialId()}`,
   );
 }
 
@@ -66,7 +67,7 @@ export function prepareMcodeVersionedPrefixStaging(stagingPrefix: string): void 
 export function acquireMcodeVersionedPrefixUpdateLock(activePrefix: string): () => void {
   const lockDirectory = path.join(activePrefix, UPDATE_LOCK_DIRECTORY);
   mkdirSync(lockDirectory, { recursive: true, mode: 0o700 });
-  const claimName = `${String(process.pid)}-${randomUUID()}.claim`;
+  const claimName = `${String(process.pid)}-${sequentialId()}.claim`;
   const claimFile = path.join(lockDirectory, claimName);
   writeFileSync(claimFile, 'choosing\n', { flag: 'wx', mode: 0o600 });
   try {
@@ -120,7 +121,7 @@ export function activateMcodeVersionedPrefixInstall(
   let releasePrefix = platformPath.join(releasesRoot, releaseKey);
   if (existsSync(releasePrefix)) {
     // Never select bytes that did not pass this update attempt's full staging validation.
-    releaseKey = `${activation.expectedVersion}-repair-${randomUUID()}`;
+    releaseKey = `${activation.expectedVersion}-repair-${sequentialId()}`;
     releasePrefix = platformPath.join(releasesRoot, releaseKey);
   }
   renameSync(activation.stagingPrefix, releasePrefix);
@@ -427,7 +428,7 @@ function writeVersionedInstallReceipt(
 }
 
 function writeAtomicText(file: string, contents: string, mode: number): void {
-  const temporaryFile = `${file}.tmp-${process.pid}-${randomUUID()}`;
+  const temporaryFile = `${file}.tmp-${process.pid}-${sequentialId()}`;
   mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   try {
     writeFileSync(temporaryFile, contents, { mode });

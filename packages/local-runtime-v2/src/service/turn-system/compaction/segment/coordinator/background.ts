@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 
@@ -14,6 +14,7 @@ import {
 import { traceSegmentCompaction, type SegmentCompactionTrigger } from '../trace.js';
 import { scheduleIdleTrace } from '../idle-trace.js';
 import type { SegmentCoordinatorCore, SessionState } from './core.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 /**
  * 10.3: idle is traced at 90% of the route's prompt-cache lifetime. The only
@@ -166,7 +167,7 @@ export class SegmentBackgroundCompaction {
       const generated = await generateRebuild({
         ports: this.core.ports,
         sessionId,
-        compactionId: `bunny_${randomUUID()}`,
+        compactionId: `bunny_${sequentialId()}`,
         trigger,
         segmentId: current.segmentId,
         records: current.records,

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import {
   mkdir,
   open,
@@ -15,6 +15,7 @@ import type { Dirent, Stats } from 'node:fs';
 import { join } from 'node:path';
 
 import type { DatabaseClient } from './client.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 /** Directory of pre-migration database backups, relative to dataDir. */
 const BACKUP_DIRECTORY = join('v2', 'sqlite', 'backups');
@@ -151,7 +152,7 @@ export async function createDatabaseBackupIfPending(
   if (!campaign) return { created: false };
 
   const createdAtMs = Date.now();
-  const backupId = randomUUID();
+  const backupId = sequentialId();
   const fileName = `${BACKUP_FILE_PREFIX}-${createdAtMs}-${backupId}.sqlite`;
   let resolvedDataDir: string | undefined;
   let destinationPath: string | undefined;

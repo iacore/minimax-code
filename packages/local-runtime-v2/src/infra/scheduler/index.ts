@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 
 import { Cron } from 'croner';
 import { eq, sql } from 'drizzle-orm';
@@ -9,6 +9,7 @@ import {
   type SchedulerJobSchedule,
   type SchedulerJobState,
 } from '../db/schema/scheduler.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export type Schedule = SchedulerJobSchedule;
 
@@ -144,7 +145,7 @@ export class Scheduler {
     if (!handler) throw new Error(`scheduler handler is not registered: ${handlerKey}`);
     this.requireStarted();
     const normalized = normalizeSchedule(schedule, this.nowMs(), false);
-    const schedulerId = randomUUID();
+    const schedulerId = sequentialId();
     const now = this.nowMs();
     const record: JobRecord = {
       schedulerId,

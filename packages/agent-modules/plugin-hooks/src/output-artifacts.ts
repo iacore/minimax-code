@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { lstat, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +8,7 @@ import type {
   PluginHookDecision,
   PluginHookEventInput,
 } from './contracts.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const COMPATIBLE_OUTPUT_STRING_LIMIT = 10_000;
 const CODEX_DEFAULT_ADDITIONAL_CONTEXT_TOKEN_LIMIT = 2_500;
@@ -133,7 +134,7 @@ async function spillOversizedHookText(
 ): Promise<string> {
   if (!exceedsTextLimit(value, limit)) return value;
   const directory = artifactDirectory(handler, sessionId);
-  const path = join(directory, `${randomUUID()}-${safeName(label)}.txt`);
+  const path = join(directory, `${sequentialId()}-${safeName(label)}.txt`);
   const footer = `\n\nFull hook output saved to: ${path}`;
   try {
     startupGc ??= garbageCollectManagedArtifacts();

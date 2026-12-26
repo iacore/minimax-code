@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -20,6 +20,7 @@ import {
 import { discoverAffectedLedgerSessions } from './agent-name-conflict-migration-runtime.js';
 import { resolveV2DirectoryContract } from '../layout/v2-paths.js';
 import { resolveV2SessionArtifactPathsSync } from '../layout/v2-session-artifacts.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const ROOT_AGENT_DEFINITION_FILE = 'agent.md';
 const UNREADABLE_ROOT_AGENT_DEFINITION_MARKER_FILE = `${ROOT_AGENT_DEFINITION_FILE}.unreadable.json`;
@@ -246,7 +247,7 @@ function rootAgentDefinitionAccessFailure(
 
 function backupSqlite(db: DatabaseLike, target: string): void {
   if (fs.existsSync(target)) return;
-  const temporary = `${target}.tmp-${process.pid}-${randomUUID()}`;
+  const temporary = `${target}.tmp-${process.pid}-${sequentialId()}`;
   fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
   try {
     db.prepare('VACUUM INTO ?').run(temporary);

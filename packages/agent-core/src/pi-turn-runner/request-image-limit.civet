@@ -1,0 +1,218 @@
+export const DEFAULT_MAX_IMAGES_PER_REQUEST = 20
+
+/** Normalize a configured image ceiling; anything but a positive integer is ignored. */
+export function normalizeMaxImagesPerRequest(value)
+  let parsed = Number.NaN
+  if typeof value === 'number'
+    parsed = value
+  else if typeof value === 'string' && value.trim()
+    parsed = Number(value)
+  Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined
+
+const KNOWN_HOST_IMAGE_LIMITS = new Map([
+  // Mistral Vision FAQ (docs.mistral.ai/capabilities/vision): "The maximum number
+  // images per request via API is 8."
+  ['api.mistral.ai', 8],
+])
+
+/** Known image ceiling for a first-party API base URL, if it is below the default. */
+export function knownMaxImagesPerRequestForBaseUrl(baseUrl)
+  if !baseUrl then return undefined
+  try
+    return KNOWN_HOST_IMAGE_LIMITS.get(new URL(baseUrl).hostname.toLowerCase())
+  catch
+    return undefined
+
+/** Image ceiling for requests to `model`: its declared limit, else the default. */
+export function resolveMaxImagesPerRequest(model)
+  const declared = normalizeMaxImagesPerRequest(model?.maxImagesPerRequest)
+  declared ?? DEFAULT_MAX_IMAGES_PER_REQUEST
+
+export function limitRequestImages(messages, maxImages)
+  const limit = Math.max(0, Math.floor(maxImages))
+  const images = listRequestImages(messages)
+  if images.length <= limit then return { messages: [...messages], omittedCount: 0 }
+  const omitted = new Set(images.slice(0, images.length - limit).map((image) => image.key))
+  const replacement = (image) => omitted.has(image.key) ? omittedImageText(limit, image.path) : undefined
+  return {
+    messages: replaceRequestImages(messages, replacement),
+    omittedCount: omitted.size,
+  }
+
+/**
+ * Every image block of `messages` (user messages and tool results), oldest
+ * first, with the file each one came from when the attachment reminder or the
+ * producing tool call names it.
+ */
+export function listRequestImages(messages)
+  const toolCallPaths = collectToolCallPaths(messages)
+  const images = []
+  let messageIndex = 0
+  for agentMessage of messages
+    const message = agentMessage
+    const count = imageBlockCount(message)
+    if count !== 0
+      const paths = imagePathsForMessage(message, count, toolCallPaths)
+      let imageIndex = 0
+      let blockIndex = 0
+      for block of message.content
+        if isImageBlock(block)
+          const data = block.data
+          const mimeType = block.mimeType
+          const path = paths[imageIndex]
+          imageIndex += 1
+          images.push({
+            key: `${messageIndex}:${blockIndex}`,
+            messageIndex,
+            blockIndex,
+            role: message.role,
+            base64Bytes: typeof data === 'string' ? data.length : 0,
+            ...(typeof mimeType === 'string' ? { mimeType } : {}),
+            ...(path ? { path } : {}),
+          })
+        blockIndex += 1
+    messageIndex += 1
+  return images
+
+/**
+ * Replace each image block for which `replacement` returns text with that
+ * text block. Messages without a replaced image keep their identity.
+ */
+export function replaceRequestImages(messages, replacement)
+  const texts = new Map()
+  for image of listRequestImages(messages)
+    const text = replacement(image)
+    if text !== undefined
+      texts.set(image.key, text)
+  if texts.size === 0 then return [...messages]
+  const out = []
+  let messageIndex = 0
+  for message of messages
+    const blocks = message.content
+    if !Array.isArray(blocks)
+      out.push(message)
+    else
+      let changed = false
+      const content = []
+      let blockIndex = 0
+      for block of blocks
+        const text = texts.get(`${messageIndex}:${blockIndex}`)
+        if text === undefined
+          content.push(block)
+        else
+          changed = true
+          content.push({ type: 'text', text })
+        blockIndex += 1
+      out.push(changed ? { ...message, content } : message)
+    messageIndex += 1
+  return out
+
+function omittedImageText(limit, path)
+  const scope = `this request keeps only the ${limit} most recent images`
+  if path
+    return `[Earlier image omitted: ${scope}. Original file: ${path}]`
+  return `[Earlier image omitted: ${scope}.]`
+
+function isImageBlock(block)
+  Boolean(block) && typeof block === 'object' && block.type === 'image'
+
+function textOf(block)
+  if !block || typeof block !== 'object' then return undefined
+  const type = block.type
+  const text = block.text
+  type === 'text' && typeof text === 'string' ? text : undefined
+
+function imageBlockCount(message)
+  if !Array.isArray(message.content) then return 0
+  let count = 0
+  for block of message.content
+    if isImageBlock(block) then count += 1
+  return count
+
+const ATTACHMENT_TAG_OPEN = '<attachment'
+const PATH_ARGUMENT_KEYS = ['path', 'file_path', 'filePath']
+
+function imagePathsForMessage(message, imageCount, toolCallPaths)
+  if message.role === 'toolResult'
+    const path = toolCallPaths.get(message.toolCallId)
+    return imageCount === 1 && path ? [path] : []
+  if message.role !== 'user' || !Array.isArray(message.content) then return []
+  // Attachment reminders list every attachment of the message in order; inline
+  // images are the ones sent as image blocks. Only trust the mapping when the
+  // counts agree, otherwise fall back to a placeholder without a path.
+  const inlineImagePaths = []
+  for block of message.content
+    const text = textOf(block)
+    if text === undefined then continue
+    for attributes of attachmentTagAttributes(text)
+      const path = attributes.get('path')
+      if attributes.get('inline') !== 'true' || !path then continue
+      const kind = attributes.get('kind')
+      const mime = attributes.get('mime') ?? ''
+      if kind === 'image' || (kind === undefined && mime.startsWith('image/'))
+        inlineImagePaths.push(path)
+  return inlineImagePaths.length === imageCount ? inlineImagePaths : []
+
+function collectToolCallPaths(messages)
+  const paths = new Map()
+  for message of messages
+    if message.role !== 'assistant' || !Array.isArray(message.content) then continue
+    for block of message.content
+      if !block || typeof block !== 'object' || block.type !== 'toolCall' || !block.arguments || typeof block.arguments !== 'object'
+        continue
+      for key of PATH_ARGUMENT_KEYS
+        const value = block.arguments[key]
+        if typeof value === 'string' && value.trim()
+          paths.set(block.id, value.trim())
+          break
+  return paths
+
+/**
+ * Attributes of each `<attachment …>` tag in `text`. A linear scan rather than
+ * a regular expression, because message text is user-controlled and nested
+ * quantifiers over it can backtrack polynomially.
+ */
+function attachmentTagAttributes(text)
+  const tags = []
+  let from = 0
+  while true
+    const start = text.indexOf(ATTACHMENT_TAG_OPEN, from)
+    if start < 0 then break
+    const end = text.indexOf('>', start)
+    // No later tag can be closed either.
+    if end < 0 then break
+    const next = text.charAt(start + ATTACHMENT_TAG_OPEN.length)
+    if next === '>' || next === '/' || /\s/u.test(next)
+      tags.push(parseTagAttributes(text.slice(start + ATTACHMENT_TAG_OPEN.length, end)))
+    from = end + 1
+  return tags
+
+function parseTagAttributes(source)
+  const attributes = new Map()
+  let position = 0
+  while position < source.length
+    const equals = source.indexOf('="', position)
+    if equals < 0 then break
+    const close = source.indexOf('"', equals + 2)
+    if close < 0 then break
+    let nameStart = equals
+    while nameStart > position && isAttributeNameChar(source.charCodeAt(nameStart - 1))
+      nameStart -= 1
+    if nameStart < equals
+      attributes.set(
+        source.slice(nameStart, equals),
+        unescapeAttribute(source.slice(equals + 2, close)),
+      )
+    position = close + 1
+  return attributes
+
+/** `[a-z_]`, matching the attribute names the attachment reminder writes. */
+function isAttributeNameChar(code)
+  (code >= 97 && code <= 122) || code === 95
+
+function unescapeAttribute(value)
+  let out = value.replaceAll('&quot;', '"')
+  out = out.replaceAll('&lt;', '<')
+  out = out.replaceAll('&gt;', '>')
+  out = out.replaceAll('&amp;', '&')
+  return out

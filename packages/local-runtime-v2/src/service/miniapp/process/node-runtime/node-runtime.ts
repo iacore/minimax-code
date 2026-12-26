@@ -1,5 +1,5 @@
 import { spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import os from 'node:os';
@@ -30,6 +30,7 @@ import {
   MiniAppNodeRuntimeError,
   runnerFailure,
 } from './node-runtime-startup-error.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const LOOPBACK_HOST = '127.0.0.1' as const;
 const PORT_MIN = 49_152;
@@ -788,7 +789,7 @@ function resolveOptions(options: NodeRuntimeOptions): ResolvedOptions {
       await mkdir(directory, { recursive: true });
     },
     resolveRealPath: realpath,
-    makeStartupToken: randomUUID,
+    makeStartupToken: sequentialId,
     nowMs: Date.now,
     wait: defaultWait,
     runnerStartTimeoutMs: 10_000,

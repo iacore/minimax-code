@@ -1,0 +1,50 @@
+export const TURN_TERMINATING_TOOL_RESULT_DETAIL = 'terminates_turn'
+export const TURN_STOPPING_TOOL_RESULT_DETAIL = 'stops_turn'
+
+export function isTurnStoppingToolResultDetails(details)
+  if !isRecord(details) then return false
+  details[TURN_STOPPING_TOOL_RESULT_DETAIL] === true
+
+export function isTurnTerminatingToolResultDetails(details)
+  if !isRecord(details) then return false
+  details[TURN_TERMINATING_TOOL_RESULT_DETAIL] === true
+
+export function isTurnClosedByTerminatingTools(assistant, toolResults)
+  if !isRecord(assistant) || assistant.role !== 'assistant' || !Array.isArray(assistant.content)
+    return false
+  const callIds = []
+  for block of assistant.content
+    if isRecord(block) && block.type === 'toolCall' && typeof block.id === 'string'
+      callIds.push(block.id)
+  const resultOf = (id) =>
+    toolResults.find((result) => isRecord(result) && result.toolCallId === id)
+  const results = callIds.map(resultOf)
+  const terminating = (result) => isTurnTerminatingToolResultDetails(result?.details)
+  // A result that stopped the run closes the batch only when nothing in it waits for the user.
+  const waits = results.some(
+    (result) => isRecord(result?.details) && result.details.waiting_for_user === true,
+  )
+  return (
+    callIds.length > 0 &&
+    (results.every(terminating) ||
+      (!waits &&
+        results.some(
+          (result) => terminating(result) && isTurnStoppingToolResultDetails(result?.details),
+        )))
+  )
+
+export function isTurnClosedByTerminatingToolsAt(messages, index)
+  const assistant = messages[index]
+  if !isRecord(assistant) || assistant.role !== 'assistant' then return false
+  const toolResults = []
+  let next = index + 1
+  while next < messages.length
+    const message = messages[next]
+    if !isRecord(message) || message.role !== 'toolResult'
+      break
+    toolResults.push(message)
+    next += 1
+  isTurnClosedByTerminatingTools(assistant, toolResults)
+
+function isRecord(value)
+  typeof value === 'object' && value !== null && !Array.isArray(value)

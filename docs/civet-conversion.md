@@ -49,8 +49,22 @@ Verified against the current compiler. Work around them; do not rely on them.
   — put the generic signature in `foo.d.ts`, or annotate a const with a
   generic function type: `const f: <T>(x: T) => T = (x: any) => x`. Generic
   interfaces and type aliases are fine.
-- `x as Map<string, number>` (generic cast) and `satisfies` — cast to a
-  non-generic type or through `as unknown`.
+- `x as Map<string, number>` (generic cast), `satisfies`, and `as const` —
+  cast to a non-generic type or through `as unknown`; put `as const` tuples
+  in the `.d.ts`.
+- `class X extends Y` in indentation form — use the brace form.
+- Object property values cannot start on the next line; computed keys
+  (`{ [k]: v }`) fail.
+- `export { x } from './mod'` miscompiles to `from('./mod')` — import then
+  export, or re-export with `export *`.
+- Implicit returns are not inserted inside `try`/`catch` blocks — write an
+  explicit `return`.
+- `ident / ident` at statement start can misparse as a regex — parenthesize
+  the numerator or hoist it into a `const`.
+- An indented arrow body that starts with a bare identifier call (`foo(x)`)
+  fails — use a `function` declaration or a member expression.
+- Regex escapes are preserved verbatim, but a missing backslash is not
+  diagnosed: copy regex literals from the original source when converting.
 
 ## Style
 

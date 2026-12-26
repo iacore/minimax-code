@@ -220,7 +220,7 @@ function buildPtcCatalog(
   // (the pilot lost three turns that way). Catalog order matches the run_code SDK.
   const childToolNames = listedChildTools.map((tool) => tool.def.name);
   const reminder = [
-    'PTC is enabled for this turn. Use run_code with await tools.<name>(args) for eligible ordinary tools and explicitly return a JSON result. Keep the visible control tools as direct calls. Do not call run_code from inside run_code. A fenced ```ptc block inside your reasoning runs as a run_code program the moment the fence closes — even mid-reasoning. The runtime interrupts the reasoning right after each fence closes (you do not need to finish the trace; that saves tokens), the turn ends, and the loop hangs up — nothing waits. PTC blocks already scheduled keep running detached, and their results re-enter the loop as <ptc-finished> events, as do Ask answers, background-task finishes and cairnd pushes. Multiple PTC blocks run concurrently, so schedule every independent call as early as you can instead of waiting for earlier results.',
+    'PTC is enabled for this turn. Call run_code to run JavaScript that calls the other tools as await tools.<name>(args), and return a JSON result. Keep the visible control tools as direct calls; do not call run_code from inside run_code. A fenced ```ptc block in your reasoning runs as a run_code program when the fence closes. Put independent calls in one Promise.all so they run concurrently.',
     ...(childToolNames.length > 0
       ? [
           `These tools are only callable inside run_code in this turn: ${childToolNames.join(', ')}.`,

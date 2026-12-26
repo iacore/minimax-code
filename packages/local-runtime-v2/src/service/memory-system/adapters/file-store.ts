@@ -1,9 +1,10 @@
-import { randomUUID } from 'node:crypto';
+
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { lstat, mkdir, open, readdir, readFile, rename, rm, unlink } from 'node:fs/promises';
 import { basename, dirname, join, relative, sep } from 'node:path';
 
 import type { MemoryFileStore, ScopeKey } from '../contracts.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const SAFE_NAME_RE = /^[A-Za-z0-9_-]+$/;
 const SAFE_FILE_NAME_RE = /^[A-Za-z0-9_-]+\.md$/;
@@ -214,7 +215,7 @@ export class MemoryFileStoreImpl implements MemoryFileStore {
     files: readonly { readonly fileName: string; readonly markdown: string }[],
   ): Promise<string> {
     assertSafeScopeKey(scopeKey);
-    const workDir = join(this.memoriesRoot, 'tmp', `${scopeKey}-${randomUUID()}`);
+    const workDir = join(this.memoriesRoot, 'tmp', `${scopeKey}-${sequentialId()}`);
     await assertSafePath(this.dataDir, workDir);
     await mkdir(workDir, { recursive: true });
     for (const file of files) {
@@ -254,7 +255,7 @@ export class MemoryFileStoreImpl implements MemoryFileStore {
     this.assertWorkdirPath(workDir);
     const target = this.checkpointDir(scopeKey);
     // 先在同级的点号目录里写全，再整体改名：读取方要么看到完整草稿，要么看不到。
-    const staging = join(this.checkpointRoot(), `.${scopeKey}-${randomUUID()}`);
+    const staging = join(this.checkpointRoot(), `.${scopeKey}-${sequentialId()}`);
     await assertSafePath(this.dataDir, target);
     await assertSafePath(this.dataDir, staging);
     await mkdir(staging, { recursive: true });
@@ -287,7 +288,7 @@ export class MemoryFileStoreImpl implements MemoryFileStore {
     assertSafeScopeKey(scopeKey);
     const target = this.checkpointDir(scopeKey);
     const source = join(target, CHECKPOINT_WORKDIR);
-    const workDir = join(this.memoriesRoot, 'tmp', `${scopeKey}-${randomUUID()}`);
+    const workDir = join(this.memoriesRoot, 'tmp', `${scopeKey}-${sequentialId()}`);
     await assertSafePath(this.dataDir, source);
     await assertSafePath(this.dataDir, workDir);
     await mkdir(dirname(workDir), { recursive: true });
@@ -373,7 +374,7 @@ export class MemoryFileStoreImpl implements MemoryFileStore {
     if (current !== '') return false;
     const tmp = join(
       dirname(userPath),
-      `.${basename(userPath)}.${process.pid}.${randomUUID()}.tmp`,
+      `.${basename(userPath)}.${process.pid}.${sequentialId()}.tmp`,
     );
     writeFileSync(tmp, snapshot, { mode: 0o600, flag: 'wx' });
     renameSync(tmp, userPath);
@@ -497,7 +498,7 @@ async function atomicWrite(target: string, content: string): Promise<void> {
   const payload = Buffer.from(content, 'utf8');
   const parentDir = dirname(target);
   await mkdir(parentDir, { recursive: true });
-  const tmp = join(parentDir, `.${basename(target)}.${process.pid}.${randomUUID()}.tmp`);
+  const tmp = join(parentDir, `.${basename(target)}.${process.pid}.${sequentialId()}.tmp`);
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   let tmpCreated = false;
   let renamed = false;

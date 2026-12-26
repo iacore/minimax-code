@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { sequentialId } from '@mavis/shared/sequential-id';
+
 
 export type BackgroundTaskKind = 'bash' | 'subagent' | 'workflow' | 'custom';
 export type BackgroundTaskStatus =
@@ -220,11 +221,11 @@ export class InvalidTaskStatusTransitionError extends BackgroundTaskError {
 }
 
 export function createBackgroundTaskId(): string {
-  return `bg_${randomUUID()}`;
+  return `bg_${sequentialId()}`;
 }
 
 export function createTaskLifecycleEventId(): string {
-  return `bge_${randomUUID()}`;
+  return `bge_${sequentialId()}`;
 }
 
 export function isTerminalTaskStatus(status: BackgroundTaskStatus): boolean {

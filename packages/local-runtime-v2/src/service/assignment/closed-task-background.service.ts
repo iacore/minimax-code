@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 import { backgroundTaskNotificationReceiptId } from '@mavis/agent-tools/desktop';
 
 import { settleInBackground } from '../../infra/async/settle.js';
@@ -14,6 +14,7 @@ import {
 } from '../channel-system/index.js';
 import type { AssignmentOptions } from './contracts.js';
 import { isTerminalEvent } from './state/origin-routing.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 /** Task history event: a background task the task started finished after the task closed. */
 const TASK_BACKGROUND_FINISHED = 'task.background_finished' as const;
@@ -317,7 +318,7 @@ export class ClosedTaskBackgroundService {
         producerId: 'background-task-delivery',
         idempotencyKey: `closed-task-background:${ownerSessionId}:${[...taskIds].sort().join(',')}`,
         receiptAliases: taskIds.map(backgroundTaskNotificationReceiptId),
-        requestedTurnId: `turn_closed_task_background_${randomUUID()}`,
+        requestedTurnId: `turn_closed_task_background_${sequentialId()}`,
         activationDisplayContent: finished
           .map(
             (task, index) =>

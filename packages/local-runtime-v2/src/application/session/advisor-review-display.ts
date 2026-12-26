@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 
 import { buildStreamRespEvent } from '@mavis/agent-core/event-bridge';
 import type { PiBeforeLlmCallHookInput } from '@mavis/agent-core/pi-turn-runner';
@@ -13,6 +13,7 @@ import {
 
 import type { ResolvedAdvisorModel } from '../../service/model-system/index.js';
 import { consultationDetails, type AdvisorSettlement } from './advisor-tool.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 /**
  * The call a review row carries. No model is offered a tool by this name: the row reuses how
@@ -70,8 +71,8 @@ export function openAdvisorReviewRow(
     readonly logger?: AdvisorReviewRowLogger;
   },
 ): AdvisorReviewRow {
-  const msgId = `msg_advisor_review_${randomUUID()}`;
-  const callId = `call_advisor_review_${randomUUID()}`;
+  const msgId = `msg_advisor_review_${sequentialId()}`;
+  const callId = `call_advisor_review_${sequentialId()}`;
   const push = async (respData: RespData): Promise<void> => {
     if (!input.eventWriter) return;
     try {
@@ -79,7 +80,7 @@ export function openAdvisorReviewRow(
         buildStreamRespEvent({
           sessionId: input.sessionId,
           turnId: input.turnId,
-          eventId: input.eventIdGenerator?.(ADVISOR_REVIEW_KIND) ?? `evt_${randomUUID()}`,
+          eventId: input.eventIdGenerator?.(ADVISOR_REVIEW_KIND) ?? `evt_${sequentialId()}`,
           runtimeSeq: input.runtimeSeqGenerator?.() ?? facts.nowMs(),
           respData,
         }),

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 
 import {
   MiniAppLifecycleError,
@@ -29,6 +29,7 @@ import {
   type MiniAppPluginControl,
 } from '../../service/plugin-system/index.js';
 import type { MiniAppPresenter } from './process-local-application-contract.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 type MiniAppStatus = ReturnType<MiniAppSupervisor['inspect']>[number];
 
@@ -275,7 +276,7 @@ function recordInternalFailure(
     readonly lastGoodAvailable?: boolean;
   },
 ): { readonly diagnosticId: string; readonly lastGoodAvailable?: boolean } {
-  const diagnosticId = `miniapp_${randomUUID().replaceAll('-', '')}`;
+  const diagnosticId = `miniapp_${sequentialId()}`;
   const record = {
     diagnosticId,
     action: input.action,

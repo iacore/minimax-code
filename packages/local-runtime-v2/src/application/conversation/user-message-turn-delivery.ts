@@ -1,5 +1,5 @@
 import { parsePluginMentions } from '@mavis/shared/plugin-mention';
-import { randomUUID } from 'node:crypto';
+
 
 import {
   UserMessageCommitAdmissionError,
@@ -23,6 +23,7 @@ import {
   type SubmitTurnSubmission,
 } from '../../service/turn-system/index.js';
 import { queryCollapseQueryKey } from './query-collapse-identity.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const STEERED_USER_MESSAGE_KIND = 'steered_user';
 
@@ -97,7 +98,7 @@ export class UserMessageTurnDeliveryService implements UserMessageTurnDelivery {
   private readonly makeTurnId: () => string;
 
   constructor(private readonly options: UserMessageTurnDeliveryServiceOptions) {
-    this.makeTurnId = options.makeTurnId ?? (() => `turn_${randomUUID()}`);
+    this.makeTurnId = options.makeTurnId ?? (() => `turn_${sequentialId()}`);
   }
 
   deliver(input: UserMessageTurnDeliveryInput): Promise<ActivateTurnResult> {

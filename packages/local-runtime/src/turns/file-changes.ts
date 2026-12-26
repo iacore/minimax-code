@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { TextDecoder } from 'node:util';
@@ -23,6 +23,7 @@ import type {
   LocalTurnDiffUndoEntry,
 } from '../persistence/ports.js';
 import type { LocalSessionRecord } from '../sessions/controller.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const MAX_TEXT_SNAPSHOT_BYTES = 2 * 1024 * 1024;
 const MAX_CAPTURE_PATHS_PER_TOOL = 64;
@@ -418,7 +419,7 @@ export async function applyLocalTurnDiffSnapshotMutation(
 }
 
 function makeCaptureId(): string {
-  return `tcap_${randomUUID().replaceAll('-', '')}`;
+  return `tcap_${sequentialId()}`;
 }
 
 function toolProgressKey(sessionId: string, turnId: string, toolCallId: string): string {

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import {
@@ -39,6 +39,7 @@ import {
 } from './execution/local-context-footprint.js';
 import { ContextUsageAnchorState } from './execution/usage-anchor.js';
 import type { EarlierFilesResolver, SubagentCheckpointStateSource } from './contracts.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 interface AutomaticContextCompactorDependencies {
   readonly checkpointRequestMessages?: CheckpointRequestProjection;
@@ -391,7 +392,7 @@ function completedAutomaticCompaction(
   const replacementMessages = [...decision.replacementMessages];
   return {
     status: 'completed',
-    compactionId: `ctx_${randomUUID()}`,
+    compactionId: `ctx_${sequentialId()}`,
     strategyVersion: 'local-context-compaction-v3',
     method: decision.method,
     summary: decision.summary,

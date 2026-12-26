@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -16,6 +16,7 @@ import {
 } from './config-state-paths.js';
 import { withStateLockSync } from './config-state-lock.js';
 import { PRIVATE_CONFIG_FILE_MODE, writePrivateFileAtomicSync } from './private-config-file.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 /**
  * How getConfig() reads config.yaml and tells the user what it could not use:
@@ -344,7 +345,7 @@ function markResetPendingIfStillLost(configPath: string): void {
 
 /** Creates the marker; returns its token when this call created it. */
 function markResetPending(configPath: string): string | undefined {
-  const token = randomUUID();
+  const token = sequentialId();
   try {
     fs.writeFileSync(siblingPath(configPath, CONFIG_RESET_PENDING_FILE), `${token}\n`, {
       flag: 'wx',

@@ -1,0 +1,14 @@
+import { createHttpTransport } from './http.js'
+import { createStdioTransport } from './stdio.js'
+
+export function createTransport(config, options)
+  if config.type === 'stdio'
+    return createStdioTransport(config, { env: options?.env })
+  if config.type === 'http' || config.type === 'sse'
+    return createHttpTransport(config, {
+      headers: options?.headers,
+      fetchImpl: options?.fetchImpl,
+      authorizer: options?.authorizer,
+      onAuthRequired: options?.onAuthRequired,
+      standaloneSseLimiter: options?.standaloneSseLimiter,
+    })

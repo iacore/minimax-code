@@ -1,0 +1,99 @@
+/**
+ * Shared IM-outbound text sanitizers for agent-emitted XML tags that have
+ * no native IM representation.
+ *
+ * Replacement rules:
+ *
+ *   - `<media ... />` (or opening tag, self-closing or not) → either
+ *     `[Media: <caption>]` (when `caption` attr is set), or
+ *     `[Media: <filename>]` (basename of `src`, query string stripped),
+ *     or `[Media]` when neither is available.
+ *   - `<deliver-assets>...</deliver-assets>` → `[N delivered assets]` where N
+ *     counts inner `<media>`/`<asset>` children, falling back to
+ *     `[Delivered assets]` when the count is zero or indeterminate.
+ */
+
+/**
+ * Pull an attribute value out of a tag-open string.
+ *
+ * Handles double-quoted (`attr="value"`), single-quoted (`attr='value'`)
+ * and unquoted (`attr=value`) forms. Returns `undefined` when the
+ * attribute is absent or malformed. Attribute names are case-insensitive.
+ */
+function readAttr(tagOpen: string, attr: string)
+  re := new RegExp(`\\b${attr}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'iu')
+  m := tagOpen.match(re)
+  if !m
+    return undefined
+  m[1] ?? m[2] ?? m[3]
+
+/**
+ * Reduce a `src` value to a user-friendly filename. Strips query string
+ * and fragment, splits on `/` or `\`, takes the last segment. Returns
+ * `undefined` for an empty or whitespace-only result.
+ */
+function srcToFilename(src: string | undefined)
+  if !src
+    return undefined
+  stripped := src.split('?')[0]?.split('#')[0] ?? ''
+  parts := stripped.split(/[\\/]/u)
+  last := parts[parts.length - 1]?.trim()
+  if !last
+    return undefined
+  last
+
+/**
+ * Format a single `<media …/>` (or `<media …>` opening tag) as a
+ * placeholder string for IM display.
+ */
+function mediaTagPlaceholder(tagOpen: string): string
+  caption := readAttr(tagOpen, 'caption')?.trim()
+  if caption
+    return `[媒体: ${caption}]`
+  filename := srcToFilename(readAttr(tagOpen, 'src'))?.trim()
+  if filename
+    return `[媒体: ${filename}]`
+  return '[媒体]'
+
+/**
+ * Count `<media>` and `<asset>` children inside a `<deliver-assets>` block
+ * body. Self-closing or opening tags both count. Returns the integer
+ * count; 0 when nothing matches.
+ */
+function countDeliverChildren(body: string): number
+  re := /<(?:media|asset)\b[^>]*\/?>/giu
+  matches := body.match(re)
+  return matches ? matches.length : 0
+
+/**
+ * Single-media tag: self-closing `<media ... />` OR opening `<media ...>`.
+ */
+const MEDIA_TAG_RE = /<media(?:\s+[^>]*?)?\s*\/?>/giu
+
+/**
+ * `<deliver-assets>` block, with or without attributes, non-greedy body.
+ */
+const DELIVER_ASSETS_RE = /<deliver-assets(?:\s+[^>]*)?>[\s\S]*?<\/deliver-assets>/giu
+
+/**
+ * Replace `<media>` and `<deliver-assets>` XML tags in `text` with short
+ * IM-friendly placeholder strings.
+ */
+export function placeholderMediaTags(text: string): string
+  if !text
+    return text
+  let out = text
+
+  // 1. Deliver-assets wrapper → `[N delivered assets]` (N counted from inner
+  //    <media>/<asset> children, falling back to `[Delivered assets]` when 0).
+  out = out.replace(DELIVER_ASSETS_RE, (match) => replaceDeliverAssets(match))
+
+  // 2. Standalone <media …/> tags → per-tag placeholder.
+  out = out.replace(MEDIA_TAG_RE, (match) => mediaTagPlaceholder(match))
+
+  return out
+
+function replaceDeliverAssets(match: string): string
+  inner := match.replace(/^<deliver-assets(?:\s+[^>]*)?>/iu, '').replace(/<\/deliver-assets>\s*$/iu, '')
+  n := countDeliverChildren(inner)
+  return n > 0 ? `[${n} 个交付资产]` : '[交付资产]'

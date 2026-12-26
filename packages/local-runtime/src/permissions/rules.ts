@@ -1,5 +1,5 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+
 import path from 'node:path';
 import lockfile from 'proper-lockfile';
 
@@ -24,6 +24,7 @@ import {
   type LocalPermissionRule,
   type LocalPermissionRuleSource,
 } from './rule-model.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export { serializeLocalPermissionRule } from './rule-codec.js';
 export { LocalPermissionRuleError, LocalPermissionStoreUnhealthyError } from './rule-model.js';
@@ -274,7 +275,7 @@ export class LocalPermissionRuleStore {
     await mkdir(path.dirname(filePath), { recursive: true });
     // Atomic replace (temp file + rename) so a crash or a concurrent reader
     // never observes a torn permission store.
-    const tmp = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
+    const tmp = `${filePath}.${process.pid}.${sequentialId()}.tmp`;
     const config = writeVersion === 2 ? rulesToConfigV2(rules) : rulesToConfigV1(rules);
     try {
       await writeFile(tmp, `${JSON.stringify(config, null, 2)}\n`, 'utf-8');

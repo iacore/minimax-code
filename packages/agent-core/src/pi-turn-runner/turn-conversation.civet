@@ -1,0 +1,4 @@
+const CONVERSATION_ROLES = new Set(['user', 'assistant', 'compactionSummary'])
+
+export function turnConversation(history)
+  history?.some((message) => CONVERSATION_ROLES.has(message.role)) ? 'existing' : 'new'

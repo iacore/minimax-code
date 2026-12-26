@@ -1,0 +1,10 @@
+let _defaultNudgeRegistry = null
+
+export function configureSystemReminderHost(opts)
+  if opts.nudgeRegistry !== undefined then _defaultNudgeRegistry = opts.nudgeRegistry
+
+export function getDefaultNudgeRegistry()
+  _defaultNudgeRegistry
+
+export function _resetSystemReminderHostForTests()
+  _defaultNudgeRegistry = null

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { mkdir, open, realpath, rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -8,6 +8,7 @@ import { canonicalProjectWorkspaceDir } from '../session-system/index.js';
 import type { HookConfigScope } from './contracts.js';
 import { HookConfigError } from './errors.js';
 import { MAX_HOOK_CONFIG_BYTES } from './hook-config-document.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const USER_HOOK_CONFIG_FILE = 'hooks.json';
 const PROJECT_HOOK_CONFIG_DIR = '.minimax';
@@ -165,7 +166,7 @@ async function replaceFileAtomically(
   content: string,
   mode: number,
 ): Promise<void> {
-  const temporary = `${destination}.${process.pid}.${randomUUID()}.tmp`;
+  const temporary = `${destination}.${process.pid}.${sequentialId()}.tmp`;
   try {
     const handle = await open(temporary, 'wx', mode);
     try {

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import {
   access,
   constants,
@@ -14,6 +14,7 @@ import {
 import { join, resolve } from 'node:path';
 
 import { redactTuiSensitiveText } from '../user-facing-failure.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const ANSWER_LIMIT = 256 * 1024;
 const EVENT_LIMIT = 4 * 1024 * 1024;
@@ -184,7 +185,7 @@ export class ExecDiagnostics {
   }
 
   private async replaceFile(name: string, body: string | Buffer): Promise<void> {
-    const temporary = join(this.directory, `.${name}.${randomUUID()}.tmp`);
+    const temporary = join(this.directory, `.${name}.${sequentialId()}.tmp`);
     try {
       await writeFile(temporary, body, { mode: 0o600, flag: 'wx' });
       // Replaces the directory entry, never follows a substituted file symlink.

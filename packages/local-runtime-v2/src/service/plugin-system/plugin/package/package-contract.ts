@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { constants as fsConstants } from 'node:fs';
 import type { Dirent } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, opendir, rename, rm } from 'node:fs/promises';
@@ -11,6 +11,7 @@ import { logger } from '../../../../infra/logging/logger.js';
 import { KeyedOperationQueue } from '../../../../infra/util/keyed-operation-queue.js';
 import { PluginSystemError } from '../../errors.js';
 import { isMiniAppRuntimePayloadExcludedPath, isPathCoveredByRoots } from './miniapp/path.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export const PLUGIN_PACKAGE_V1_LIMITS = {
   maxArchiveBytes: 64 * 1024 * 1024,
@@ -524,7 +525,7 @@ async function publishStaged(
     if (await holds(root)) return true;
     if (!isPublicationCollision(error)) throw error;
   }
-  const aside = `${root}.corrupt-${randomUUID()}`;
+  const aside = `${root}.corrupt-${sequentialId()}`;
   try {
     await rename(root, aside);
   } catch (error) {
@@ -643,7 +644,7 @@ async function restoreQuarantinedDirectory(
   root: string,
   holds: (candidateRoot: string) => Promise<boolean>,
 ): Promise<void> {
-  const displaced = `${root}.corrupt-${randomUUID()}`;
+  const displaced = `${root}.corrupt-${sequentialId()}`;
   let removeDisplaced = true;
   let restorationFailure: Error | undefined;
   try {

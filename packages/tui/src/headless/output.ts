@@ -1,5 +1,5 @@
 import type { Writable } from 'node:stream';
-import { randomUUID } from 'node:crypto';
+
 import { rename, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
@@ -9,6 +9,7 @@ import { isExecResult, type ExecResult } from './contract.js';
 import { ExecEventProjector } from './events.js';
 import { TuiExecError } from './exit-policy.js';
 import { isReviewResultV1, renderReviewResultText } from '../review/result.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export type TuiExecFormat = 'text' | 'json' | 'stream-json';
 export type TuiOutputWrite = (value: string) => void | Promise<void>;
@@ -73,7 +74,7 @@ export function createHeadlessOutputEncoder(
 export async function writeHeadlessLastMessage(filePath: string, answer: string): Promise<void> {
   const temporaryPath = join(
     dirname(filePath),
-    `.${basename(filePath)}.${process.pid}.${randomUUID()}.tmp`,
+    `.${basename(filePath)}.${process.pid}.${sequentialId()}.tmp`,
   );
   try {
     await writeFile(temporaryPath, answer, { encoding: 'utf8', flag: 'wx' });

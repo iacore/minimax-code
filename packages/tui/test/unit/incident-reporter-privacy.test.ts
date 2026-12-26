@@ -1,4 +1,5 @@
-import { createDecipheriv, hkdfSync, randomUUID } from 'node:crypto';
+import { createDecipheriv, hkdfSync } from 'node:crypto';
+import { sequentialId } from '@mavis/shared/sequential-id';
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -278,7 +279,7 @@ describe('TUI automatic incident HTTP privacy boundary', () => {
     mkdirSync(directory, { recursive: true });
     const legacy = {
       schemaVersion: 1,
-      incidentId: randomUUID(),
+      incidentId: sequentialId(),
       eventType: 'cli_process_error',
       occurredAtMs: Date.now(),
       codeLocation: privateText,

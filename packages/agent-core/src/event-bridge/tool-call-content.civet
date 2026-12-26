@@ -1,0 +1,43 @@
+export class TurnToolCallContent
+  records = new Map()
+
+  recordStart(toolCallId, args)
+    this.records?.set(toolCallId, { args, ended: false })
+
+  recordEnd(toolCallId, result)
+    const record = this.records?.get(toolCallId)
+    if !record then return
+    record.ended = true
+    record.result = result
+
+  get(toolCallId)
+    const record = this.records?.get(toolCallId)
+    if !record then return undefined
+    return {
+      input: () => record.args,
+      output: () => (record.ended ? modelOutput(record.result) : undefined),
+    }
+
+  release(toolCallId)
+    this.records?.delete(toolCallId)
+
+  close()
+    this.records = undefined
+
+function modelOutput(result)
+  const content = isRecord(result) ? result['content'] : undefined
+  if !Array.isArray(content) then return {}
+  const texts = []
+  let hasNonText = false
+  for block of content
+    if isRecord(block) && block['type'] === 'text' && typeof block['text'] === 'string'
+      texts.push(block['text'])
+    else
+      hasNonText = true
+  return {
+    ...(texts.length > 0 ? { text: texts.join('\n') } : {}),
+    ...(hasNonText ? { result: content } : {}),
+  }
+
+function isRecord(value)
+  typeof value === 'object' && value !== null

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -6,6 +6,7 @@ import yaml from 'js-yaml';
 
 import type { DatabaseLike } from './database-contracts.js';
 import type { AgentNameMapping } from './agent-name-conflict-migration-contracts.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 /**
  * Historical channel-binding key format (MR3: inlined from the deleted v1
@@ -437,7 +438,7 @@ function mapCronPurpose(value: string, mappings: AgentNameMapping[]): string {
 }
 
 export function writeJsonAtomic(filePath: string, value: unknown): void {
-  const temporary = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
+  const temporary = `${filePath}.${process.pid}.${sequentialId()}.tmp`;
   fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
   fs.writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
   fs.renameSync(temporary, filePath);
@@ -445,7 +446,7 @@ export function writeJsonAtomic(filePath: string, value: unknown): void {
 }
 
 function writeYamlAtomic(filePath: string, value: unknown): void {
-  const temporary = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
+  const temporary = `${filePath}.${process.pid}.${sequentialId()}.tmp`;
   fs.writeFileSync(temporary, yaml.dump(value, { lineWidth: 120, noRefs: true }), 'utf8');
   fs.renameSync(temporary, filePath);
   fs.chmodSync(filePath, 0o600);

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import type { Dirent } from 'node:fs';
 import { lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -38,6 +38,7 @@ import {
   type CanonicalCustomAgentPatch,
   type CanonicalCustomNameRewriteResult,
 } from './canonical-agent-patch.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export type { CanonicalCustomAgentPatch } from './canonical-agent-patch.js';
 export { BuiltinAgentConfigModelOnlyError } from './canonical-agent-patch.js';
@@ -311,7 +312,7 @@ export class AgentFiles {
     const filePath = join(agentDir, AGENT_INSTANCE_FILE);
     const existing = await this.readInstanceId(filePath);
     if (existing) return existing;
-    const created = randomUUID();
+    const created = sequentialId();
     const outcome = await publishFileIfAbsent(filePath, `${created}\n`);
     if (outcome === 'published') return created;
     const raced = await this.readInstanceId(filePath);

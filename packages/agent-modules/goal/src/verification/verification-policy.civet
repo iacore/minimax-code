@@ -1,0 +1,9 @@
+/**
+ * Which verification backend a Goal runs, derived from the model route the
+ * worker turn actually used.
+ */
+export function verificationModeForRoute(kind)
+  if kind === 'managed_token_plan' || kind === 'minimax_api_key'
+    return 'subagent'
+  // custom_provider / configured_provider, and any route we could not resolve, settle on the worker proposal.
+  'none'

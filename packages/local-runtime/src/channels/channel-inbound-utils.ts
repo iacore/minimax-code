@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 
 import { json, readFirstString } from '../api/http-helpers.js';
 import type { LocalMessageAttachment, LocalMessageQuotedMessage } from '../messages/input.js';
@@ -8,6 +8,7 @@ import type {
   LocalChannelSlashCommandName,
 } from './infra.js';
 import type { ChannelPlatform } from './route-api.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 /**
  * Single source of truth for the local-runtime IM slash commands. The parser
@@ -69,7 +70,7 @@ export function buildLocalChannelInboundRequestId(
   eventId?: string,
 ): string {
   const sourceId = eventId?.trim() || ctx.sourceMessageId?.trim();
-  if (!sourceId) return `channel-inbound:${randomUUID()}`;
+  if (!sourceId) return `channel-inbound:${sequentialId()}`;
   return ['channel-inbound', ctx.platform, ctx.clientName, ctx.chatId, sourceId]
     .map((part) => encodeURIComponent(part))
     .join(':');

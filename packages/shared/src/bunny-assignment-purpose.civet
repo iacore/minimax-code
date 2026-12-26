@@ -1,0 +1,15 @@
+/** Stable prefix for Sessions Bunny created for a dispatched task. */
+export const BUNNY_ASSIGNMENT_PURPOSE_PREFIX = 'bunny-assignment:'
+
+/** Purpose marking `assignerSessionId` as the coordinator that dispatched the task. */
+export function createBunnyAssignmentPurpose(assignerSessionId: string): string
+  `${BUNNY_ASSIGNMENT_PURPOSE_PREFIX}${assignerSessionId}`
+
+/**
+ * The coordinator Session that dispatched the task this Session runs, or
+ * `undefined` when the purpose was not written by an assignment dispatch.
+ */
+export function parseBunnyAssignmentPurpose(purpose: string | undefined): string | undefined
+  if !purpose?.startsWith(BUNNY_ASSIGNMENT_PURPOSE_PREFIX)
+    return undefined
+  purpose.slice(BUNNY_ASSIGNMENT_PURPOSE_PREFIX.length).trim() || undefined

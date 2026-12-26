@@ -1,5 +1,6 @@
-import { randomUUID } from 'node:crypto';
+
 import type { MavisBuildEnv, MavisRegion } from '@mavis/config';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export type McodeChatType = 'chat' | 'agent_team' | 'claw' | 'hermes' | 'IM';
 export type McodeLoginSource =
@@ -246,7 +247,7 @@ function createSensorsPayload(
 ): SensorsPayload {
   const eventProperties = selectEventProperties(item);
   // A fresh ID satisfies the receiver's envelope without linking separate events.
-  const eventId = (options.randomId ?? randomUUID)();
+  const eventId = (options.randomId ?? sequentialId)();
   return {
     identities: { $identity_cookie_id: eventId },
     distinct_id: eventId,

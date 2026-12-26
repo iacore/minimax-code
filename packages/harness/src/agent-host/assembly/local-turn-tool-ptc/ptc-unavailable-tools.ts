@@ -30,10 +30,8 @@ const REFUSAL_ARGUMENTS = createMcpInvokeTool(new Map()).def.schema;
  * definition, and the tool behind it is called by its own name inside the
  * program. The same wording answers a top-level `mcp_invoke` call.
  */
-export const PTC_MCP_INVOKE_UNAVAILABLE_MESSAGE = [
-  'This turn has no mcp_invoke.',
-  'A tool found through tool_search is called inside run_code under its own name: await tools["<tool_name>"](args).',
-].join(' ');
+export const PTC_MCP_INVOKE_UNAVAILABLE_MESSAGE =
+  'This turn has no mcp_invoke. Call a tool found through tool_search inside run_code under its own name: await tools.<name>(args).';
 
 /** The hidden child and the missing-tool answer for an `mcp_invoke` call. */
 export function ptcMcpInvokeRefusalTool(): RuntimeTool {

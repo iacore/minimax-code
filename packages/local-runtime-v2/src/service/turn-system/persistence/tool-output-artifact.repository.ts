@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { link, lstat, mkdir, open, realpath, unlink } from 'node:fs/promises';
 import { isAbsolute, join, relative } from 'node:path';
@@ -12,6 +12,7 @@ import {
   toolOutputArtifactNames,
   toolOutputImageArtifactName,
 } from '@mavis/harness/compaction';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const TOOL_OUTPUT_DIRECTORY = 'tool-outputs';
 const READABLE_WRITE_BATCH_BYTES = 64 * 1_024;
@@ -294,7 +295,7 @@ async function publishArtifactAtomically(
   existingLabel: string,
   writeTemporary: (handle: Awaited<ReturnType<typeof open>>) => Promise<ArtifactDescription>,
 ): Promise<void> {
-  const temporaryPath = `${artifactPath}.${process.pid}-${randomUUID()}.tmp`;
+  const temporaryPath = `${artifactPath}.${process.pid}-${sequentialId()}.tmp`;
   const handle = await open(temporaryPath, 'wx', 0o600);
   try {
     let written: ArtifactDescription;

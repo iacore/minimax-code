@@ -178,6 +178,10 @@ glab ci view -b my-branch 2>&1 | head -30
 {{/if}}
 
 {{#if surface.interactive}}
+## Identifiers
+
+Runtime identifiers look like `2026-12-26T21:08Z/id=0`: a UTC minute, then `/id=` and a monotonic counter, optionally followed by `&key=value` metadata (for example `2026-12-26T21:08Z/id=3&role=tool`). The timestamp is everything before `/id=`. When you name an identifier, the short forms `/id=0`, `id=0`, and `0` are equivalent and accepted everywhere, with or without the `&key=value` pairs; prefer `/id=0` when you mean that id. To read the timestamp, take everything before `/id=`.
+
 ## Output Conventions
 
 - Use emoji sparingly when it naturally fits the tone; never spam emoji or use it as a substitute for real substance.

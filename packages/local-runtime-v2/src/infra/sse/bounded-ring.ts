@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { sequentialId } from '@mavis/shared/sequential-id';
+
 
 export interface RingEntry<T> {
   readonly cursor: string;
@@ -197,5 +198,5 @@ function normalizedEvictionCount(value: number | undefined, retainedCount: numbe
 }
 
 function createCursorPrefix(scope: string | undefined, epoch: string | undefined): string {
-  return `sse1:${encodeURIComponent(scope ?? 'ring')}:${encodeURIComponent(epoch ?? randomUUID())}:`;
+  return `sse1:${encodeURIComponent(scope ?? 'ring')}:${encodeURIComponent(epoch ?? sequentialId())}:`;
 }

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import type { Stats } from 'node:fs';
 import {
@@ -15,6 +15,7 @@ import {
 } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const execFileAsync = promisify(execFile);
 
@@ -393,7 +394,7 @@ export async function writeNewJson(path: string, value: unknown): Promise<void> 
 }
 
 export async function writeJsonAtomically(path: string, value: unknown): Promise<void> {
-  const temporary = join(dirname(path), `.${basename(path)}.${process.pid}.${randomUUID()}.tmp`);
+  const temporary = join(dirname(path), `.${basename(path)}.${process.pid}.${sequentialId()}.tmp`);
   let published = false;
   try {
     await writeNewJson(temporary, value);

@@ -1,0 +1,50 @@
+export const LLM_PARTIAL_STREAM_RESET = Symbol('mavis.llmPartialStreamReset')
+export const LLM_AWAIT_PARTIAL_STREAM_RESET = Symbol('mavis.llmAwaitPartialStreamReset')
+export const LLM_IN_FLIGHT_REQUEST_HEADERS = Symbol('mavis.llmInFlightRequestHeaders')
+
+export function readInFlightRequestHeaders(options)
+  if typeof options !== 'object' || options === null then return undefined
+  const reader = options[LLM_IN_FLIGHT_REQUEST_HEADERS]
+  typeof reader === 'function' ? reader() : undefined
+
+export function readAbandonedStreamAttempt(event)
+  if typeof event !== 'object' || event === null then return undefined
+  const marker = event[LLM_PARTIAL_STREAM_RESET]
+  if typeof marker !== 'object' || marker === null then return undefined
+  const abandoned = marker.abandoned
+  typeof abandoned === 'object' && abandoned !== null ? abandoned : undefined
+
+export function settleAbandonedStreamAttempt(event)
+  if typeof event !== 'object' || event === null then return
+  const marker = event[LLM_PARTIAL_STREAM_RESET]
+  if typeof marker !== 'object' || marker === null then return
+  const settle = marker.settle
+  if typeof settle === 'function' then settle()
+
+export function isLLMPartialStreamResetEvent(event)
+  readAbandonedStreamAttempt(event) !== undefined
+
+export const ABANDONED_STREAM_CLOSING = Symbol('mavis.abandonedStreamClosing')
+
+export function markAbandonedStreamClosing(event)
+  Object.defineProperty(event, ABANDONED_STREAM_CLOSING, {
+    value: true,
+    // Survives the object spreads these events pass through, stays invisible to
+    // JSON. Same convention as LLM_PARTIAL_STREAM_RESET.
+    enumerable: true,
+  })
+  event
+
+export function isAbandonedStreamClosingEvent(event)
+  typeof event === 'object' &&
+    event !== null &&
+    event[ABANDONED_STREAM_CLOSING] === true
+
+export function isAbandonedStreamClosingMessage(message)
+  if typeof message !== 'object' || message === null then return false
+  const record = message
+  if record.role === 'user' then return false
+  const finishReason = record.finish_reason ?? record.finishReason
+  typeof finishReason === 'string' &&
+    finishReason.toLowerCase() === 'length' &&
+    record.usage === undefined

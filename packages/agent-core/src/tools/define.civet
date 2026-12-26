@@ -1,0 +1,39 @@
+export function defineRuntimeTool(tool)
+  const {
+    name,
+    label,
+    description,
+    schema,
+    loading,
+    namespace,
+    promptGuidelines,
+    prepareArguments,
+    executionMode,
+    operationClassifier,
+    interruptOnSteer,
+    source,
+    execute,
+    ready,
+  } = tool
+
+  const def = {
+    name,
+    ...(label !== undefined ? { label } : {}),
+    description,
+    schema,
+    ...(loading !== undefined ? { loading } : {}),
+    ...(namespace !== undefined ? { namespace } : {}),
+    ...(promptGuidelines !== undefined ? { promptGuidelines } : {}),
+    ...(prepareArguments !== undefined ? { prepareArguments } : {}),
+    ...(executionMode !== undefined ? { executionMode } : {}),
+    ...(operationClassifier !== undefined ? { operationClassifier } : {}),
+    ...(interruptOnSteer !== undefined ? { interruptOnSteer } : {}),
+    ...(ready !== undefined ? { ready: () => ready.call(tool) } : {}),
+  }
+
+  return {
+    def,
+    impl: { execute },
+    ...(source !== undefined ? { source } : {}),
+    ...(ready !== undefined ? { ready: () => ready.call(tool) } : {}),
+  }

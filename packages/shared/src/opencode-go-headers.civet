@@ -1,0 +1,26 @@
+import { sequentialId } from './sequential-id.js'
+
+/** Go routes inference by conversation, independently of prompt cache settings. */
+export function withOpenCodeGoHeaders(baseUrl: string | undefined, headers?: Record<string, string>, sessionId?: string): Record<string, string> | undefined
+  if !isOpenCodeGoUrl(baseUrl)
+    return headers ? { ...headers } : undefined
+
+  merged := { ...headers }
+  for name of Object.keys(merged)
+    lower := name.toLowerCase()
+    if lower === 'x-opencode-session' || lower === 'user-agent'
+      delete merged[name]
+  // Runtime identity wins case-insensitively over stale, static config headers.
+  // Connectivity requests have no conversation and receive their own identity.
+  merged['x-opencode-session'] = sessionId || sequentialId()
+  merged['user-agent'] = 'MiniMaxCode'
+  merged
+
+function isOpenCodeGoUrl(value: string | undefined): boolean
+  if !value
+    return false
+  try
+    url := new URL(value)
+    return url.protocol === 'https:' && url.hostname === 'opencode.ai' && ['/zen/go', '/inference/go'].some((path) => url.pathname === path || url.pathname.startsWith(`${path}/`))
+  catch
+    return false

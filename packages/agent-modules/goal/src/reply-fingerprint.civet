@@ -1,0 +1,44 @@
+import { createHash } from 'node:crypto'
+
+/** Line endings and outer whitespace are presentation variance. */
+function normalizePresentation(text)
+  text.replace(/\r\n?|\n/gu, '\n').trim()
+
+function sha256(text)
+  createHash('sha256').update(text).digest('hex')
+
+export function fingerprintThreadGoalReply(text)
+  if text === undefined
+    return undefined
+  const normalized = normalizePresentation(text)
+  if !normalized
+    return undefined
+  `${sha256(normalized.replace(/\p{Nd}+/gu, '#'))}:${sha256(normalized)}`
+
+export function compareThreadGoalReplyFingerprints(previous, next)
+  if previous === null
+    return 'different'
+  if previous === next
+    return 'exact'
+  const [previousLoose, previousExact] = previous.split(':')
+  const [nextLoose, nextExact] = next.split(':')
+  if previousExact === undefined || nextExact === undefined
+    return 'different'
+  previousLoose === nextLoose ? 'numbers_only' : 'different'
+
+export function fingerprintThreadGoalToolCall(call)
+  sha256(
+    [call.name, stableStringify(call.arguments), normalizePresentation(call.result)].join('\u0000'),
+  )
+
+function stableStringify(value)
+  JSON.stringify(value, (_key, entry) => {
+    if typeof entry !== 'object' || entry === null || Array.isArray(entry)
+      return entry
+    const entries = Object.entries(entry)
+    entries.sort((left, right) => compareEntryKeys(left[0], right[0]))
+    Object.fromEntries(entries)
+  }) ?? ''
+
+function compareEntryKeys(left, right)
+  left < right ? -1 : left > right ? 1 : 0

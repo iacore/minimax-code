@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 
 import { createUserMessageId } from '../session-system/index.js';
 import type {
@@ -17,6 +17,7 @@ import type {
 } from './contracts.js';
 import { parseBackgroundTaskDeliveryOrigin } from '@mavis/harness';
 import { agentHostModelFromQueue } from './agent-host/index.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export interface QueueDispatcherOptions {
   readonly queue: QueueDispatchCapability;
@@ -663,7 +664,7 @@ function queueDeliveryIdentity(claim: QueueDispatchClaim) {
   if (!firstAttempt)
     return claim.item.requestedTurnId ? { requestedTurnId: claim.item.requestedTurnId } : {};
   return {
-    requestedTurnId: `turn_${randomUUID()}`,
+    requestedTurnId: `turn_${sequentialId()}`,
     unstartedFromTurnIds: attempts.map((attempt) => attempt.turnId),
   };
 }

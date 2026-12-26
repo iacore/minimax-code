@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { randomUUID } from 'node:crypto';
+
 import { eq } from 'drizzle-orm';
 import type { AppDb } from '../../../infra/db/client.js';
 import {
@@ -9,6 +9,7 @@ import {
 import type { MemoryModelCallObserver } from '../model-call/observed-call.js';
 import type { MemoryExecutionTaskInput } from './contracts.js';
 import { createMemoryExecutionQuery } from './query.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 interface TaskContext {
   readonly taskId: string;
@@ -48,7 +49,7 @@ export class MemoryExecutionLedger {
     input: MemoryExecutionTaskInput,
     action: () => Promise<T>,
   ): Promise<T> {
-    const taskId = randomUUID();
+    const taskId = sequentialId();
     this.write(() =>
       this.db
         .insert(tasks)
@@ -93,7 +94,7 @@ export class MemoryExecutionLedger {
     started: (input) => {
       const context = this.context.getStore();
       if (!context) throw new Error('memory-execution-context-missing');
-      const callId = randomUUID();
+      const callId = sequentialId();
       this.write(() =>
         this.db
           .insert(calls)

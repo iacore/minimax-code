@@ -17,7 +17,7 @@ import { getShellConfig } from '@earendil-works/pi-coding-agent/shell';
 import { basename, extname, isAbsolute, relative, sep } from 'node:path';
 import { release } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
+
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
@@ -67,6 +67,7 @@ import {
   type LocalBashEnvPolicySource,
 } from './permission-execution.js';
 import { localCoreToolHost } from './local-core-tool-host.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export { normalizeLocalExistingPath } from '../core-tools/paths.js';
 export {
@@ -487,7 +488,7 @@ export class LocalBashTool extends CoreBashTool<LocalRuntimeToolContext> {
 }
 
 function directForegroundIdentity(ctx: LocalRuntimeToolContext): LocalSandboxInvocationIdentity {
-  const invocationId = ctx.toolCallId ?? `runtime_${randomUUID()}`;
+  const invocationId = ctx.toolCallId ?? `runtime_${sequentialId()}`;
   return {
     operationClass: 'direct_foreground' as const,
     invocationId,

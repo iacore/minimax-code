@@ -1,10 +1,11 @@
-import { randomUUID } from 'node:crypto';
+
 
 import {
   ModelLoginRequiredError,
   modelLoginRequiredMessage,
   type LocalModelResolverLike,
 } from '../../service/model-system/index.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 /** Logging/attribution anchor only: resolution writes no Session state. */
 const DISPATCH_MODEL_LOGIN_CHECK_ANCHOR = 'dispatch_model_login_check';
@@ -41,7 +42,7 @@ export function createDispatchModelLoginCheck(
     try {
       await resolver.resolveModel({
         sessionId: DISPATCH_MODEL_LOGIN_CHECK_ANCHOR,
-        turnId: `turn_model_login_check_${randomUUID()}`,
+        turnId: `turn_model_login_check_${sequentialId()}`,
         agentConfig: {
           system_prompt: '',
           model: { provider: providerId, model_id: modelId },

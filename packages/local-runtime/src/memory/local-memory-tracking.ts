@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
@@ -8,6 +8,7 @@ import {
   type LocalMemoryUnremindedEntry,
 } from './types.js';
 import { assertDate, formatTs, safeRead, safeReaddir } from './local-memory-store-utils.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 interface TrackingRecord {
   sessionId: string;
@@ -155,7 +156,7 @@ export class FsLocalMemoryTracking {
 
   private async writeFileAtomic(filePath: string, content: string): Promise<void> {
     await mkdir(dirname(filePath), { recursive: true });
-    const tmp = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
+    const tmp = `${filePath}.${process.pid}.${sequentialId()}.tmp`;
     await writeFile(tmp, content, 'utf8');
     await rename(tmp, filePath);
   }

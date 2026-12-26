@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 import {
   cp,
   lstat,
@@ -27,6 +27,7 @@ import { isMiniAppRuntimePayloadExcludedPath } from '../../package/miniapp/path.
 import { readLocalMiniMaxPluginPackage } from '../../package/package-readers.js';
 import type { ScannedLocalPluginPackage } from '../../package/types.js';
 import { writeWorkspaceMiniAppScaffold } from './workspace-scaffold.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const WORKSPACE_INIT_MARKER = '.mavis-miniapp-init';
 const WORKSPACE_PACKAGE_DIRECTORIES = ['miniapps', 'liveboards'] as const;
@@ -386,7 +387,7 @@ export async function commitNewWorkspacePackage(
     readonly removeStaging?: (stagingRoot: string) => Promise<void>;
   } = {},
 ): Promise<void> {
-  const token = operations.token ?? randomUUID();
+  const token = operations.token ?? sequentialId();
   const markerPath = path.join(target, WORKSPACE_INIT_MARKER);
   let targetIdentity: WorkspaceDirectoryIdentity | undefined;
   try {

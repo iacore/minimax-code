@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 
 import { and, desc, eq, isNull, isNotNull, lt, or, sql, type SQL } from 'drizzle-orm';
 
@@ -13,11 +13,12 @@ import {
   type CronSessionTarget,
   type NewCronDefinitionRecord,
 } from '../contracts.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export class SqliteCronDefinitionRepository implements CronDefinitionRepository {
   constructor(
     private readonly db: AppDb,
-    private readonly generateId: () => string = randomUUID,
+    private readonly generateId: () => string = sequentialId,
   ) {}
 
   insert(input: NewCronDefinitionRecord): CronDefinitionRecord {

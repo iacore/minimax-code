@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 
 import type { PiBeforeLlmCallHookInput } from '@mavis/agent-core/pi-turn-runner';
 import type { SegmentCompactionTokenBudget } from '@mavis/context-manager';
@@ -29,6 +29,7 @@ import { traceSegmentCompaction, type SegmentCompactionTrigger } from '../trace.
 import type { SegmentBackgroundCompaction } from './background.js';
 import type { SegmentCommits } from './commit.js';
 import type { SegmentCoordinatorCore, SessionState } from './core.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 /** A Turn over the input limit waits this long for the segment rebuild, then hands over to the default ladder. */
 const FOREGROUND_WAIT_MS = 120_000;
@@ -315,7 +316,7 @@ export class SegmentRequestDecision {
     const generated = await generateRebuild({
       ports: this.core.ports,
       sessionId,
-      compactionId: `bunny_${randomUUID()}`,
+      compactionId: `bunny_${sequentialId()}`,
       trigger: 'hard_line',
       segmentId: current.segmentId,
       records: base.records,

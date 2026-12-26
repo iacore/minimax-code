@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+
 import {
   clearWorkspaceEntries,
   currentWorkspaceSnapshotId,
@@ -21,6 +21,7 @@ import {
   type WorkspaceGitSnapshot,
   type WorkspaceGitSnapshotManagerOptions,
 } from './snapshot-support.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export type {
   GitChangesMode,
@@ -53,7 +54,7 @@ export class WorkspaceGitSnapshotManager<TBase, TFull, TMetadata = never> {
   constructor(
     private readonly options: WorkspaceGitSnapshotManagerOptions<TBase, TFull, TMetadata>,
   ) {
-    this.instanceId = options.instanceId ?? randomUUID();
+    this.instanceId = options.instanceId ?? sequentialId();
     this.maxWorkspaces = Math.max(1, options.maxWorkspaces ?? 8);
     this.reuseCompletedResults = options.reuseCompletedResults !== false;
     this.changeNotificationWindowMs = Math.max(0, options.changeNotificationWindowMs ?? 0);

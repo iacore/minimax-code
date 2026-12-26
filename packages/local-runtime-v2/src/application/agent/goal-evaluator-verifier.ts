@@ -11,7 +11,7 @@ import {
   type VerifierPort,
   type EvaluatorCallLifecycle,
 } from '@mavis/goal';
-import { randomUUID } from 'node:crypto';
+
 import {
   isLLMContextOverflowMessage,
   LLM_RETRY_CALL_IDENTITY,
@@ -40,6 +40,7 @@ import {
   type ProductionAgentPreparation,
   type ProductionAgentProductCapabilities,
 } from '../../service/turn-system/index.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 export interface GoalEvaluatorVerifierOptions {
   readonly sessions: {
@@ -183,7 +184,7 @@ function evaluatorDispatchOwner(
       const timeout = AbortSignal.timeout(Math.max(1, deadlineAt - Date.now()));
       const lease = await lifecycle.open({
         identity,
-        callId: randomUUID(),
+        callId: sequentialId(),
         sessionId: attempt.sessionId,
         turnId: attempt.turnId,
         scope: 'goal-evaluator',

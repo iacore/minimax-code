@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+
 import type { Terminal } from '../engine/public.js';
 import { detectTerminalCapabilities, type TerminalCapabilities } from './terminal-capabilities.js';
 import { sanitizeTerminalLabel } from '../rendering/terminal-text.js';
+import { sequentialId } from '@mavis/shared/sequential-id';
 
 const ESC = '\u001B';
 const BEL = '\u0007';
@@ -182,7 +183,7 @@ export function buildTuiTerminalNotificationSequences(
   if (backend === 'bel') return [BEL];
   const title = sanitizeTerminalLabel(notification.title, 120);
   const body = sanitizeTerminalLabel(notification.body, 400);
-  const id = randomUUID();
+  const id = sequentialId();
   const sequences =
     backend === 'osc99'
       ? [`${ESC}]99;i=${id}:d=0;${title}${ST}`, `${ESC}]99;i=${id}:p=body:d=1;${body}${ST}`]
