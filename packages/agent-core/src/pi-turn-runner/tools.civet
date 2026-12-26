@@ -134,22 +134,27 @@ export function newRuntimeTool(b, ctx, readAssistantMessageId, observer, onToolR
     if steering && settled
       toolSignal = steerInterruptibleSignal(signal, steering, settled.signal)
     let result
-    try
-      const work = b.impl.execute(callCtx, input, toolSignal, onUpdate)
-      if steering
-        result = await raceToolAgainstSteering(work, steering, () => steeredToolResult(b.def.name))
-      else
-        result = await work
-    catch error
-      const rejection = readToolRejectionReason(error)
-      if rejection
-        onToolRejected?.(toolCallId, rejection)
-      // Pi keeps only the message of a thrown error; PTC may still need the
-      // raw protocol error attached to it. The error propagates unchanged.
-      observer?.onError(error)
-      throw error
-    finally
+    if steering && steering.pending()
+      // A steer admitted before this call starts must not launch the tool.
+      result = steeredToolResult(b.def.name)
       settled?.abort()
+    else
+      try
+        const work = b.impl.execute(callCtx, input, toolSignal, onUpdate)
+        if steering
+          result = await raceToolAgainstSteering(work, steering, () => steeredToolResult(b.def.name))
+        else
+          result = await work
+      catch error
+        const rejection = readToolRejectionReason(error)
+        if rejection
+          onToolRejected?.(toolCallId, rejection)
+        // Pi keeps only the message of a thrown error; PTC may still need the
+        // raw protocol error attached to it. The error propagates unchanged.
+        observer?.onError(error)
+        throw error
+      finally
+        settled?.abort()
     const rejection = readToolRejectionReason(result)
     if rejection
       onToolRejected?.(toolCallId, rejection)

@@ -161,7 +161,19 @@ describe('event-driven turn state machine', () => {
     expect(second.machine.snapshot().runningPtc).toEqual(['p1']);
   });
 
-  it('11. snapshots and counters stay consistent across a full event sequence', () => {
+  it('11. two PTC invocations in sequence both run: no per-turn exclusivity', () => {
+    const { machine, effects } = collect();
+    machine.post({ type: 'user-message', id: 'm1', text: 'go' });
+    machine.post({ type: 'ptc-invocation', id: 'p1', program: 'first' });
+    machine.post({ type: 'ptc-invocation', id: 'p2', program: 'second' });
+    expect(machine.snapshot().runningPtc).toEqual(['p1', 'p2']);
+    expect(effects.filter((effect) => effect.type === 'start-ptc')).toEqual([
+      { type: 'start-ptc', id: 'p1', program: 'first' },
+      { type: 'start-ptc', id: 'p2', program: 'second' },
+    ]);
+  });
+
+  it('12. snapshots and counters stay consistent across a full event sequence', () => {
     const { machine } = collect();
     const events: TurnMachineEvent[] = [
       { type: 'user-message', id: 'm1', text: 'a' },

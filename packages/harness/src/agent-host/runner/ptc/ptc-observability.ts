@@ -269,7 +269,6 @@ const PROGRAM_ERROR_LABELS: ReadonlySet<string> = new Set([
 /** run_code admission refusals (no program ran). */
 const REJECTION_LABELS: Readonly<Record<string, string>> = {
   PTC_UNAVAILABLE: 'unavailable',
-  PTC_PREVIOUS_CALL_PENDING: 'previous_call_pending',
   PTC_BATCH_EXPIRED: 'batch_expired',
 };
 

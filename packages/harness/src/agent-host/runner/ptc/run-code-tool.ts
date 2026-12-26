@@ -82,8 +82,6 @@ import { mavisRunCodeParagraph, renderPtcToolSdk } from './tool-sdk.js';
 import { sequentialId } from '@mavis/shared/sequential-id';
 
 const RUN_CODE_NAME = 'run_code';
-/** Keyed by one turn's identity object; an entry dies with that turn. */
-const pendingProgramByTurn = new WeakMap<object, object>();
 
 const RunCodeSchema = Type.Object({
   // No maxLength: source length is not budgeted, so a long program is not a
@@ -291,15 +289,6 @@ async function executeRunCode(
       timeout_ms_source: wallClock.source,
     });
   }
-  // The collector is stable across output-review retries that replace Pi's executor.
-  const turnIdentity = context.ptcFactCollector ?? executor;
-  if (pendingProgramByTurn.has(turnIdentity)) {
-    logRunCodeRejected(context, parentToolCallId, 'PTC_PREVIOUS_CALL_PENDING', wallClock);
-    return failedRunCode(
-      'PTC_PREVIOUS_CALL_PENDING',
-      'An earlier run_code still has unfinished child calls in this turn. No new child operation was admitted.',
-    );
-  }
   const batch = executor.getBatch(parentToolCallId, wallClock.ms);
   // The guest stops exactly at the batch deadline that also refuses late child
   // calls and bounds Bash children; with the default timeout_ms this is the
@@ -427,12 +416,10 @@ async function executeRunCode(
       return adapted;
     },
   });
-  const program: { completion?: Promise<void> } = {};
-  pendingProgramByTurn.set(turnIdentity, program);
   // One program's view of the Session store: its writes are staged and only
   // persisted when the program itself ends.
   const store = programStoreOf(options.sessionStore, context.sessionId, context.turnId);
-  try {
+  {
     const result = await executePtcGuest({
       code: input.code,
       ...(input.inputs ? { inputs: input.inputs } : {}),
@@ -481,9 +468,6 @@ async function executeRunCode(
       ptcRunCodeSource(input, options.scriptRoots !== undefined),
     );
     return outer.toolResult;
-  } finally {
-    // A bounded outer result cannot release exclusivity while a child ignores abort.
-    program.completion = releaseProgramAfterDrain(bridge, turnIdentity, program);
   }
 }
 
@@ -556,20 +540,6 @@ function storeResultDetail(writes: PtcStoreCommit | undefined): {
 } {
   if (!writes || writes.keys.length === 0) return {};
   return { ptc_store: { keys: [...writes.keys], bytes: writes.bytes } };
-}
-
-async function releaseProgramAfterDrain(
-  bridge: ReturnType<typeof createPtcToolBridge>,
-  turnIdentity: object,
-  program: object,
-): Promise<void> {
-  try {
-    await bridge.drain();
-    if (pendingProgramByTurn.get(turnIdentity) === program)
-      pendingProgramByTurn.delete(turnIdentity);
-  } catch {
-    // Failed drainage cannot prove exclusivity has ended; keep this turn blocked.
-  }
 }
 
 type RunCodeEventWriter = (event: string, fields: Readonly<Record<string, unknown>>) => void;
