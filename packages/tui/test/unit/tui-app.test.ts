@@ -15561,7 +15561,7 @@ describe("interactive CLI model startup", () => {
   it.each([
     [
       "new with prompt",
-      ["-m", "custom_provider:relay/vendor/model#thinking", "hello"],
+      ["-m", "custom_provider:relay/vendor/model#thinking", "hello there"],
       "session-1",
       true,
     ],
@@ -15573,30 +15573,30 @@ describe("interactive CLI model startup", () => {
     ],
     [
       "explicit session",
-      ["--session", "existing", "--model", "custom_provider:relay/vendor/model#thinking", "hello"],
+      ["--session", "existing", "--model", "custom_provider:relay/vendor/model#thinking", "hello there"],
       "existing",
       true,
     ],
     [
       "continue",
-      ["--continue", "--model", "custom_provider:relay/vendor/model#thinking", "hello"],
+      ["--continue", "--model", "custom_provider:relay/vendor/model#thinking", "hello there"],
       "existing",
       true,
     ],
     [
       "missing session",
-      ["--session", "missing", "-m", "custom_provider:relay/vendor/model#thinking", "hello"],
+      ["--session", "missing", "-m", "custom_provider:relay/vendor/model#thinking", "hello there"],
       "missing",
       false,
     ],
     [
       "empty continue",
-      ["--continue", "-m", "custom_provider:relay/vendor/model#thinking", "hello"],
+      ["--continue", "-m", "custom_provider:relay/vendor/model#thinking", "hello there"],
       "existing",
       false,
     ],
-    ["invalid provider", ["--model", "missing/model", "hello"], "session-1", false],
-    ["invalid model", ["--model", "custom_provider:relay/missing", "hello"], "session-1", false],
+    ["invalid provider", ["--model", "missing/model", "hello there"], "session-1", false],
+    ["invalid model", ["--model", "custom_provider:relay/missing", "hello there"], "session-1", false],
   ] as const)(
     "routes %s through launch, hydration and submission",
     async (_name, args, sessionId, hasPrompt) => {
@@ -15773,21 +15773,21 @@ describe("interactive model argument contract", () => {
 
   it("retains the default launch contract without a model", async () => {
     const { command, launch } = program();
-    await command.parseAsync(["hello"], { from: "user" });
-    expect(launch).toHaveBeenCalledWith({ initialPrompt: "hello" });
+    await command.parseAsync(["hello there"], { from: "user" });
+    expect(launch).toHaveBeenCalledWith({ initialPrompt: "hello there" });
   });
 
   it("opts a new Session into lightweight mode without changing the standard contract", async () => {
     const lightweight = program();
-    await lightweight.command.parseAsync(["hello", "--mode", "lightweight"], { from: "user" });
+    await lightweight.command.parseAsync(["hello there", "--mode", "lightweight"], { from: "user" });
     expect(lightweight.launch).toHaveBeenCalledWith({
-      initialPrompt: "hello",
+      initialPrompt: "hello there",
       contextMode: "lightweight",
     });
 
     const standard = program();
-    await standard.command.parseAsync(["hello", "--mode", "standard"], { from: "user" });
-    expect(standard.launch).toHaveBeenCalledWith({ initialPrompt: "hello" });
+    await standard.command.parseAsync(["hello there", "--mode", "standard"], { from: "user" });
+    expect(standard.launch).toHaveBeenCalledWith({ initialPrompt: "hello there" });
   });
 
   it("rejects lightweight mode for resumed or selected Sessions", async () => {

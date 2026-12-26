@@ -14,7 +14,7 @@ import {
   type TitleModelStream,
   type TitleResolvedModel,
 } from '../title/title-model-completion.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 const CONFIG_FIELD_SAFETY_SCENE = 205;
 
@@ -45,7 +45,7 @@ export class ArchiveTitleModelAdapter<TAgentConfig, TModel> implements RootArchi
 
   constructor(private readonly options: ArchiveTitleModelAdapterOptions<TAgentConfig, TModel>) {
     this.nowMs = options.nowMs ?? Date.now;
-    this.makeTurnId = options.makeTurnId ?? (() => `turn_archive_title_${sequentialId()}`);
+    this.makeTurnId = options.makeTurnId ?? (() => `turn_archive_title_${sequentialUuid()}`);
   }
 
   async summarize(input: RootArchiveTitleModelInput): Promise<string | null> {

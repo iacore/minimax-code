@@ -20,7 +20,7 @@ import {
   feedbackRequest,
   readUploadId,
 } from './ticket.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export interface TuiFeedbackServiceOptions {
   readonly appVersion: string;
@@ -94,7 +94,7 @@ export class TuiFeedbackService {
   constructor(private readonly options: TuiFeedbackServiceOptions) {
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
     this.nowMs = options.nowMs ?? Date.now;
-    this.createDraftId = options.createDraftId ?? (() => `feedback_${sequentialId()}`);
+    this.createDraftId = options.createDraftId ?? (() => `feedback_${sequentialUuid()}`);
     this.timeoutMs = positiveMs(options.timeoutMs, DEFAULT_TIMEOUT_MS);
     this.draftTtlMs = positiveMs(options.draftTtlMs, DEFAULT_DRAFT_TTL_MS);
     this.platform =
@@ -429,7 +429,7 @@ export class TuiFeedbackService {
       const draftId = this.createDraftId();
       if (draftId && !this.drafts.has(draftId)) return draftId;
     }
-    return `feedback_${sequentialId()}`;
+    return `feedback_${sequentialUuid()}`;
   }
 
   private pruneExpiredDrafts(): void {

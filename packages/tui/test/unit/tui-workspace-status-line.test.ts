@@ -53,12 +53,12 @@ describe('TuiWorkspaceStatusLine', () => {
       expect(status.render(80)).toEqual([]);
       status.setConfiguredItems(['context-remaining']);
       const explicit = status.render(80).join('');
-      expect(explicit).toContain('80%');
+      expect(explicit).toContain('20%');
       status.setConfiguredItems(undefined);
       status.setState(state);
       expect(status.getConfiguredItems()).toBeUndefined();
       const restored = status.render(80).join('');
-      expect(restored).toContain('80%');
+      expect(restored).toContain('20%');
       expect(restored).not.toContain('Context 100');
       expect(restored).toContain('/repo');
     } finally { status.dispose(); }
@@ -525,10 +525,10 @@ describe('context meter projection', () => {
       status.setState({ ...state, contextUsage: { usedTokens: 20 } });
       const preview = status.preview(['context-meter', 'context-remaining'], 80, 3);
       expect(preview.unavailable).toEqual([]);
-      expect(preview.lines.join('')).toContain('▕██████░░▏ 80% left');
-      expect(status.render(80).join('').match(/80%/gu)).toHaveLength(1);
+      expect(preview.lines.join('')).toContain('▕██░░░░░░▏ 20%');
+      expect(status.render(80).join('').match(/20%/gu)).toHaveLength(1);
       status.setState({ ...state, contextUsage: { usedTokens: 90 } });
-      expect(status.render(80).join('')).toContain('▕█░░░░░░░▏ 10% left');
+      expect(status.render(80).join('')).toContain('▕███████░▏ 90%');
       status.setState(state);
       expect(status.render(80)).toEqual([]);
       expect(runtime.getWorkspaceGitMetadata).not.toHaveBeenCalled();

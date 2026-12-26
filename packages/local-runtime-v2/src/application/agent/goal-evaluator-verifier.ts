@@ -40,7 +40,7 @@ import {
   type ProductionAgentPreparation,
   type ProductionAgentProductCapabilities,
 } from '../../service/turn-system/index.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export interface GoalEvaluatorVerifierOptions {
   readonly sessions: {
@@ -184,7 +184,7 @@ function evaluatorDispatchOwner(
       const timeout = AbortSignal.timeout(Math.max(1, deadlineAt - Date.now()));
       const lease = await lifecycle.open({
         identity,
-        callId: sequentialId(),
+        callId: sequentialUuid(),
         sessionId: attempt.sessionId,
         turnId: attempt.turnId,
         scope: 'goal-evaluator',

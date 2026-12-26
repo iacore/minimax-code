@@ -5,7 +5,7 @@ export const BUNNY_LINK_ID_SOURCE = '[A-Za-z0-9_-]+'
 
 targetSource := `#bunny/(${BUNNY_LINK_KINDS.join('|')})/(${BUNNY_LINK_ID_SOURCE})`
 targetPattern := new RegExp(`^${targetSource}$`, 'u')
-export const BUNNY_MARKDOWN_LINK_SOURCE = String.raw`\[((?:\.|[^\]\\\n])*)\]\((${targetSource})\)`
+export const BUNNY_MARKDOWN_LINK_SOURCE = "\\[((?:\\\\.|[^\\]\\\\\\n])*)\\]\\((" + targetSource + ")\\)"
 markdownPattern := new RegExp(BUNNY_MARKDOWN_LINK_SOURCE, 'gu')
 
 export function formatBunnyLink(target: BunnyLinkTarget): string

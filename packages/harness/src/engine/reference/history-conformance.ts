@@ -12,7 +12,7 @@ import type {
 import type { ContinuationHistoryReader } from '../contracts.js';
 import { createHarnessHistory } from '../history.js';
 import { expectRejects, expectSame, expectTrue, type ConformanceCase } from './conformance-case.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 /** Host canonical history as seen by the conformance suite; one fresh subject per case. */
 export interface CanonicalHistoryConformanceSubject {
@@ -59,7 +59,7 @@ export function assistant(
 
 /** Unique per write without module state; a case never reads the id back. */
 function operationId(): string {
-  return `conformance-operation-${sequentialId()}`;
+  return `conformance-operation-${sequentialUuid()}`;
 }
 
 function append(

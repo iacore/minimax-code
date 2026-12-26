@@ -8,7 +8,7 @@ import {
   type LocalMemoryUnremindedEntry,
 } from './types.js';
 import { assertDate, formatTs, safeRead, safeReaddir } from './local-memory-store-utils.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 interface TrackingRecord {
   sessionId: string;
@@ -156,7 +156,7 @@ export class FsLocalMemoryTracking {
 
   private async writeFileAtomic(filePath: string, content: string): Promise<void> {
     await mkdir(dirname(filePath), { recursive: true });
-    const tmp = `${filePath}.${process.pid}.${sequentialId()}.tmp`;
+    const tmp = `${filePath}.${process.pid}.${sequentialUuid()}.tmp`;
     await writeFile(tmp, content, 'utf8');
     await rename(tmp, filePath);
   }

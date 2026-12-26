@@ -1,5 +1,5 @@
 const JSON_HEADERS = { 'Content-Type': 'application/json' } as const;
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export const SSE_HEADERS = {
   'Content-Type': 'text/event-stream',
@@ -96,7 +96,7 @@ export function readRequestedFramework(data: Record<string, unknown>): string | 
 }
 
 export function buildGeneratedAgentName(): string {
-  const random = sequentialId().replace(/[^a-z0-9]/gi, '').toLowerCase();
+  const random = sequentialUuid().replace(/[^a-z0-9]/gi, '').toLowerCase();
   return `agent-${random}`;
 }
 
@@ -135,7 +135,7 @@ function encodeSSEEvent(data: string, options?: { id?: string; event?: string })
 }
 
 export function makeId(prefix: string): string {
-  return `${prefix}_${sequentialId()}`;
+  return `${prefix}_${sequentialUuid()}`;
 }
 
 export function safeJsonStringify(value: unknown): string | undefined {

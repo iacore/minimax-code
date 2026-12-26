@@ -26,7 +26,7 @@ import { createUserMessageId } from '../session-system/index.js';
 import { resolveGenuineUserQueryText } from './execution/message-query-authorship.js';
 import { sessionClioQueuedQueryId } from '../session-clio/index.js';
 import type { QueuedTurnCompletionRegistry } from './queued-turn-completion.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 interface TurnSubmissionServiceOptions {
   readonly activation: {
@@ -79,7 +79,7 @@ export interface TurnSubmissionService {
 export function createTurnSubmissionService(
   options: TurnSubmissionServiceOptions,
 ): TurnSubmissionService {
-  const makeTurnId = options.makeTurnId ?? (() => `turn_${sequentialId()}`);
+  const makeTurnId = options.makeTurnId ?? (() => `turn_${sequentialUuid()}`);
   return {
     submit: (input) =>
       input.allowQueue

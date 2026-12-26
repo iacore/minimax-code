@@ -20,7 +20,7 @@ import { pipeline } from 'node:stream/promises';
 
 import { getRuntimeRegion } from '@mavis/config';
 import JSZip from 'jszip';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 /**
  * Chrome for Testing is the default Browser for the TUI provider. It is a
@@ -187,7 +187,7 @@ interface InstallPlan {
 
 async function install(plan: InstallPlan): Promise<string> {
   await mkdir(plan.cacheDir, { recursive: true });
-  const staging = join(plan.cacheDir, `${STAGING_PREFIX}${sequentialId()}`);
+  const staging = join(plan.cacheDir, `${STAGING_PREFIX}${sequentialUuid()}`);
   await mkdir(staging, { recursive: true });
   // Writing chrome.zip or nested extracted files does not change the staging
   // directory's own mtime, so touch it while this install is alive; a sibling

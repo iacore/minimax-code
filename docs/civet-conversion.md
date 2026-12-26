@@ -65,6 +65,13 @@ Verified against the current compiler. Work around them; do not rely on them.
   fails — use a `function` declaration or a member expression.
 - Regex escapes are preserved verbatim, but a missing backslash is not
   diagnosed: copy regex literals from the original source when converting.
+- Tagged templates (`String.raw\`...\``) compile to a plain call
+  (`String.raw("...")`), which throws at runtime — rewrite them as a normal
+  template literal or a `JSON.stringify`-escaped string.
+- Never let a converted id leak into a file path or an upstream-validated
+  shape: session ids must stay `mvs_` + 32 hex (`sequentialHex32`), instance
+  ids and file-name tags use `sequentialUuid`; only agent-facing ids
+  (tool-call, message, turn) take `sequentialId()` (`2026-12-26T21:08Z/id=0`).
 
 ## Style
 

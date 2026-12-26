@@ -17,7 +17,7 @@ import {
   EmergencyTurn,
   type EmergencyRecord,
 } from './turn.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 /** A running Turn and its emergency controller. */
 interface EmergencyTurnScope {
@@ -194,7 +194,7 @@ export class EmergencyRebuilds {
       await this.state(sessionId);
     } catch {
       if (!this.unreadIdentifiers.has(sessionId)) {
-        this.unreadIdentifiers.set(sessionId, sequentialId());
+        this.unreadIdentifiers.set(sessionId, sequentialUuid());
       }
     }
     return () =>
@@ -252,7 +252,7 @@ export class EmergencyRebuilds {
     }
     const next: EmergencyState = {
       ...settledState(current ?? { succeeded: true }),
-      committing: { from, providerSessionId: sequentialId(), reset: true },
+      committing: { from, providerSessionId: sequentialUuid(), reset: true },
     };
     await this.enqueueOrThrow(sessionId, () => this.store.writeState(sessionId, next));
     this.states.set(sessionId, next);
@@ -267,7 +267,7 @@ export class EmergencyRebuilds {
   resetCommitted(sessionId: string): Promise<void> {
     const state: EmergencyState = {
       succeeded: true,
-      providerSessionId: this.states.get(sessionId)?.committing?.providerSessionId ?? sequentialId(),
+      providerSessionId: this.states.get(sessionId)?.committing?.providerSessionId ?? sequentialUuid(),
     };
     this.states.set(sessionId, state);
     this.unreadIdentifiers.delete(sessionId);
@@ -289,7 +289,7 @@ export class EmergencyRebuilds {
     const current = await this.state(sessionId);
     const next: EmergencyState = {
       ...settledState(current ?? { succeeded: false }),
-      committing: { from, providerSessionId: sequentialId() },
+      committing: { from, providerSessionId: sequentialUuid() },
     };
     const previous = this.writes.get(sessionId);
     let failure: { readonly error: unknown } | undefined;
@@ -317,7 +317,7 @@ export class EmergencyRebuilds {
     const state = {
       ...(segmentId ? { segmentId } : {}),
       succeeded: false,
-      providerSessionId: this.states.get(sessionId)?.committing?.providerSessionId ?? sequentialId(),
+      providerSessionId: this.states.get(sessionId)?.committing?.providerSessionId ?? sequentialUuid(),
     };
     this.states.set(sessionId, state);
     this.unreadIdentifiers.delete(sessionId);

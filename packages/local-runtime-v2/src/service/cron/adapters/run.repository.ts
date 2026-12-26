@@ -13,12 +13,12 @@ import {
   type CronRunTriggerSource,
 } from '../contracts.js';
 import { changes, invalid, text, timestamp } from './definition.repository.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export class SqliteCronRunRepository implements CronRunRepository {
   constructor(
     private readonly db: AppDb,
-    private readonly generateId: () => string = sequentialId,
+    private readonly generateId: () => string = sequentialUuid,
   ) {}
 
   insertPendingManualForDefinition(

@@ -42,7 +42,7 @@ import {
   type ApplicationMetricsClient,
 } from "./metrics.js";
 import { toSessionInfoView } from "./wire.js";
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export interface SessionDeletionApplicationPorts {
   readonly deletion: {
@@ -258,7 +258,7 @@ export class SessionLifecycleApplication {
               );
             }
             return this.options.sideFork.create({
-              operationId: `btw:${sequentialId()}`,
+              operationId: `btw:${sequentialUuid()}`,
               parentSessionId,
               purpose: req.purpose ?? BTW_SIDE_SESSION_PURPOSE,
               ...(req.title ? { title: req.title } : {}),

@@ -18,7 +18,7 @@
 
 import type { ManagedAuthTokenGetter, PermissionPromptProvider } from './host-ports.js';
 import type { PermissionMode } from './types.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 // ─── Permission-owned cross-cutting helpers ────────────────────────────
 
@@ -74,7 +74,7 @@ function buildLiveChild(bindings: Record<string, unknown>): Logger {
 }
 
 let _backgroundCtxFactory: () => RequestContext = () => ({
-  traceId: sequentialId(),
+  traceId: sequentialUuid(),
 });
 
 export function backgroundCtx(): RequestContext {
@@ -332,7 +332,7 @@ export function resetPermissionHostForTesting(): void {
   _promptProvider = undefined;
   _logger = noopLogger;
   _metricsReporter = noopMetricsReporter;
-  _backgroundCtxFactory = () => ({ traceId: sequentialId() });
+  _backgroundCtxFactory = () => ({ traceId: sequentialUuid() });
   _AppError = FallbackAppError as AppErrorConstructor;
   _datetimeHelpers = fallbackDatetimeHelpers;
 }

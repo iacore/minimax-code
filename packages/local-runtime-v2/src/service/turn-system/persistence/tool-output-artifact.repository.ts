@@ -12,7 +12,7 @@ import {
   toolOutputArtifactNames,
   toolOutputImageArtifactName,
 } from '@mavis/harness/compaction';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 const TOOL_OUTPUT_DIRECTORY = 'tool-outputs';
 const READABLE_WRITE_BATCH_BYTES = 64 * 1_024;
@@ -295,7 +295,7 @@ async function publishArtifactAtomically(
   existingLabel: string,
   writeTemporary: (handle: Awaited<ReturnType<typeof open>>) => Promise<ArtifactDescription>,
 ): Promise<void> {
-  const temporaryPath = `${artifactPath}.${process.pid}-${sequentialId()}.tmp`;
+  const temporaryPath = `${artifactPath}.${process.pid}-${sequentialUuid()}.tmp`;
   const handle = await open(temporaryPath, 'wx', 0o600);
   try {
     let written: ArtifactDescription;

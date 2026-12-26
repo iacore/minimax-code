@@ -1,6 +1,6 @@
 
 import fs from 'node:fs';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 /** Config documents and their copies can contain plaintext credentials. */
 export const PRIVATE_CONFIG_FILE_MODE = 0o600;
@@ -38,7 +38,7 @@ const TEMPORARY_SUFFIX = '.tmp';
 
 /** A unique sibling of `target` for an atomic replace; see isPrivateTemporaryNameFor. */
 export function privateTemporaryPath(target: string): string {
-  return `${target}.${process.pid}.${sequentialId()}${TEMPORARY_SUFFIX}`;
+  return `${target}.${process.pid}.${sequentialUuid()}${TEMPORARY_SUFFIX}`;
 }
 
 const TEMPORARY_PART = /^\.\d+\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/;

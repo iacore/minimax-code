@@ -1,4 +1,4 @@
-import { sequentialId } from './sequential-id.js'
+import { sequentialUuid } from './sequential-id.js'
 
 /** Go routes inference by conversation, independently of prompt cache settings. */
 export function withOpenCodeGoHeaders(baseUrl: string | undefined, headers?: Record<string, string>, sessionId?: string): Record<string, string> | undefined
@@ -12,7 +12,7 @@ export function withOpenCodeGoHeaders(baseUrl: string | undefined, headers?: Rec
       delete merged[name]
   // Runtime identity wins case-insensitively over stale, static config headers.
   // Connectivity requests have no conversation and receive their own identity.
-  merged['x-opencode-session'] = sessionId || sequentialId()
+  merged['x-opencode-session'] = sessionId || sequentialUuid()
   merged['user-agent'] = 'MiniMaxCode'
   merged
 

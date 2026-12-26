@@ -78,7 +78,7 @@ import {
   type SessionAppMode,
   type SessionCreateInput,
 } from './record-service-fields.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialHex32 } from '@mavis/shared/sequential-id';
 
 export type {
   SessionAgentDefinitionBackfillSkip,
@@ -214,7 +214,7 @@ const RUNTIME_SESSION_ID_PATTERN = /^mvs_[0-9a-f]{32}$/u;
 
 /** The identity Runtime gives every Session it creates without a creator-supplied one. */
 export function createRuntimeSessionId(): string {
-  return `mvs_${sequentialId()}`;
+  return `mvs_${sequentialHex32()}`;
 }
 
 /** Whether a creator-reserved Session identity has the shape {@link createRuntimeSessionId} returns. */

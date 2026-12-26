@@ -8,7 +8,7 @@ import type {
   LocalChannelSlashCommandName,
 } from './infra.js';
 import type { ChannelPlatform } from './route-api.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 /**
  * Single source of truth for the local-runtime IM slash commands. The parser
@@ -70,7 +70,7 @@ export function buildLocalChannelInboundRequestId(
   eventId?: string,
 ): string {
   const sourceId = eventId?.trim() || ctx.sourceMessageId?.trim();
-  if (!sourceId) return `channel-inbound:${sequentialId()}`;
+  if (!sourceId) return `channel-inbound:${sequentialUuid()}`;
   return ['channel-inbound', ctx.platform, ctx.clientName, ctx.chatId, sourceId]
     .map((part) => encodeURIComponent(part))
     .join(':');

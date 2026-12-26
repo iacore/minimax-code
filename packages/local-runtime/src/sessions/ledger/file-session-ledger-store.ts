@@ -35,7 +35,7 @@ import {
   recoverFailedLedgerAppendSync,
   runInTransaction,
 } from './ledger-append-recovery.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export { LocalSessionLedgerCommitUncertainError } from './ledger-append-recovery.js';
 
@@ -365,5 +365,5 @@ function defaultEventId(sessionId: string, kind: string, seq: number): string {
 }
 
 function randomSuffix(): string {
-  return sequentialId().replace(/-/g, '');
+  return sequentialUuid().replace(/-/g, '');
 }

@@ -29,9 +29,20 @@ export function packageExportEntries(root, packageRoots) {
           : (value?.types ?? value?.import ?? value?.default);
       if (!target || !subpath.startsWith(".")) continue;
       const specifier = manifest.name + (subpath === "." ? "" : subpath.slice(1));
-      const source = sourceOf(target);
-      const file = `${directory}/${source.replace(/^\.\//u, "")}`;
-      // A Civet entry compiles to TypeScript; its sibling .d.ts is what tsc reads.
+      let source = sourceOf(target);
+      let file = `${directory}/${source.replace(/^\.\//u, "")}`;
+      // A declaration target names the module a converted .civet implements.
+      if (!existsSync(path.join(root, file)) && source.endsWith(".ts")) {
+        const civet = source.replace(/\.ts$/u, ".civet");
+        if (existsSync(path.join(root, directory, civet))) {
+          source = civet;
+          file = `${directory}/${civet.replace(/^\.\//u, "")}`;
+        }
+      }
+      // A Civet entry has two consumers with different targets: tsc reads the
+      // sibling .d.ts, while Bun/Vite run the one-line .js shim (which loads
+      // the .civet).
+      const shim = file.endsWith(".civet") ? file.replace(/\.civet$/u, ".js") : file;
       const declaration = file.endsWith(".civet") ? file.replace(/\.civet$/u, ".d.ts") : file;
       entries.push({
         specifier,
@@ -39,6 +50,7 @@ export function packageExportEntries(root, packageRoots) {
         // Repository-relative POSIX path to the source entry point.
         file,
         types: existsSync(path.join(root, declaration)) ? declaration : file,
+        runtime: existsSync(path.join(root, shim)) ? shim : file,
       });
     }
   }

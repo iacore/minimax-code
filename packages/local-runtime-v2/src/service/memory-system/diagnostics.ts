@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { constants } from 'node:fs';
 import { lstat, mkdir, open } from 'node:fs/promises';
 import { join } from 'node:path';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 const MEMORIES_DIR = 'memories';
 /** 详细日志目录（相对 dataDir，正斜杠便于报告链接复用）；V2 只写 memories/，Reset 与留存清理只作用于 scopes/、tmp/ 与用户资料迁移副本 legacy/user.md。 */
@@ -45,7 +45,7 @@ export class MemoryDiagnostics implements MemoryDiagnosticRecorder {
     const parent = this.context.getStore();
     const run = newRun || !parent ? this.newRun(parent?.run.runId) : parent.run;
     if (!run.enabled) return this.context.run({ run }, work);
-    const spanId = sequentialId();
+    const spanId = sequentialUuid();
     const parentSpanId = newRun ? undefined : parent?.spanId;
     const startedAtMs = this.options.nowMs();
     return this.context.run({ run, spanId }, async () => {
@@ -76,7 +76,7 @@ export class MemoryDiagnostics implements MemoryDiagnosticRecorder {
       const current = this.context.getStore();
       const run = current?.run ?? this.newRun();
       if (!run.enabled) return undefined;
-      const eventId = sequentialId();
+      const eventId = sequentialUuid();
       const record = {
         version: 1,
         timestampMs: this.options.nowMs(),
@@ -105,7 +105,7 @@ export class MemoryDiagnostics implements MemoryDiagnosticRecorder {
   private newRun(parentRunId?: string): RunContext {
     const enabled = this.options.enabled();
     if (!enabled) return { enabled: false, runId: '', fileName: '', sequence: 0 };
-    const runId = sequentialId();
+    const runId = sequentialUuid();
     return {
       enabled,
       runId,

@@ -9,7 +9,7 @@
  */
 
 import { getRandomValues } from 'node:crypto';
-import { sequentialId } from './sequential-id.js';
+import { sequentialUuid } from './sequential-id.js';
 import type { ChannelPlatform, SessionStrategy } from './channel-route.js';
 
 /**
@@ -90,7 +90,7 @@ export interface ChannelContext {
  * Compatible with the existing `RequestContext.traceId` format.
  */
 function generateTraceId(): string {
-  return sequentialId();
+  return sequentialUuid();
 }
 
 /** Generate a 16-char hex span ID. */

@@ -52,7 +52,7 @@ import {
   replaceFirstApiKey,
   writeApiKeys,
 } from '../byok-keys/key-list.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export interface ResolvedUserProviderCandidate {
   providerKey: string;
@@ -404,7 +404,7 @@ export class ModelProviderServiceContext {
     // so the cached status still follows the configuration only.
     const check: ResolvedConnectionTestTarget = {
       ...resolved,
-      target: { ...resolved.target, sessionId: sequentialId() },
+      target: { ...resolved.target, sessionId: sequentialUuid() },
     };
     if (check.minimaxM3ThinkingModes?.length) {
       return runConnectionTestCases(this.deps.tester, minimaxThinkingTestCases(check, dedupKey));

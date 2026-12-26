@@ -97,8 +97,12 @@ for (const { directory, manifest } of packages) {
       .replace(/^\.\/dist\//u, "./src/")
       .replace(/\.d\.ts$/u, ".ts")
       .replace(/\.js$/u, ".ts");
-    if (!existsSync(path.resolve(root, directory, source)))
-      violations.push(`${directory}: missing export ${name}`);
+    const resolved = path.resolve(root, directory, source);
+    // A converted export is implemented by a sibling .civet source.
+    const exists =
+      existsSync(resolved) ||
+      (source.endsWith(".ts") && existsSync(resolved.replace(/\.ts$/u, ".civet")));
+    if (!exists) violations.push(`${directory}: missing export ${name}`);
   }
 }
 const native = JSON.parse(

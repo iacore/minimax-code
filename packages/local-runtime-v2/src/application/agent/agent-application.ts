@@ -27,7 +27,7 @@ import {
 import { SAFETY_SCENE, type ContentSafetyService } from '../../service/content-safety/index.js';
 import { type GlobalEventPublisher, publishBestEffort } from '../events.js';
 import type { PinService } from '../../service/pin/index.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 /** The only Session-facing Agent read/write surface assembled by V2. */
 export interface AgentSessionPorts {
@@ -388,7 +388,7 @@ export class AgentApplication {
   ): Promise<void> {
     if (this.closed) return;
     this.greetingInFlight.add(agent.exactOwnerName);
-    const requestedTurnId = `turn_greeting_${sequentialId()}`;
+    const requestedTurnId = `turn_greeting_${sequentialUuid()}`;
     this.pendingGreetingByTurn.set(requestedTurnId, agent.exactOwnerName);
     if (greeting.promptSnapshots && !this.promptReads.reserve(requestedTurnId)) {
       this.pendingGreetingByTurn.delete(requestedTurnId);

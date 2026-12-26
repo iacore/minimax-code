@@ -9,7 +9,7 @@ import {
 import type { MemoryModelCallObserver } from '../model-call/observed-call.js';
 import type { MemoryExecutionTaskInput } from './contracts.js';
 import { createMemoryExecutionQuery } from './query.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 interface TaskContext {
   readonly taskId: string;
@@ -49,7 +49,7 @@ export class MemoryExecutionLedger {
     input: MemoryExecutionTaskInput,
     action: () => Promise<T>,
   ): Promise<T> {
-    const taskId = sequentialId();
+    const taskId = sequentialUuid();
     this.write(() =>
       this.db
         .insert(tasks)
@@ -94,7 +94,7 @@ export class MemoryExecutionLedger {
     started: (input) => {
       const context = this.context.getStore();
       if (!context) throw new Error('memory-execution-context-missing');
-      const callId = sequentialId();
+      const callId = sequentialUuid();
       this.write(() =>
         this.db
           .insert(calls)

@@ -14,7 +14,7 @@ import { stripModelVerdictCandidates, type LocalTaskRunResult } from '@mavis/age
 
 import type { LocalTaskRunnerHostWithSessionLookup } from '../api/local-task-host.js';
 import { runForegroundLocalTask } from '../api/local-task-runner.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 /** The subset of dispatch failures a live child run can latch on itself. */
 export type GoalVerifierRunIssueCode = Extract<
@@ -87,7 +87,7 @@ export function createLocalGoalVerifierExecution(
         );
       }
 
-      const runId = sequentialId();
+      const runId = sequentialUuid();
       const startedAt = Date.now();
       registry.register({
         runId,

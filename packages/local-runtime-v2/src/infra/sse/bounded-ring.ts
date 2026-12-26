@@ -1,4 +1,4 @@
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 
 export interface RingEntry<T> {
@@ -198,5 +198,5 @@ function normalizedEvictionCount(value: number | undefined, retainedCount: numbe
 }
 
 function createCursorPrefix(scope: string | undefined, epoch: string | undefined): string {
-  return `sse1:${encodeURIComponent(scope ?? 'ring')}:${encodeURIComponent(epoch ?? sequentialId())}:`;
+  return `sse1:${encodeURIComponent(scope ?? 'ring')}:${encodeURIComponent(epoch ?? sequentialUuid())}:`;
 }

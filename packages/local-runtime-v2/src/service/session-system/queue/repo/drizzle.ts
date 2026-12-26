@@ -52,7 +52,7 @@ import {
 } from './policy.js';
 import { ensureQueueRowsReadyInTransaction } from './readiness.js';
 import { queueExecutionSource, queueRoutingProvenance } from '../routing.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 const DEFAULT_CLAIM_LEASE_MS = 30_000;
 
@@ -69,8 +69,8 @@ class DrizzleQueueRepository implements QueueRepository {
 
   constructor(private readonly options: QueueRepositoryOptions) {
     this.nowMs = options.nowMs ?? Date.now;
-    this.makeId = options.makeId ?? ((prefix) => `${prefix}_${sequentialId()}`);
-    this.claimOwnerId = options.claimOwnerId?.trim() || `queue-claim:${sequentialId()}`;
+    this.makeId = options.makeId ?? ((prefix) => `${prefix}_${sequentialUuid()}`);
+    this.claimOwnerId = options.claimOwnerId?.trim() || `queue-claim:${sequentialUuid()}`;
     this.claimLeaseMs = positiveInteger(options.claimLeaseMs, DEFAULT_CLAIM_LEASE_MS);
     this.isClaimOwnerAlive = options.isClaimOwnerAlive ?? (() => true);
   }

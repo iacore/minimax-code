@@ -9,7 +9,7 @@ import {
   type SchedulerJobSchedule,
   type SchedulerJobState,
 } from '../db/schema/scheduler.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export type Schedule = SchedulerJobSchedule;
 
@@ -145,7 +145,7 @@ export class Scheduler {
     if (!handler) throw new Error(`scheduler handler is not registered: ${handlerKey}`);
     this.requireStarted();
     const normalized = normalizeSchedule(schedule, this.nowMs(), false);
-    const schedulerId = sequentialId();
+    const schedulerId = sequentialUuid();
     const now = this.nowMs();
     const record: JobRecord = {
       schedulerId,

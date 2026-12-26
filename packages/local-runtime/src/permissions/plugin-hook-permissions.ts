@@ -2,7 +2,7 @@
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import lockfile from 'proper-lockfile';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 const MAX_STORE_BYTES = 8 * 1024 * 1024;
 
@@ -234,7 +234,7 @@ export class LocalPluginHookPermissionStore {
 
 async function writeAtomicFile(filePath: string, content: string): Promise<void> {
   await mkdir(path.dirname(filePath), { recursive: true, mode: 0o700 });
-  const temporary = `${filePath}.${process.pid}.${sequentialId()}.tmp`;
+  const temporary = `${filePath}.${process.pid}.${sequentialUuid()}.tmp`;
   try {
     const handle = await open(temporary, 'wx', 0o600);
     try {

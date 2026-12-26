@@ -27,7 +27,7 @@ import type {
   LocalSessionLedgerStore,
   LocalSessionLedgerWatermark,
 } from '../ledger/index.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export const LOCAL_SESSION_SNAPSHOT_SCHEMA_VERSION = 1;
 
@@ -122,7 +122,7 @@ export class FileSessionSnapshotStore implements LocalSessionSnapshotStore {
         ? path.dirname(snapshotPath)
         : artifactPaths.sessionDir;
     ensureV2ArtifactParentDirSync(snapshotPath, snapshotSessionDir, contract.root);
-    const tmpPath = `${snapshotPath}.${process.pid}.${sequentialId()}.tmp`;
+    const tmpPath = `${snapshotPath}.${process.pid}.${sequentialUuid()}.tmp`;
     let serialized: string;
     try {
       serialized = `${JSON.stringify(snapshot)}\n`;
@@ -425,7 +425,7 @@ function sanitizeSnapshotPathSegment(value: string): string {
 }
 
 function defaultSnapshotId(sessionId: string, watermark: LocalSessionLedgerWatermark): string {
-  return `snapshot_${sanitizeSnapshotPathSegment(sessionId)}_${watermark.lastSeq}_${sequentialId().replace(/-/g, '')}`;
+  return `snapshot_${sanitizeSnapshotPathSegment(sessionId)}_${watermark.lastSeq}_${sequentialUuid().replace(/-/g, '')}`;
 }
 
 /**

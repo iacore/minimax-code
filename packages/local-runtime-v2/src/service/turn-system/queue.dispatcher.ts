@@ -17,7 +17,7 @@ import type {
 } from './contracts.js';
 import { parseBackgroundTaskDeliveryOrigin } from '@mavis/harness';
 import { agentHostModelFromQueue } from './agent-host/index.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export interface QueueDispatcherOptions {
   readonly queue: QueueDispatchCapability;
@@ -664,7 +664,7 @@ function queueDeliveryIdentity(claim: QueueDispatchClaim) {
   if (!firstAttempt)
     return claim.item.requestedTurnId ? { requestedTurnId: claim.item.requestedTurnId } : {};
   return {
-    requestedTurnId: `turn_${sequentialId()}`,
+    requestedTurnId: `turn_${sequentialUuid()}`,
     unstartedFromTurnIds: attempts.map((attempt) => attempt.turnId),
   };
 }

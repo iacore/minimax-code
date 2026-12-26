@@ -21,7 +21,7 @@
  */
 
 import { RUNTIME_TRANSPORT_DEFAULT_STREAM_WINDOW } from './frames.js';
-import { sequentialId } from '../sequential-id.js';
+import { sequentialUuid } from '../sequential-id.js';
 import type {
   RuntimeTransportClientFrame,
   RuntimeTransportHeaders,
@@ -55,7 +55,7 @@ export interface RuntimeTransportLink {
 
 export interface CreateRuntimeTransportFetchOptions {
   link: RuntimeTransportLink;
-  /** Override request id generation (defaults to sequentialId). */
+  /** Override request id generation (defaults to sequentialUuid). */
   generateRequestId?: () => string;
   /** Best-effort observer fired once when the tunneled request reaches a terminal state. */
   onRequestComplete?: (request: RuntimeTransportRequestComplete) => void;
@@ -115,7 +115,7 @@ const TRACE_ID_HEADER = 'x-trace-id';
 const DIAGNOSTIC_IDENTIFIER_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 function defaultGenerateRequestId(): string {
-  return sequentialId();
+  return sequentialUuid();
 }
 
 function toAbortError(reason: unknown): unknown {

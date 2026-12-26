@@ -31,7 +31,7 @@ import {
   registerAppendCompletion,
 } from './local-task-append-lifecycle.js';
 import type { LocalTaskRunnerHostWithSessionLookup } from './local-task-host.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 /**
  * Failure contract of `task_append`. The code/status pair is what the desktop
@@ -386,7 +386,7 @@ async function steerChild(args: {
  * fallback only exists for legacy fixtures without a toolCallId.
  */
 function appendIdempotencyKey(toolCtx: LocalRuntimeToolContext): string {
-  return `task-append:${toolCtx.turnId}:${toolCtx.toolCallId ?? sequentialId()}`;
+  return `task-append:${toolCtx.turnId}:${toolCtx.toolCallId ?? sequentialUuid()}`;
 }
 
 /**

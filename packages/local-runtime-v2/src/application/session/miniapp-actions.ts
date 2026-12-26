@@ -29,7 +29,7 @@ import {
   type MiniAppPluginControl,
 } from '../../service/plugin-system/index.js';
 import type { MiniAppPresenter } from './process-local-application-contract.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 type MiniAppStatus = ReturnType<MiniAppSupervisor['inspect']>[number];
 
@@ -276,7 +276,7 @@ function recordInternalFailure(
     readonly lastGoodAvailable?: boolean;
   },
 ): { readonly diagnosticId: string; readonly lastGoodAvailable?: boolean } {
-  const diagnosticId = `miniapp_${sequentialId()}`;
+  const diagnosticId = `miniapp_${sequentialUuid()}`;
   const record = {
     diagnosticId,
     action: input.action,

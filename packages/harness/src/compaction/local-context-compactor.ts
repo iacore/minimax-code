@@ -40,7 +40,7 @@ import {
 } from './execution/local-context-footprint.js';
 import type { MainRequestProjection } from './execution/request-projection/request-projection.js';
 import type { EarlierFilesResolver, SubagentCheckpointStateSource } from './contracts.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 /** Manual caller: bypasses the automatic trigger and transient filters. */
 export class LocalContextCompactor implements ContextCompactor {
@@ -349,7 +349,7 @@ function completedManualCompaction(
 ): ContextCompactionResult {
   return {
     status: 'completed',
-    compactionId: `ctx_${sequentialId()}`,
+    compactionId: `ctx_${sequentialUuid()}`,
     strategyVersion: 'local-context-compaction-v3',
     method: decision.method,
     summary: decision.summary,

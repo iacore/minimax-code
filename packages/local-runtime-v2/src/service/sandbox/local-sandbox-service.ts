@@ -45,7 +45,7 @@ import {
   type SandboxObservabilityOptions,
   type SanitizedSandboxViolation,
 } from './observability/sandbox-observability.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export type LocalSandboxLifecycleState =
   | 'disabled'
@@ -890,7 +890,7 @@ export class LocalSandboxService {
   }
 
   #registerBackend(backend: SandboxPlatformBackend): BackendRecord {
-    const handle = Object.freeze({ id: sequentialId(), backendId: backend.id });
+    const handle = Object.freeze({ id: sequentialUuid(), backendId: backend.id });
     const record: BackendRecord = { handle, backend, references: 0, current: true };
     this.#backendRecords.set(handle.id, record);
     return record;
@@ -1045,7 +1045,7 @@ function createSrtCommandId(identity: LocalSandboxInvocationIdentity): string {
     identity.sessionId,
     identity.turnId,
     identity.invocationId,
-    sequentialId(),
+    sequentialUuid(),
   ].join('\0');
   return `sbx_${createHash('sha256').update(payload).digest('hex')}`;
 }

@@ -30,7 +30,7 @@ import {
   MiniAppNodeRuntimeError,
   runnerFailure,
 } from './node-runtime-startup-error.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 const LOOPBACK_HOST = '127.0.0.1' as const;
 const PORT_MIN = 49_152;
@@ -789,7 +789,7 @@ function resolveOptions(options: NodeRuntimeOptions): ResolvedOptions {
       await mkdir(directory, { recursive: true });
     },
     resolveRealPath: realpath,
-    makeStartupToken: sequentialId,
+    makeStartupToken: sequentialUuid,
     nowMs: Date.now,
     wait: defaultWait,
     runnerStartTimeoutMs: 10_000,

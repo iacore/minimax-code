@@ -36,7 +36,7 @@ import {
   BunnyMemoryStateError,
   assertEntriesFit,
 } from './validation.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 interface StoreState {
   baseline: string;
@@ -263,7 +263,7 @@ export class BunnyMemoryFileStore {
   }
   private async saveState(state: StoreState): Promise<void> {
     const path = join(resolveBunnyHomeDir(this.dataDir), STATE_FILE);
-    const temp = `${path}.${sequentialId()}`;
+    const temp = `${path}.${sequentialUuid()}`;
     await writeFile(temp, JSON.stringify(state));
     await rename(temp, path);
   }
@@ -353,7 +353,7 @@ export class BunnyMemoryFileStore {
     const fitted = fitWritten(files['MEMORY.md']!, written);
     files['MEMORY.md'] = fitted.text;
     const archive = await this.readArchive();
-    const next = `${this.root}.next-${sequentialId()}`;
+    const next = `${this.root}.next-${sequentialUuid()}`;
     const backup = `${this.root}.previous`;
     let published = false;
     await mkdir(join(next, 'daily'), { recursive: true });
@@ -595,7 +595,7 @@ export class BunnyMemoryFileStore {
     await this.saveState({ ...state, lastLintMs: this.nowMs(), manualEdits: '' });
   }
   async createWorkDir(files: MemoryFiles): Promise<string> {
-    const work = join(dirname(this.root), `.memory-work-${sequentialId()}`);
+    const work = join(dirname(this.root), `.memory-work-${sequentialUuid()}`);
     await mkdir(join(work, 'daily'), { recursive: true });
     for (const [name, text] of Object.entries(files)) await writeFile(join(work, name), text);
     return work;

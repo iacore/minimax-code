@@ -13,7 +13,7 @@ import path from 'node:path';
 import spawn from 'cross-spawn';
 import { stableProcessNodeExecutable } from './homebrew-node-path.js';
 import { resolveMcodeNpmPrefixInstall, type McodeNpmPackageName } from './install-source.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 const PENDING_UPDATE_FILE = '.mcode-update-pending.json';
 const ACTIVE_PROCESS_DIRECTORY = '.mcode-active';
@@ -59,7 +59,7 @@ export function createMcodePrefixUpdateStagingPrefix(
   const platformPath = platformPathFor(platform);
   return platformPath.join(
     platformPath.dirname(activePrefix),
-    `.${platformPath.basename(activePrefix)}.update-${version}-${process.pid}-${sequentialId()}`,
+    `.${platformPath.basename(activePrefix)}.update-${version}-${process.pid}-${sequentialUuid()}`,
   );
 }
 
@@ -255,7 +255,7 @@ function validateMcodePrefixEntry(
 
 export function writeMcodePrefixUpdatePending(activation: McodePrefixUpdateActivation): string {
   const pendingFile = path.join(activation.activePrefix, PENDING_UPDATE_FILE);
-  const temporaryFile = `${pendingFile}.tmp-${process.pid}-${sequentialId()}`;
+  const temporaryFile = `${pendingFile}.tmp-${process.pid}-${sequentialUuid()}`;
   const contents = `${JSON.stringify(
     { schemaVersion: PENDING_UPDATE_SCHEMA_VERSION, ...activation, createdAtMs: Date.now() },
     null,
@@ -524,7 +524,7 @@ function writeMcodePrefixActivationStatus(
   error?: unknown,
 ): void {
   const statusFile = path.join(activePrefix, ACTIVATION_STATUS_FILE);
-  const temporaryFile = `${statusFile}.tmp-${process.pid}-${sequentialId()}`;
+  const temporaryFile = `${statusFile}.tmp-${process.pid}-${sequentialUuid()}`;
   const errorMessage =
     error instanceof Error ? error.message : error === undefined ? undefined : String(error);
   const status = {

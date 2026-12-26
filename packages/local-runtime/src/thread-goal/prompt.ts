@@ -21,7 +21,7 @@ import {
 
 import { readPromptBundleScopeWithBuiltinFallback } from '../runtime/prompt-read.js';
 import type { InternalGoalPromptTurn } from './host-deps.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 const GOAL_PROMPT_KEYS = {
   budgetLimit: 'workflow/goal/budget-limit.md',
@@ -70,7 +70,7 @@ export async function prepareGoalPrompt(
   const content = renderGoalPrompt(goal, kind, resolved.templates);
   if (!resolved.promptRead || !options.internalTurnPromptReads) return { content };
 
-  const requestedTurnId = `turn_goal_${sequentialId()}`;
+  const requestedTurnId = `turn_goal_${sequentialUuid()}`;
   if (!options.internalTurnPromptReads.reserve(requestedTurnId)) {
     throw new Error('Thread Goal prompt snapshot handoff is unavailable.');
   }

@@ -9,7 +9,7 @@ import { traceSegmentCompaction } from '../trace.js';
 import type { SegmentBackgroundCompaction } from './background.js';
 import type { SegmentCommits } from './commit.js';
 import type { SegmentCoordinatorCore } from './core.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 /** Manual `/compact` on the segment profile: the whole active segment, rebuilt at once. */
 export class SegmentManualCompaction {
@@ -41,7 +41,7 @@ export class SegmentManualCompaction {
       const generated = await generateRebuild({
         ports: this.core.ports,
         sessionId: input.sessionId,
-        compactionId: `bunny_${sequentialId()}`,
+        compactionId: `bunny_${sequentialUuid()}`,
         trigger: 'manual',
         segmentId: current.segmentId,
         records: current.records,

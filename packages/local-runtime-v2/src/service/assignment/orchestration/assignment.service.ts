@@ -90,7 +90,7 @@ import {
 } from '../state/conclusion-facts.js';
 import { AssignmentVerdictWiring } from '../verdict/verdict-wiring.js';
 import * as textReview from '../text-review/task-text.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialHex32 } from '@mavis/shared/sequential-id';
 
 export class AssignmentService {
   private readonly creates = new Map<string, Promise<AssignmentAccepted>>();
@@ -878,7 +878,7 @@ export class AssignmentService {
     const existing = await this.replay(input);
     if (existing) return existing;
     const original = await this.takeoverOriginal(input.takesOver);
-    const sessionId = `mvs_${sequentialId()}`;
+    const sessionId = `mvs_${sequentialHex32()}`;
     const spaceId = await this.routeSpace(this.successorSpace(input.space, original));
     const model = await checkedAssignmentModel(this.options, input, caller);
     // A dispatched review that the gate would refuse is refused here, with the other checks:

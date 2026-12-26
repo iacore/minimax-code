@@ -159,7 +159,6 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
       }
     },
   });
-  let lastFullyRedrawnTurnId: string | undefined;
   const controller = new TuiChatController({
     runtime: options.runtime,
     transcript,
@@ -199,13 +198,6 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
         snapshot.lastSettledTurn,
         snapshot.session?.agentName === BUNNY_TUI_AGENT_NAME,
       );
-      // After each turn ends: fully redraw — clear scrollback and draw all history —
-      // so the terminal's scroll position and the document agree once the run settles.
-      const settledTurnId = snapshot.lastSettledTurn?.turnId;
-      if (settledTurnId !== undefined && settledTurnId !== lastFullyRedrawnTurnId) {
-        lastFullyRedrawnTurnId = settledTurnId;
-        if (started) tui.requestRender(true);
-      }
       if (started) tui.requestRender();
     },
   });

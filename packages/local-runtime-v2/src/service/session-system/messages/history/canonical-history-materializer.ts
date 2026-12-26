@@ -20,7 +20,7 @@ import {
   type CanonicalSnapshotEntry,
 } from './mutation/canonical-history-scanner.js';
 import type { SessionHistoryPaths } from './session-history-paths.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 type CanonicalHistoryMigrationSource = 'ledger-snapshot' | 'sqlite-rows' | 'sqlite-blob' | 'empty';
 
@@ -300,7 +300,7 @@ async function writeMaterializationReport(
   }
   await mkdir(options.paths.reports, { recursive: true, mode: 0o700 });
   const path = join(options.paths.reports, 'history-materialization.json');
-  const temporary = `${path}.${String(process.pid)}.${sequentialId()}.tmp`;
+  const temporary = `${path}.${String(process.pid)}.${sequentialUuid()}.tmp`;
   try {
     const handle = await open(temporary, 'wx', 0o600);
     try {

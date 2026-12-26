@@ -41,7 +41,7 @@ import {
   type DataDirInput,
 } from '../legacy-db/v2-paths.js';
 import { readRemoteAssetSource, type RemoteAssetTransport } from './assets-remote-source.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 const DEFAULT_MAX_LOCAL_ASSET_BYTES = 100 * 1024 * 1024;
 const LOCAL_ASSET_STREAM_BUFFER_BYTES = 64 * 1024;
@@ -333,11 +333,11 @@ async function materializeLocalAsset(
   const fileName = sanitizeV2PathSegment(input.fileName, 'attachment');
   const dir = resolveV2AssetDir(input.dataDir, now);
   await mkdir(dir, { recursive: true });
-  const tempPath = path.join(dir, `.attachment.${sequentialId()}.tmp`);
+  const tempPath = path.join(dir, `.attachment.${sequentialUuid()}.tmp`);
   let targetPath: string | undefined;
   try {
     const source = await stageAssetSource(input, tempPath, preparedSource);
-    const assetId = `asset_${stamp.compact}_${source.sha256.slice(0, 12)}_${sequentialId()}`;
+    const assetId = `asset_${stamp.compact}_${source.sha256.slice(0, 12)}_${sequentialUuid()}`;
     const targetName = `${stamp.time}-${assetId}-${fileName}`;
     targetPath = path.join(dir, targetName);
     const record = createAssetRecord({ input, source, assetId, fileName, targetPath, now });
@@ -363,12 +363,12 @@ export function registerLocalAssetSync(input: RegisterLocalAssetInput): LocalRun
   const sha256 = createHash('sha256').update(source.buffer).digest('hex');
   const stamp = formatV2TimestampParts(now);
   const fileName = sanitizeV2PathSegment(input.fileName, 'attachment');
-  const assetId = `asset_${stamp.compact}_${sha256.slice(0, 12)}_${sequentialId()}`;
+  const assetId = `asset_${stamp.compact}_${sha256.slice(0, 12)}_${sequentialUuid()}`;
   const dir = resolveV2AssetDir(input.dataDir, now);
   mkdirSync(dir, { recursive: true });
   const targetName = `${stamp.time}-${assetId}-${fileName}`;
   const targetPath = path.join(dir, targetName);
-  const tempPath = path.join(dir, `.${targetName}.${sequentialId()}.tmp`);
+  const tempPath = path.join(dir, `.${targetName}.${sequentialUuid()}.tmp`);
   const record = createAssetRecord({
     input,
     source: { bytes: source.buffer.byteLength, sha256, mimeType: source.mimeType },

@@ -1,5 +1,5 @@
 import { generateSummary } from '@earendil-works/pi-agent-core'
-import { sequentialId } from '@mavis/shared/sequential-id'
+import { sequentialUuid } from '@mavis/shared/sequential-id'
 
 import { computeCompactionTriggerAt, DEFAULT_CONTEXT_MANAGER_SETTINGS } from './settings.js'
 import { createDefaultContextTokenEstimator } from './token-estimator.js'
@@ -364,4 +364,4 @@ function errorReason(prefix, err)
   message.startsWith(`${prefix}:`) ? message : `${prefix}: ${message}`
 
 function defaultReplacementId()
-  `ctx-${sequentialId()}`
+  `ctx-${sequentialUuid()}`

@@ -32,7 +32,7 @@ import {
   type CanvasService,
   type CanvasServiceOptions,
 } from './contracts.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 interface ResolvedCanvasContext {
   readonly sessionId: string;
@@ -433,7 +433,7 @@ async function materializeAssetProjection(
     expectedBytes,
   );
   if (existingRelativePath) return existingRelativePath;
-  const tempPath = resolve(canonicalTargetDirectory, `.${sequentialId()}.canvas-import`);
+  const tempPath = resolve(canonicalTargetDirectory, `.${sequentialUuid()}.canvas-import`);
   try {
     await replaceProjectedFile(canonicalSource, tempPath, canonicalTargetPath);
   } finally {

@@ -17,7 +17,7 @@ import {
   type ReviewInputTokenMeasurement,
 } from './context-token-measurer.js';
 import type { ReviewTurnState } from './turn-state.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 const TECHNICAL_REPLACEMENT_STRATEGY = 'review-context-git-discovery-v1';
 const SCREENSHOT_TOOLS = new Set([
@@ -189,7 +189,7 @@ export class ReviewContextAdmission {
       type: 'replaceMessages',
       messages: replacement.messages,
       metadata: {
-        replacementId: (this.options.makeId ?? sequentialId)(),
+        replacementId: (this.options.makeId ?? sequentialUuid)(),
         strategyVersion: TECHNICAL_REPLACEMENT_STRATEGY,
         summary: 'Omitted the oversized precomputed code review change manifest.',
         compactedMessages: [],

@@ -36,7 +36,7 @@ import type {
   BrowserTransportEventListener,
 } from './browser-transport.js';
 import { isBrowserOperationInterruption } from './operation-timeout.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 const DEFAULT_SNAPSHOT_PAGE_SIZE = 100;
 const MAX_SNAPSHOT_PAGE_SIZE = 200;
@@ -181,7 +181,7 @@ export abstract class BrowserSnapshotSupport {
 
     const frameRefs = createFrameRefs(elements);
     const snapshot: Snapshot = {
-      id: `browser-snapshot:${inspectionGeneration}-${sequentialId()}`,
+      id: `browser-snapshot:${inspectionGeneration}-${sequentialUuid()}`,
       generation: inspectionGeneration,
       createdAt: Date.now(),
       continuationKind,
@@ -396,7 +396,7 @@ function createFrameRefs(elements: readonly ElementRecord[]): Map<string, string
   const refs = new Map<string, string>();
   for (const element of elements) {
     const frameId = element.frameId ?? 'main';
-    if (!refs.has(frameId)) refs.set(frameId, `browser-frame:${sequentialId()}`);
+    if (!refs.has(frameId)) refs.set(frameId, `browser-frame:${sequentialUuid()}`);
   }
   return refs;
 }
@@ -442,7 +442,7 @@ function collectSemanticTargetKeys(
 
 function toElementRecord(generation: number, element: BrowserInteractiveElement): ElementRecord {
   return {
-    ref: `browser-element:${generation}-${sequentialId()}`,
+    ref: `browser-element:${generation}-${sequentialUuid()}`,
     nodeId: element.backendNodeId,
     backendNodeId: element.backendNodeId,
     tag: element.tag,

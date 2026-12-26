@@ -7,7 +7,7 @@ import yaml from 'js-yaml';
 import { buildLocalChannelBindingKey } from '../../channels/channel-inbound-utils.js';
 import type { DatabaseLike } from '../db.js';
 import type { AgentNameMapping } from './agent-name-conflict-migration-manifest.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export function rewriteKnownYamlFiles(dataDir: string, mappings: AgentNameMapping[]): number {
   const files = [
@@ -390,7 +390,7 @@ function mapCronPurpose(value: string, mappings: AgentNameMapping[]): string {
 }
 
 export function writeJsonAtomic(filePath: string, value: unknown): void {
-  const temporary = `${filePath}.${process.pid}.${sequentialId()}.tmp`;
+  const temporary = `${filePath}.${process.pid}.${sequentialUuid()}.tmp`;
   fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
   fs.writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
   fs.renameSync(temporary, filePath);
@@ -398,7 +398,7 @@ export function writeJsonAtomic(filePath: string, value: unknown): void {
 }
 
 function writeYamlAtomic(filePath: string, value: unknown): void {
-  const temporary = `${filePath}.${process.pid}.${sequentialId()}.tmp`;
+  const temporary = `${filePath}.${process.pid}.${sequentialUuid()}.tmp`;
   fs.writeFileSync(temporary, yaml.dump(value, { lineWidth: 120, noRefs: true }), 'utf8');
   fs.renameSync(temporary, filePath);
   fs.chmodSync(filePath, 0o600);

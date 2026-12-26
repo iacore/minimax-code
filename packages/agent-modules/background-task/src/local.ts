@@ -1,6 +1,6 @@
 
 import { TERMINAL_TASK_STATUSES } from './status.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export { TERMINAL_TASK_STATUSES } from './status.js';
 
@@ -240,7 +240,7 @@ export class InvalidTaskStatusTransitionError extends BackgroundTaskError {
 }
 
 export function createBackgroundTaskId(): string {
-  return `bg_${sequentialId()}`;
+  return `bg_${sequentialUuid()}`;
 }
 
 export function isTerminalTaskStatus(status: BackgroundTaskStatus): boolean {

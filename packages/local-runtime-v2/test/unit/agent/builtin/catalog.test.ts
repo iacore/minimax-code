@@ -1817,7 +1817,7 @@ describe('BuiltinAgentCatalog PTC section', () => {
     expect(await catalog.renderPtcSection(tui)).toBe(
       [
         '# Tool calls in this turn (PTC)',
-        "Only `run_code` and the visible control tools are top-level in this turn. The tools listed at the start of `run_code`'s description are called only inside `run_code` as `await tools.<name>(args)`; calling them directly is rejected.",
+        "Only `run_code` and the visible control tools are top-level in this turn. The tools listed in `run_code`'s description are called inside `run_code` as `await tools.<name>(args)`; calling them directly is rejected.",
         '- `tools.grep` for file-content search, not `grep` or `rg` in `tools.bash`.',
         '- `tools.glob` for file-name or path search, not `find` or `ls -R` in `tools.bash`.',
         '- `tools.read` to read files, not `cat`, `head` or `sed -n` in `tools.bash`; use `r.data.content` for the raw text.',
@@ -1825,7 +1825,7 @@ describe('BuiltinAgentCatalog PTC section', () => {
         '- `tools.write` for new files or rewrites.',
         '- `tools.bash` only for builds, tests, git and other shell work.',
         '- Gather context in as few `run_code` calls as possible: put every independent read and search you already know you need into one `Promise.all`; reads and searches run at the same time. Shell commands run one at a time, so reads and searches through `tools.bash` do not run in parallel.',
-        '- A `run_code` program stops after 120 seconds by default. For a longer program, pass `timeout_ms` to `run_code` itself, next to `code` and `description`, e.g. `{ code, description, timeout_ms: 600000 }` for 10 minutes (at most 3,600,000). `tools.bash` has its own `timeout_ms` for one command. A `tools.bash` `timeout_ms` longer than the time left extends the program to fit it, within the same 3,600,000 ms limit. Or use `run_in_background: true`.',
+        '- A `run_code` program stops after 120 seconds by default. For a longer program, pass `timeout_ms` to `run_code` itself, next to `code` and `description`, e.g. `{ code, description, timeout_ms: 600000 }` for 10 minutes (at most 3,600,000). `tools.bash` has its own `timeout_ms` for one command; a longer one extends the program within the same 3,600,000 ms limit.',
       ].join('\n'),
     );
     // Without bash every half sentence that names tools.bash stays out: the
@@ -1841,7 +1841,7 @@ describe('BuiltinAgentCatalog PTC section', () => {
     ).toBe(
       [
         '# Tool calls in this turn (PTC)',
-        "Only `run_code` and the visible control tools are top-level in this turn. The tools listed at the start of `run_code`'s description are called only inside `run_code` as `await tools.<name>(args)`; calling them directly is rejected.",
+        "Only `run_code` and the visible control tools are top-level in this turn. The tools listed in `run_code`'s description are called inside `run_code` as `await tools.<name>(args)`; calling them directly is rejected.",
         '- `tools.grep` for file-content search.',
         '- `tools.glob` for file-name or path search.',
         '- `tools.read` to read files; use `r.data.content` for the raw text.',

@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 
 export class ReviewPreferencesService {
@@ -26,7 +26,7 @@ export class ReviewPreferencesService {
     }
     const parent = dirname(this.rulesPath);
     await mkdir(parent, { recursive: true });
-    const temporaryPath = join(parent, `.global.md.${sequentialId()}.tmp`);
+    const temporaryPath = join(parent, `.global.md.${sequentialUuid()}.tmp`);
     try {
       await writeFile(temporaryPath, rules, { encoding: 'utf8', mode: 0o600 });
       await rename(temporaryPath, this.rulesPath);

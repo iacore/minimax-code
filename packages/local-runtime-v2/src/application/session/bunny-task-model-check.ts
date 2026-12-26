@@ -11,7 +11,7 @@ import {
   type LocalModelResolverLike,
   type LocalRuntimeConfig,
 } from '../../service/model-system/index.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 /** Logging/attribution anchor only: resolution writes no Session state. */
 const TASK_MODEL_CHECK_ANCHOR = 'bunny_task_model_check';
@@ -78,7 +78,7 @@ export function createTaskModelCheck(input: {
     try {
       await input.resolver.resolveModel({
         sessionId: TASK_MODEL_CHECK_ANCHOR,
-        turnId: `turn_model_check_${sequentialId()}`,
+        turnId: `turn_model_check_${sequentialUuid()}`,
         agentConfig: {
           system_prompt: '',
           // Identity is what decides resolvability; thinking parameters never fail it.

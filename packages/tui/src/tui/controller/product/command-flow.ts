@@ -81,8 +81,10 @@ export interface TuiCommandFlowOptions {
   readonly feedbackFlow: FeedbackFlow;
   readonly sessionMutationFlow: Pick<
     TuiSessionMutationFlow,
-      | 'startFork'
-      | 'startEdit'
+    | 'startHistory'
+    | 'startFork'
+    | 'startRewind'
+    | 'startEdit'
     | 'isEditing'
     | 'submitEdit'
     | 'settleEditResubmit'
@@ -1235,8 +1237,48 @@ export class TuiCommandFlow {
         const question = invocation.args.trim();
         if (question) return this.submit(question);
       },
+      history: () => {
+        if (this.options.interactionFlow.hasPending()) {
+          this.options.setHint(sessionMutationText('sessionMutation.error.pendingInteraction'));
+          this.options.interactionFlow.showPending();
+          this.options.onChanged();
+          return 'retained';
+        }
+        const current = this.options.controller.snapshot().session;
+        if (this.options.planModeFlow?.snapshot().displayMode === 'plan') {
+          this.options.setHint(sessionMutationText('sessionMutation.error.exitPlan'));
+          this.options.onChanged();
+          return 'retained';
+        }
+        if (current?.sessionKind === 'task' || current?.visibility === 'hidden') {
+          this.options.setHint(sessionMutationText('sessionMutation.error.openParent'));
+          this.options.onChanged();
+          return 'retained';
+        }
+        this.options.sessionMutationFlow.startHistory();
+      },
       fork: () => {
         this.options.sessionMutationFlow.startFork();
+      },
+      rewind: () => {
+        if (this.options.interactionFlow.hasPending()) {
+          this.options.setHint(sessionMutationText('sessionMutation.error.pendingInteraction'));
+          this.options.interactionFlow.showPending();
+          this.options.onChanged();
+          return 'retained';
+        }
+        const current = this.options.controller.snapshot().session;
+        if (this.options.planModeFlow?.snapshot().displayMode === 'plan') {
+          this.options.setHint(sessionMutationText('sessionMutation.error.exitPlan'));
+          this.options.onChanged();
+          return 'retained';
+        }
+        if (current?.sessionKind === 'task' || current?.visibility === 'hidden') {
+          this.options.setHint(sessionMutationText('sessionMutation.error.openParent'));
+          this.options.onChanged();
+          return 'retained';
+        }
+        this.options.sessionMutationFlow.startRewind();
       },
       edit: () => {
         if (this.options.interactionFlow.hasPending()) {

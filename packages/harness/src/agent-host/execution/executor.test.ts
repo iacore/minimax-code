@@ -1416,7 +1416,7 @@ describe('LocalRuntimeTurnExecutor PTC program Bash promotion', () => {
           expect(runInput.tools?.map(({ def }) => def.name)).toEqual(['run_code', 'tool_search']);
           const description = runInput.tools?.[0]?.def.description ?? '';
           expect(description).not.toContain('moves to the background');
-          expect(description).toContain('extends the program to fit it');
+          expect(description).toContain('extends the program within the same');
           await runInput.eventWriter.pushRuntime(terminalEvent(RuntimeEventStatus.COMPLETED));
         }),
       ).execute({ ...input, assembly: { ...input.assembly, tools: catalog.tools } });

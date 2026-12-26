@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 type OwnedWorktree = {
   readonly sourceDir: string;
@@ -316,7 +316,7 @@ async function createUnbornWorkspaceBase(sourceDir: string): Promise<SourceWorks
 }
 
 function defaultSuffix(): string {
-  return sequentialId();
+  return sequentialUuid();
 }
 
 async function copySourceOverlay(input: SourceOverlayInput): Promise<void> {

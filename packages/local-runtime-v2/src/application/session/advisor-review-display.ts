@@ -13,7 +13,7 @@ import {
 
 import type { ResolvedAdvisorModel } from '../../service/model-system/index.js';
 import { consultationDetails, type AdvisorSettlement } from './advisor-tool.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 /**
  * The call a review row carries. No model is offered a tool by this name: the row reuses how
@@ -71,8 +71,8 @@ export function openAdvisorReviewRow(
     readonly logger?: AdvisorReviewRowLogger;
   },
 ): AdvisorReviewRow {
-  const msgId = `msg_advisor_review_${sequentialId()}`;
-  const callId = `call_advisor_review_${sequentialId()}`;
+  const msgId = `msg_advisor_review_${sequentialUuid()}`;
+  const callId = `call_advisor_review_${sequentialUuid()}`;
   const push = async (respData: RespData): Promise<void> => {
     if (!input.eventWriter) return;
     try {
@@ -80,7 +80,7 @@ export function openAdvisorReviewRow(
         buildStreamRespEvent({
           sessionId: input.sessionId,
           turnId: input.turnId,
-          eventId: input.eventIdGenerator?.(ADVISOR_REVIEW_KIND) ?? `evt_${sequentialId()}`,
+          eventId: input.eventIdGenerator?.(ADVISOR_REVIEW_KIND) ?? `evt_${sequentialUuid()}`,
           runtimeSeq: input.runtimeSeqGenerator?.() ?? facts.nowMs(),
           respData,
         }),

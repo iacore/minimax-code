@@ -49,14 +49,14 @@ import {
   persistedTurnConsumesQueuePause,
   publishQueueFacts,
 } from './turn-ingress-persistence.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 const DEFAULT_LEASE_MS = 30 * 60 * 1_000;
 export function createTurnRepository(options: TurnRepositoryOptions): TurnRepository {
   const nowMs = options.nowMs ?? Date.now;
-  const makeLeaseId = options.makeLeaseId ?? (() => `turn-lease:${sequentialId()}`);
+  const makeLeaseId = options.makeLeaseId ?? (() => `turn-lease:${sequentialUuid()}`);
   const makeDeletionOwnerId =
-    options.makeDeletionOwnerId ?? (() => `session-delete:${sequentialId()}`);
+    options.makeDeletionOwnerId ?? (() => `session-delete:${sequentialUuid()}`);
   const isLeaseOwnerAlive: (ownerId: string) => boolean | undefined =
     options.isLeaseOwnerAlive ?? (() => undefined);
   const isLeaseOwnerCurrent = options.isLeaseOwnerCurrent ?? (() => true);

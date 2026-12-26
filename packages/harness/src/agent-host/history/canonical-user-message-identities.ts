@@ -10,7 +10,7 @@ import type {
   EnvelopeReplacementEntry,
   HistoryCommitOperation,
 } from './contracts.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialHex32 } from '@mavis/shared/sequential-id';
 
 type IdentifiedHistoryChange = CanonicalHistoryChange & {
   readonly operation: HistoryCommitOperation;
@@ -246,7 +246,7 @@ function isAlignedAssistantMessageId(messageId: string): boolean {
 export function createAlignedAssistantMessageIdAllocator(): PiMessageIdAllocator {
   return {
     allocateAssistantMessageId: async () =>
-      `msg-${sequentialId()}`,
+      `msg-${sequentialHex32()}`,
   };
 }
 

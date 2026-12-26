@@ -82,7 +82,7 @@ import {
   type TuiAcpPromptAttachments,
 } from './prompt-content.js';
 import { TuiAcpUpdateProjector } from './updates.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 const AUTH_METHOD_ID = 'minimax-code-login';
 const AUTH_METHOD_ID_GLOBAL = 'minimax-code-login-global';
@@ -242,7 +242,7 @@ export function createTuiAcpAgent(options: CreateTuiAcpAgentOptions): acp.AgentA
   const promptCancelLatches = new Set<string>();
   /** A Prompt waiting in admission for a Runtime Turn to settle; session/cancel ends the wait. */
   const promptAdmissionWaits = new Map<string, AbortController>();
-  const createTurnId = options.createTurnId ?? sequentialId;
+  const createTurnId = options.createTurnId ?? sequentialUuid;
   const promptAdmissionWait: RuntimeTurnWaitTiming = {
     maxWaitMs: options.promptAdmission?.maxWaitMs ?? DEFAULT_PROMPT_ADMISSION_MAX_WAIT_MS,
     pollIntervalMs:
@@ -927,7 +927,7 @@ export function createTuiAcpAgent(options: CreateTuiAcpAgentOptions): acp.AgentA
       }
       const result = await runtime.forkSession({
         sessionId: source.sessionId,
-        clientRequestId: sequentialId(),
+        clientRequestId: sequentialUuid(),
         useSuggestedTitle: true,
         createIsolatedWorktree: false,
       });

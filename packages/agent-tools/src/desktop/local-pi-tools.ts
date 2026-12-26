@@ -67,7 +67,7 @@ import {
   type LocalBashEnvPolicySource,
 } from './permission-execution.js';
 import { localCoreToolHost } from './local-core-tool-host.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export { normalizeLocalExistingPath } from '../core-tools/paths.js';
 export {
@@ -488,7 +488,7 @@ export class LocalBashTool extends CoreBashTool<LocalRuntimeToolContext> {
 }
 
 function directForegroundIdentity(ctx: LocalRuntimeToolContext): LocalSandboxInvocationIdentity {
-  const invocationId = ctx.toolCallId ?? `runtime_${sequentialId()}`;
+  const invocationId = ctx.toolCallId ?? `runtime_${sequentialUuid()}`;
   return {
     operationClass: 'direct_foreground' as const,
     invocationId,

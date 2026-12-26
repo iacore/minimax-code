@@ -14,7 +14,7 @@ import { readMemorySubmission } from './submission.js';
 import { callMemoryModel, type MemoryModelCallObserver } from './observed-call.js';
 import { runConsolidationAgent } from './consolidation-agent.js';
 import { runMemoryToolLoop } from './tool-loop.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 /**
  * Synthetic anchor for the runtime-wide memory model resolution. It is never a
@@ -72,7 +72,7 @@ export function createGlobalMemoryModelCompletion(input: {
       tools: [],
       skills: [],
     };
-    const turnId = `turn_memory_${sequentialId()}`;
+    const turnId = `turn_memory_${sequentialUuid()}`;
     const resolved = await input.preparation.resolveModel({
       sessionId: GLOBAL_MEMORY_MODEL_ANCHOR,
       turnId,

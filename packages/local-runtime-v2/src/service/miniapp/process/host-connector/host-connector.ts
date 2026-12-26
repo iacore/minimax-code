@@ -37,7 +37,7 @@ import {
   staleToolWireError,
   unavailableWireError,
 } from './host-connector-errors.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 const REQUEST_MAX_BYTES = 256 * 1024;
 const RESPONSE_MAX_BYTES = 8 * 1024 * 1024;
@@ -385,8 +385,8 @@ function createHostConnectorSession(
   let writeTail = Promise.resolve();
   let retirePromise: Promise<void> | undefined;
   const releaseGateway = createHostConnectorGatewayRelease(options.gateway, input);
-  const makeToolRef = options.makeToolRef ?? sequentialId;
-  const makeInvocationId = options.makeInvocationId ?? sequentialId;
+  const makeToolRef = options.makeToolRef ?? sequentialUuid;
+  const makeInvocationId = options.makeInvocationId ?? sequentialUuid;
   const timeouts = hostSessionTimeouts(options);
   const decoder = new StrictNdjsonDecoder(REQUEST_MAX_BYTES, (value) => {
     try {

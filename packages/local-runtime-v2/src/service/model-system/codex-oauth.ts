@@ -15,7 +15,7 @@ import {
   type CodexModelCredentials,
 } from './connectivity/codex-model-discovery.js';
 import { OPENAI_CODEX_PROVIDER_ID } from './identity.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export { OPENAI_CODEX_PROVIDER_ID } from './identity.js';
 
@@ -249,7 +249,7 @@ export class CodexOAuthManager {
       resolve = resolveStart;
       reject = rejectStart;
     });
-    return { id: sequentialId(), method, controller: new AbortController(), start, resolve, reject };
+    return { id: sequentialUuid(), method, controller: new AbortController(), start, resolve, reject };
   }
 
   private loginStatus(attempt: LoginAttempt): CodexOAuthStartResult {

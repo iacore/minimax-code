@@ -21,7 +21,7 @@ import {
   rewriteStructuredValue,
   tableColumns,
 } from './agent-name-conflict-migration-files.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 const JSON_COLUMNS = new Set([
   'record_json',
@@ -292,7 +292,7 @@ function appendSessionMetadataEvent(
   const createdAtMs = nowMs();
   const event = {
     schemaVersion: 1,
-    eventId: `evt_${sessionId}_${lastSeq + 1}_${sequentialId().replace(/-/g, '')}`,
+    eventId: `evt_${sessionId}_${lastSeq + 1}_${sequentialUuid().replace(/-/g, '')}`,
     sessionId,
     seq: lastSeq + 1,
     createdAtMs,

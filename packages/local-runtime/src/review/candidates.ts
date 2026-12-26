@@ -21,7 +21,7 @@ import {
   parseReviewCandidateCorrectionsXml,
   parseReviewCandidateXml,
 } from './candidate-xml.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 const execFileAsync = promisify(execFile);
 
@@ -321,7 +321,7 @@ async function projectReviewFinding(
     }
     const blobRevision = await readGitBlobRevision(context.workspace, finding.target.path);
     return {
-      id: `annotation_${sequentialId()}`,
+      id: `annotation_${sequentialUuid()}`,
       priority: finding.priority,
       targetType: 'file',
       path: finding.target.path,
@@ -379,7 +379,7 @@ async function projectReviewFinding(
     endLine: target.endLine,
   });
   return {
-    id: `annotation_${sequentialId()}`,
+    id: `annotation_${sequentialUuid()}`,
     priority: finding.priority,
     targetType: 'line-range',
     path: target.path,

@@ -29,7 +29,7 @@ import { traceSegmentCompaction, type SegmentCompactionTrigger } from '../trace.
 import type { SegmentBackgroundCompaction } from './background.js';
 import type { SegmentCommits } from './commit.js';
 import type { SegmentCoordinatorCore, SessionState } from './core.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 /** A Turn over the input limit waits this long for the segment rebuild, then hands over to the default ladder. */
 const FOREGROUND_WAIT_MS = 120_000;
@@ -316,7 +316,7 @@ export class SegmentRequestDecision {
     const generated = await generateRebuild({
       ports: this.core.ports,
       sessionId,
-      compactionId: `bunny_${sequentialId()}`,
+      compactionId: `bunny_${sequentialUuid()}`,
       trigger: 'hard_line',
       segmentId: current.segmentId,
       records: base.records,

@@ -4,7 +4,7 @@ import { dirname } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { prepareAuthDirectory } from './owned-directory.js';
 import { recordAuthWriteRetry } from '../diagnostics.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export async function atomicWritePrivateFile(
   path: string,
@@ -12,7 +12,7 @@ export async function atomicWritePrivateFile(
   root?: string,
 ): Promise<void> {
   await prepareAuthDirectory(dirname(path), { root, create: true });
-  const temporaryPath = `${path}.${process.pid}.${sequentialId()}.tmp`;
+  const temporaryPath = `${path}.${process.pid}.${sequentialUuid()}.tmp`;
   const handle = await open(temporaryPath, 'wx', 0o600);
 
   try {

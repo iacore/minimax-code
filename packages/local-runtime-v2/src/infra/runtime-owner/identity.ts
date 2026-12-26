@@ -9,7 +9,7 @@ import lockfile from 'proper-lockfile';
 import { settleInBackground } from '../async/settle.js';
 import { readProcessStartToken } from './process-start-time.js';
 import { parseRuntimeOwnerLease, serializeRuntimeOwnerLease } from './runtime-owner-lease.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 const DEFAULT_RUNTIME_OWNER_STALE_MS = 10_000;
 // Uptime has whole-second resolution and the wall clock may be stepped after boot, so only a
@@ -95,7 +95,7 @@ export async function createRuntimeOwnerIdentity(options: {
   readonly bootTimeMs?: () => number;
 }): Promise<RuntimeOwnerIdentity> {
   const pid = options.pid ?? process.pid;
-  const instanceId = options.instanceId ?? sequentialId();
+  const instanceId = options.instanceId ?? sequentialUuid();
   const staleMs = Math.max(2_000, Math.floor(options.staleMs ?? DEFAULT_RUNTIME_OWNER_STALE_MS));
   const ownerDirectory = join(options.dataDir, OWNER_DIRECTORY);
   const targetPath = ownerLeasePath(ownerDirectory, instanceId);
@@ -171,7 +171,7 @@ export async function createRuntimeOwnerIdentity(options: {
     recoveryRetryMs: staleMs + 100,
     createOwnerId: (kind) => {
       assertOwnerIdentityActive(closed, compromise);
-      return formatRuntimeOwnerId(kind, pid, instanceId, sequentialId());
+      return formatRuntimeOwnerId(kind, pid, instanceId, sequentialUuid());
     },
     ownsOwnerId: (ownerId) =>
       !closed && !compromise && ownerMatchesRuntime(ownerId, pid, instanceId),
@@ -207,14 +207,14 @@ export function createProcessLocalRuntimeOwnerIdentity(
   } = {},
 ): RuntimeOwnerIdentity {
   const pid = options.pid ?? process.pid;
-  const instanceId = options.instanceId ?? sequentialId();
+  const instanceId = options.instanceId ?? sequentialUuid();
   let closed = false;
   return {
     instanceId,
     recoveryRetryMs: DEFAULT_RUNTIME_OWNER_STALE_MS,
     createOwnerId: (kind) => {
       assertOwnerIdentityActive(closed);
-      return formatRuntimeOwnerId(kind, pid, instanceId, sequentialId());
+      return formatRuntimeOwnerId(kind, pid, instanceId, sequentialUuid());
     },
     ownsOwnerId: (ownerId) => !closed && ownerMatchesRuntime(ownerId, pid, instanceId),
     isOwnerAlive: createRuntimeOwnerLiveness({

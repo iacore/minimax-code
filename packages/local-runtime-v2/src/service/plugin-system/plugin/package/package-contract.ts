@@ -11,7 +11,7 @@ import { logger } from '../../../../infra/logging/logger.js';
 import { KeyedOperationQueue } from '../../../../infra/util/keyed-operation-queue.js';
 import { PluginSystemError } from '../../errors.js';
 import { isMiniAppRuntimePayloadExcludedPath, isPathCoveredByRoots } from './miniapp/path.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export const PLUGIN_PACKAGE_V1_LIMITS = {
   maxArchiveBytes: 64 * 1024 * 1024,
@@ -525,7 +525,7 @@ async function publishStaged(
     if (await holds(root)) return true;
     if (!isPublicationCollision(error)) throw error;
   }
-  const aside = `${root}.corrupt-${sequentialId()}`;
+  const aside = `${root}.corrupt-${sequentialUuid()}`;
   try {
     await rename(root, aside);
   } catch (error) {
@@ -644,7 +644,7 @@ async function restoreQuarantinedDirectory(
   root: string,
   holds: (candidateRoot: string) => Promise<boolean>,
 ): Promise<void> {
-  const displaced = `${root}.corrupt-${sequentialId()}`;
+  const displaced = `${root}.corrupt-${sequentialUuid()}`;
   let removeDisplaced = true;
   let restorationFailure: Error | undefined;
   try {

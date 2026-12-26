@@ -12,7 +12,7 @@ import {
   type TuiAcpSideQuestionResponse,
 } from './side-question.js';
 import { TuiAcpUpdateProjector } from './updates.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export const TUI_ACP_EXTENSION_VERSION = 1;
 
@@ -96,7 +96,7 @@ export interface RegisterTuiAcpExtensionsOptions {
 }
 
 export function registerTuiAcpExtensions(options: RegisterTuiAcpExtensionsOptions): void {
-  const createRequestId = options.createRequestId ?? sequentialId;
+  const createRequestId = options.createRequestId ?? sequentialUuid;
   const resolve = (sessionId: string) => requireSession(options.resolveSession, sessionId);
   const isPending = (sessionId: string) => options.isRuntimeSessionPending?.(sessionId) === true;
   const resolveForWrite = async (sessionId: string) => {

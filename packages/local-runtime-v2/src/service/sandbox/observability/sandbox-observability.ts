@@ -24,7 +24,7 @@ import type {
   SandboxRuntimeEvent,
   SandboxInvocationOutcome,
 } from './contracts.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export interface LocalSandboxStatus {
   readonly surface: 'bash-only';
@@ -82,7 +82,7 @@ export class SandboxObservability {
   readonly #resolveViolationAttribution?: SandboxObservabilityOptions['resolveViolationAttribution'];
   readonly #violations: SanitizedSandboxViolation[] = [];
   #nextSequence = 1;
-  readonly #runtimeId = sequentialId();
+  readonly #runtimeId = sequentialUuid();
   readonly #options: SandboxObservabilityOptions;
   readonly #attribution = new Map<
     string,
@@ -159,7 +159,7 @@ export class SandboxObservability {
     snapshot: SandboxObservation,
   ): SandboxInvocationTrace {
     this.pruneAttribution();
-    const attemptId = sequentialId();
+    const attemptId = sequentialUuid();
     const frozenIdentity = Object.freeze({ ...identity });
     const trace = new SandboxInvocationTrace(
       frozenIdentity,

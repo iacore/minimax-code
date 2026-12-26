@@ -1,6 +1,6 @@
 
 import type { TuiRuntime } from './port.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialHex32 } from '@mavis/shared/sequential-id';
 
 const ASYNC_GENERATOR_METHODS = new Set([
   'sendMessage',
@@ -36,7 +36,7 @@ export function createDeferredTuiRuntime<TRuntime extends object = TuiRuntime>(
             const fn = Reflect.get(resolvedRuntime, 'newSessionId') as (() => string) | undefined;
             if (typeof fn === 'function') return fn.call(resolvedRuntime);
           }
-          return `mvs_${sequentialId().replace(/-/g, '')}`;
+          return `mvs_${sequentialHex32().replace(/-/g, '')}`;
         };
       }
       if (property === 'isGoalEnabled') {

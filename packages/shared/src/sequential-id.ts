@@ -1,11 +1,22 @@
 /**
- * Process-local identifier: the UTC minute plus a monotonic `/id=<n>` counter,
- * e.g. `2026-12-26T21:08Z/id=0`. The counter never resets.
+ * Process-local identifiers derived from one monotonic counter — no randomness.
  *
- * Extra `key=value` metadata may follow the id as query parameters:
- * `2026-12-26T21:08Z/id=3&role=tool`.
+ * - `sequentialId()` — the agent-facing form `2026-12-26T21:08Z/id=0`: the UTC
+ *   minute, `/id=`, and the counter, optionally followed by `&key=value`
+ *   metadata. Only for ids an agent commonly sees (tool-call, message and
+ *   turn ids); never put it in a file path.
+ * - `sequentialUuid()` — the same counter shaped as a v4-style UUID, for ids
+ *   that live in files, paths or formats other programs read.
+ * - `sequentialHex32()` — 32 hex characters for `mvs_` Session ids, whose
+ *   stored shape (`mvs_` + 32 hex) other readers depend on.
  */
 let sequence = 0;
+
+function nextCount(): number {
+  const count = sequence;
+  sequence += 1;
+  return count;
+}
 
 export function sequentialId(metadata?: Readonly<Record<string, string | number>>): string {
   const minute = new Date().toISOString().slice(0, 16);
@@ -14,7 +25,26 @@ export function sequentialId(metadata?: Readonly<Record<string, string | number>
         .map(([key, value]) => `&${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`)
         .join('')
     : '';
-  return `${minute}Z/id=${sequence++}${extra}`;
+  return `${minute}Z/id=${nextCount()}${extra}`;
+}
+
+export function sequentialUuid(): string {
+  // 12 hex of epoch ms, 12 of the counter and 8 of the pid (when available),
+  // laid out as a version-4/variant-8 UUID that UUID-shape validators accept.
+  const time = Date.now().toString(16).padStart(12, '0');
+  const count = nextCount().toString(16).padStart(12, '0');
+  const tail =
+    typeof process !== 'undefined' && typeof process.pid === 'number'
+      ? process.pid.toString(16).padStart(8, '0')
+      : '00000000';
+  const hex = `${time}${count}${tail}`;
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+export function sequentialHex32(): string {
+  const time = Date.now().toString(16).padStart(12, '0');
+  const count = nextCount().toString(16).padStart(8, '0').slice(-8);
+  return `${time}${count}`.slice(0, 32).padEnd(32, '0');
 }
 
 export interface ParsedSequentialId {
@@ -25,7 +55,7 @@ export interface ParsedSequentialId {
 }
 
 /**
- * Reads an identifier written as `/id=0`, `id=0`, `0`, `/id0`, the full
+ * Reads an agent-facing id written as `/id=0`, `id=0`, `0`, the full
  * `2026-12-26T21:08Z/id=0`, or any of those with extra `&key=value` metadata.
  * Returns the sequence number and metadata, else undefined.
  */

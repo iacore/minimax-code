@@ -7,7 +7,7 @@ import { basename, dirname, join } from 'node:path';
 import { HardLinkUnsupportedError } from '@mavis/shared/hard-link-support';
 
 import { logger } from '../logging/logger.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 // Windows reports a handle held by another process (scanner, indexer, backup) as one of these
 // codes; the holder usually lets go within a second, so wait about 1.5s in total before failing.
@@ -399,7 +399,7 @@ export async function replaceFileAtomically(
   const parentPath = dirname(filePath);
   const temporaryPath = join(
     parentPath,
-    `.${basename(filePath)}.${process.pid}.${sequentialId()}.tmp`,
+    `.${basename(filePath)}.${process.pid}.${sequentialUuid()}.tmp`,
   );
   await mkdir(parentPath, { recursive: true });
 
@@ -542,7 +542,7 @@ async function explainLinkFailure(directoryPath: string, linkError: unknown): Pr
 
 /** Creates a private file, links it, and removes both; the link waits out a transient lock. */
 async function probeHardLinkPublication(directoryPath: string): Promise<HardLinkProbe> {
-  const sourcePath = join(directoryPath, `.hard-link-probe.${process.pid}.${sequentialId()}`);
+  const sourcePath = join(directoryPath, `.hard-link-probe.${process.pid}.${sequentialUuid()}`);
   const linkPath = `${sourcePath}.link`;
   try {
     try {
@@ -580,7 +580,7 @@ async function publishStagedFileIfAbsent(
   const parentPath = dirname(filePath);
   const stagingPath = join(
     parentPath,
-    `.${basename(filePath)}.${process.pid}.${sequentialId()}.publish`,
+    `.${basename(filePath)}.${process.pid}.${sequentialUuid()}.publish`,
   );
   await mkdir(parentPath, { recursive: true });
 
@@ -741,7 +741,7 @@ async function publishInitialJsonl(filePath: string, payload: Buffer): Promise<b
   const parentPath = dirname(filePath);
   const stagingPath = join(
     parentPath,
-    `.${basename(filePath)}.${process.pid}.${sequentialId()}.append`,
+    `.${basename(filePath)}.${process.pid}.${sequentialUuid()}.append`,
   );
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   let stagingCreated = false;

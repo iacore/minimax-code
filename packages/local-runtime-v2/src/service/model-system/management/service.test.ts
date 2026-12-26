@@ -703,6 +703,7 @@ describe('MiniMax api key response', () => {
       modelId: 'gpt-5.2',
       headers: { 'OpenAI-Organization': 'org-test' },
       effort: 'max',
+      effortOptions: ['max'],
       outputLimit: 16_384,
       sessionId: expect.any(String),
     });
@@ -876,6 +877,7 @@ function registerCustomProviderDiscoveryTests(): void {
       modelId: 'm-1',
       headers: { 'X-Candidate': 'two' },
       effort: 'xhigh',
+      effortOptions: ['xhigh'],
       outputLimit: 16_384,
       sessionId: expect.any(String),
     });

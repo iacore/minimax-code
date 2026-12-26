@@ -13,12 +13,12 @@ import {
   type CronSessionTarget,
   type NewCronDefinitionRecord,
 } from '../contracts.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export class SqliteCronDefinitionRepository implements CronDefinitionRepository {
   constructor(
     private readonly db: AppDb,
-    private readonly generateId: () => string = sequentialId,
+    private readonly generateId: () => string = sequentialUuid,
   ) {}
 
   insert(input: NewCronDefinitionRecord): CronDefinitionRecord {

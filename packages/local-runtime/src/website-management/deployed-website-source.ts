@@ -8,7 +8,7 @@ import { LocalMatrixClient } from '../matrix/local-matrix-client.js';
 import type { LocalRuntimeAuthContext } from '../runtime/model-resolver.js';
 import type { LocalRuntimeRoutingContext } from '../runtime/routing-headers.js';
 import { LocalWebsiteManagementClient } from './local-website-management-client.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 /**
  * Materializes retained deployed-site source before model execution. Only the owner API may
@@ -121,7 +121,7 @@ async function materializeSource(input: {
     signal: input.signal,
   });
   const sourcePath = join(input.extractionRoot, sourceDirectoryName(input.context.node_id));
-  const stagingPath = join(input.extractionRoot, `.${sequentialId()}.staging`);
+  const stagingPath = join(input.extractionRoot, `.${sequentialUuid()}.staging`);
   try {
     await mkdir(stagingPath);
     await extractArchive(archive, stagingPath);
@@ -377,7 +377,7 @@ async function replaceSourceDirectory(target: string, staging: string): Promise<
     return;
   }
 
-  const backup = join(dirname(target), `.${sequentialId()}.previous`);
+  const backup = join(dirname(target), `.${sequentialUuid()}.previous`);
   await rename(target, backup);
   try {
     await rename(staging, target);

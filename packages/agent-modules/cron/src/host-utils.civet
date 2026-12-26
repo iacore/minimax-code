@@ -12,7 +12,7 @@
  * collaborators. Hosts override them through configureCronHost;
  * otherwise safe test fallbacks are used.
  */
-import { sequentialId } from '@mavis/shared/sequential-id'
+import { sequentialUuid } from '@mavis/shared/sequential-id'
 
 // ─── Cron-owned cross-cutting helpers ─────────────────────────────────
 
@@ -50,7 +50,7 @@ function buildLiveChild(bindings)
   }
 
 let _backgroundCtxFactory = () => ({
-  traceId: sequentialId(),
+  traceId: sequentialUuid(),
 })
 
 export function backgroundCtx()
@@ -192,6 +192,6 @@ export function resetCronHostForTesting()
   _messageQueue = undefined
   _logger = noopLogger
   _metricsReporter = noopMetricsReporter
-  _backgroundCtxFactory = () => ({ traceId: sequentialId() })
+  _backgroundCtxFactory = () => ({ traceId: sequentialUuid() })
   _AppError = FallbackAppError
   _datetimeHelpers = fallbackDatetimeHelpers

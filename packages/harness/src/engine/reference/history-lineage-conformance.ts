@@ -29,7 +29,7 @@ import {
   type ConformanceCase,
 } from './conformance-case.js';
 import { assistant, expectUnchanged, identities, user } from './history-conformance.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 /** Host canonical history with its compaction lineage; one fresh subject per case. */
 export interface HistoryLineageConformanceSubject {
@@ -92,7 +92,7 @@ async function appendExchange(
     turnId,
     reason: 'messageDelta',
     messages: [user(`u${String(index)}`), assistant(`a${String(index)}`, 'stop')],
-    operation: { id: `lineage-append-${sequentialId()}`, kind: 'append' },
+    operation: { id: `lineage-append-${sequentialUuid()}`, kind: 'append' },
     identityHints: [{ index: 0, messageId: userId(index), source: 'display-user' }],
   });
   return identities(committed).slice(-2);
@@ -238,7 +238,7 @@ function rewind(
 ): Promise<HistoryMutationOutcome> {
   return createHarnessHistory().rewind({
     sessionId,
-    operationId: options.operationId ?? `lineage-rewind-${sequentialId()}`,
+    operationId: options.operationId ?? `lineage-rewind-${sequentialUuid()}`,
     fromUserMessageIdInclusive,
     history: subject.mutations,
     ...(options.projections ? { projections: options.projections } : {}),
@@ -254,7 +254,7 @@ async function fork(
   const outcome = await createHarnessHistory().fork({
     sourceSessionId,
     targetSessionId,
-    operationId: `lineage-fork-${sequentialId()}`,
+    operationId: `lineage-fork-${sequentialUuid()}`,
     throughMessageId,
     history: subject.mutations,
   });
@@ -407,7 +407,7 @@ const compactionCases: readonly LineageCase[] = [
         turnId: TURN_ID,
         reason: 'replaceMessages',
         messages,
-        operation: { id: `lineage-replace-${sequentialId()}`, kind: 'replace' },
+        operation: { id: `lineage-replace-${sequentialUuid()}`, kind: 'replace' },
         replacementEntries: messages.map((message, index) => ({
           message,
           identity: { kind: 'preserve', messageId: vector[index] ?? '' },

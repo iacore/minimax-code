@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 
 import type { ReviewPreferencesService } from './preferences.js';
 import type { ReviewChangedFile, ReviewChangedRange, ReviewMode, ReviewTrigger } from './types.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 const execFileAsync = promisify(execFile);
 
@@ -66,7 +66,7 @@ export class ReviewPreparationService {
       collectChangedLines(input.workspace),
     ]);
     const context: PreparedReviewContext = {
-      reviewRunId: `review_${sequentialId()}`,
+      reviewRunId: `review_${sequentialUuid()}`,
       workspace: input.workspace,
       responseLanguage,
       ...gitContext,

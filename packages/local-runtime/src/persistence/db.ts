@@ -5,7 +5,7 @@ import path from 'node:path';
 import { FEATURE_MIGRATIONS } from './feature-migrations.js';
 import { loadBetterSqlite3Module } from './better-sqlite3-loader.js';
 import { resolveV2DirectoryContract } from './layout/v2-paths.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export type DataDirInput = string | (() => string);
 
@@ -756,7 +756,7 @@ function backfillCronIds(db: DatabaseLike): void {
     );
     for (const row of rows) {
       if (typeof row.agent_name !== 'string' || typeof row.cron_name !== 'string') continue;
-      update.run(sequentialId(), row.agent_name, row.cron_name);
+      update.run(sequentialUuid(), row.agent_name, row.cron_name);
     }
   };
   if (db.transaction) {

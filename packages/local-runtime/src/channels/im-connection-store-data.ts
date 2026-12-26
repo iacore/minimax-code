@@ -19,7 +19,7 @@ import {
   type LocalImConversation,
   type LocalImPhysicalBinding,
 } from './im-connection-types.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export {
   invalidImStorage,
@@ -313,5 +313,5 @@ function readMessageFilters(
 }
 
 export function newImEntityId(kind: string): string {
-  return `${kind}_${sequentialId()}`;
+  return `${kind}_${sequentialUuid()}`;
 }

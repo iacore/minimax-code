@@ -1,18 +1,14 @@
 import { spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
-
-const require = createRequire(import.meta.url);
 
 it('rejects unterminated TOML comments without blocking agent import', () => {
   const serviceUrl = new URL('../../../src/service/agent/application/agent-import.ts', import.meta.url);
   const root = fileURLToPath(new URL('../../../../../', import.meta.url));
   // A synchronous parser loop cannot be interrupted by a Vitest timeout.
   // Run the real import service in a directly owned, killable child process.
-  const result = spawnSync(process.execPath, [
-    '--import', pathToFileURL(require.resolve('tsx')).href,
-    '--input-type=module', '--eval', `
+  const result = spawnSync(process.env.BUN_BIN ?? 'bun', [
+    '--eval', `
       import assert from 'node:assert/strict';
       import { AgentImportService } from ${JSON.stringify(serviceUrl.href)};
       const service = new AgentImportService();
@@ -26,10 +22,7 @@ it('rejects unterminated TOML comments without blocking agent import', () => {
     `,
   ], {
     cwd: root,
-    env: {
-      ...process.env,
-      TSX_TSCONFIG_PATH: fileURLToPath(new URL('../../../../../tsconfig.standalone.json', import.meta.url)),
-    },
+    env: { ...process.env },
     encoding: 'utf8',
     timeout: 10_000,
     killSignal: 'SIGKILL',

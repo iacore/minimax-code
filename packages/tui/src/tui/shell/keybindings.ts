@@ -389,7 +389,7 @@ const DEFAULT_TUI_KEYBINDINGS: readonly TuiKeybindingDefinition[] = [
   },
   {
     id: 'composer.toggle-tasks',
-    key: 'ctrl+l',
+    key: 'ctrl+t',
     action: 'toggle-tasks',
     when: 'composer',
     description: 'Show or hide the full Todo list',

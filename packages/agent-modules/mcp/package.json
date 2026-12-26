@@ -10,7 +10,7 @@
       "import": "./dist/index.js"
     },
     "./runtime/connection-pool": {
-      "types": "./src/runtime/connection-pool.civet",
+      "types": "./src/runtime/connection-pool.d.ts",
       "import": "./dist/runtime/connection-pool.js"
     },
     "./runtime/types": {
@@ -18,15 +18,15 @@
       "import": "./dist/runtime/types.js"
     },
     "./runtime/transport/factory": {
-      "types": "./src/runtime/transport/factory.civet",
+      "types": "./src/runtime/transport/factory.d.ts",
       "import": "./dist/runtime/transport/factory.js"
     },
     "./runtime/transport/http": {
-      "types": "./src/runtime/transport/http.civet",
+      "types": "./src/runtime/transport/http.d.ts",
       "import": "./dist/runtime/transport/http.js"
     },
     "./runtime/transport/stdio": {
-      "types": "./src/runtime/transport/stdio.civet",
+      "types": "./src/runtime/transport/stdio.d.ts",
       "import": "./dist/runtime/transport/stdio.js"
     },
     "./oauth": {

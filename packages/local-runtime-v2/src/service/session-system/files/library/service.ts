@@ -68,7 +68,7 @@ import {
 } from '../../sessions/lifecycle/orphan-sweep.js';
 
 import { spaceChanges, importContents, type SaveSpaceInput } from './validation.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 type SpaceRow = typeof bunnySpaces.$inferSelect;
 /** What a save would write, and the row it replaces. */
@@ -231,7 +231,7 @@ export class ArtifactLibraryService {
     return { spaces };
   }
   async saveSpace(input: SaveSpaceInput) {
-    const id = input.id ?? sequentialId();
+    const id = input.id ?? sequentialUuid();
     // A missing item, an invalid field or a taken name gets its own error before any review:
     // the write could not land anyway, so its text does not leave the process. The review runs
     // outside the per-space queue, as context.md's does; the queue checks everything again.
@@ -531,7 +531,7 @@ export class ArtifactLibraryService {
   ) {
     const { name, data, category } = importContents(input);
     this.requireSpace(spaceId);
-    const assetKey = sequentialId();
+    const assetKey = sequentialUuid();
     const workspaceDir = path.join(this.directory(spaceId), SPACE_ARTIFACTS_DIR, SPACE_IMPORTS_DIR);
     const id = artifactId('', assetKey);
     await mkdir(workspaceDir, { recursive: true });

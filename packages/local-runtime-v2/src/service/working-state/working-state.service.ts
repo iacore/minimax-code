@@ -49,7 +49,7 @@ import {
   type WorkingStateRow as Row,
 } from './entries.js';
 import { renderWorkingStateDelta, renderWorkingStateHeader } from './render.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 /** One recorded ledger change; `operationId` makes a replayed compactor write a no-op. */
 interface LedgerChange {
@@ -97,7 +97,7 @@ export class WorkingStateService {
   constructor(private readonly options: WorkingStateOptions) {
     this.db = options.db;
     this.nowMs = options.nowMs ?? Date.now;
-    this.newId = options.newId ?? (() => `ws-${sequentialId()}`);
+    this.newId = options.newId ?? (() => `ws-${sequentialUuid()}`);
   }
 
   revision(): number {

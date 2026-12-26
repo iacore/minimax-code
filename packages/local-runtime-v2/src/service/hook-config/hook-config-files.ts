@@ -8,7 +8,7 @@ import { canonicalProjectWorkspaceDir } from '../session-system/index.js';
 import type { HookConfigScope } from './contracts.js';
 import { HookConfigError } from './errors.js';
 import { MAX_HOOK_CONFIG_BYTES } from './hook-config-document.js';
-import { sequentialId } from '@mavis/shared/sequential-id';
+import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 const USER_HOOK_CONFIG_FILE = 'hooks.json';
 const PROJECT_HOOK_CONFIG_DIR = '.minimax';
@@ -166,7 +166,7 @@ async function replaceFileAtomically(
   content: string,
   mode: number,
 ): Promise<void> {
-  const temporary = `${destination}.${process.pid}.${sequentialId()}.tmp`;
+  const temporary = `${destination}.${process.pid}.${sequentialUuid()}.tmp`;
   try {
     const handle = await open(temporary, 'wx', mode);
     try {
