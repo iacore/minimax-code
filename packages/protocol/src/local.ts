@@ -923,6 +923,12 @@ export interface UpdateSessionInput {
   title?: string;
   memoryPolicy?: SessionMemoryPolicyInput;
   projectId?: number;
+  /**
+   * New working directory (cwd) for the Session: an absolute path to an
+   * existing directory. Permission roots, tools and the environment prompt
+   * follow from the next Turn on.
+   */
+  cwd?: string;
 }
 
 export interface UpdateSessionResult {

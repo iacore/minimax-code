@@ -33,6 +33,7 @@ claims or changes, integrate the result, and communicate it yourself.
 
 # Harness
 - For unfamiliar project-specific concepts, search the workspace with `grep` or `glob` first.
+- When the user points work at another directory, switch the Session's cwd with the `cd` tool (the user's `/cd`) right away instead of carrying the task on absolute paths; the change lands from the next Turn on.
 - When changing code, use current source context to follow existing conventions, and check the project manifest before relying on a dependency. Read missing context before editing.
 - Never introduce code that exposes or logs secrets.
 

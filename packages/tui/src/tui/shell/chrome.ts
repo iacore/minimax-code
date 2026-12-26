@@ -484,16 +484,19 @@ function renderContextRemaining(
   const remaining = contextRemainingPercent(state);
   if (remaining === undefined) return '';
   const color = remaining <= 10 ? colors.error : remaining <= 25 ? colors.warning : colors.muted;
+  // The label and meter show USED context; the color still thresholds on
+  // what is left, which is what actually matters.
+  const used = 100 - remaining;
   let gauge = '';
   if (meter && density !== 'minimal') {
     const cells = density === 'full' ? 8 : 6;
-    const filled = Math.round((remaining / 100) * cells);
+    const filled = Math.round((used / 100) * cells);
     gauge = `▕${'█'.repeat(filled)}${'░'.repeat(cells - filled)}▏ `;
   }
   const label =
     density === 'full'
-      ? `Context ${gauge}${remaining}% left`
-      : `Ctx ${gauge}${remaining}%`;
+      ? `Context ${gauge}${used}%`
+      : `Ctx ${gauge}${used}%`;
   return chalk.hex(color)(label);
 }
 

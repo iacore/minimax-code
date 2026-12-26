@@ -121,6 +121,13 @@ export function resolveInteractiveLaunchRequest(
   if (prompt && RETIRED_TOP_LEVEL_COMMAND_NAMES.has(prompt)) {
     throw new Error('too many arguments');
   }
+  // Only a space-containing argument is a prompt; a single bare word is a
+  // mistyped flag or command, not something to send to the Agent.
+  if (prompt && !prompt.includes(' ')) {
+    throw new Error(
+      `Unknown command or flag: ${prompt}. Quote the whole task to send it as a prompt.`,
+    );
+  }
   const explicitSessionId =
     typeof commandOptions.session === 'string' ? commandOptions.session.trim() : undefined;
   const compatibilitySessionId = commandOptions.resume?.trim();

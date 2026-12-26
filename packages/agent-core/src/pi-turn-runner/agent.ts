@@ -26,6 +26,7 @@ import {
 import { newRuntimeTool } from './tools.js';
 import type { turnState } from './turn.js';
 import type { RunTurnStartMode, UserMessageInput } from './types.js';
+import { isEmptyTurnMessage } from './turn-emptiness.js';
 
 type AgentEventSink = (event: AgentEvent) => Promise<void>;
 
@@ -391,11 +392,13 @@ async function resumePendingToolCalls(
       emit,
     );
     const message = toolResultMessage(outcome);
-    agent.state.messages.push(message);
-    await emit({ type: 'message_start', message });
-    await emit({ type: 'message_end', message });
-    outcomes.push(outcome);
-    toolResults.push(message);
+    if (!isEmptyTurnMessage(message)) {
+      agent.state.messages.push(message);
+      await emit({ type: 'message_start', message });
+      await emit({ type: 'message_end', message });
+      outcomes.push(outcome);
+      toolResults.push(message);
+    }
   }
   await emit({ type: 'turn_end', message: assistant, toolResults });
   if (turn.input.signal?.aborted || stopsAgent(outcomes)) return;
@@ -450,10 +453,12 @@ async function settleInterruptedToolCalls(
       isError: true,
       timestamp: Date.now(),
     };
-    agent.state.messages.push(message);
-    await emit({ type: 'message_start', message });
-    await emit({ type: 'message_end', message });
-    toolResults.push(message);
+    if (!isEmptyTurnMessage(message)) {
+      agent.state.messages.push(message);
+      await emit({ type: 'message_start', message });
+      await emit({ type: 'message_end', message });
+      toolResults.push(message);
+    }
   }
   await emit({ type: 'turn_end', message: assistant, toolResults });
   if (turn.input.signal?.aborted) return;

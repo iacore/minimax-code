@@ -280,6 +280,11 @@ export class SessionLifecycleApplication {
       this.options.lifecycle.mutateSession(req.id, {
         ...whenDefined("title", req.title),
         ...whenDefined("memoryPolicy", req.memoryPolicy),
+        // An explicit cwd is never the Agent default workspace; the record
+        // service validates the path and rebinds Project and run location.
+        ...(req.cwd !== undefined
+          ? { workspaceDir: req.cwd, isDefaultWorkspace: false }
+          : {}),
       }),
     );
     return { session: toSessionInfoView(updated) };

@@ -1,4 +1,4 @@
-const STARTUP_STATUS_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'] as const;
+const STARTUP_STATUS_FRAMES = ['⠋'] as const;
 const STARTUP_STATUS_INTERVAL_MS = 80;
 
 export interface TuiStartupStatus {

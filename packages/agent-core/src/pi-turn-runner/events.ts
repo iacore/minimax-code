@@ -27,6 +27,7 @@ import { llmCallPreemptedNotice } from './llm-preemption.js';
 import { immediateSendBatchId } from './outbound-message-normalizer.js';
 import { replaceAssistantText } from './replace-text.js';
 import { failureReason, toNonPlatformTurnFailureKind } from './terminal.js';
+import { isEmptyTurnMessage } from './turn-emptiness.js';
 
 /** Bounds a turn-failure hook that keeps asking to recover. */
 const MAX_TURN_FAILURE_RECOVERIES = 4;
@@ -989,11 +990,8 @@ function formatUnknownError(error: unknown): string {
 }
 
 function isEmptyAssistantResponse(message: AssistantMessage): boolean {
-  const hasVisibleText = message.content.some(
-    (block) => block.type === 'text' && block.text.trim().length > 0,
-  );
-  const hasToolCall = message.content.some((block) => block.type === 'toolCall');
-  return !hasVisibleText && !hasToolCall;
+  // Exact emptiness, no whitespace stripping (see isEmptyTurnMessage).
+  return isEmptyTurnMessage(message);
 }
 
 export async function flushEvents(

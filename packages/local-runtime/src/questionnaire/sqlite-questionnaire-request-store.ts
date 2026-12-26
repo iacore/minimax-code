@@ -35,7 +35,7 @@ export class SqliteQuestionnaireRequestStore implements QuestionnaireRequestStor
 
   async beginPendingWithPolicy(input: {
     record: QuestionnaireRequestRecord;
-    policy: 'replaceable' | 'exclusive';
+    policy: 'replaceable' | 'exclusive' | 'concurrent';
     createdAtCutoff: number;
   }): Promise<BeginPendingWithPolicyResult> {
     return this.withDb((db) =>
@@ -63,6 +63,9 @@ export class SqliteQuestionnaireRequestStore implements QuestionnaireRequestStor
           return { status: 'pending-conflict' };
         }
         const supersededRequestIds: string[] = [];
+        // 'concurrent': several plain asks may stay pending at once; an owned
+        // action above still refuses to share the session, but nothing is
+        // superseded and no older ask is invalidated by a newer one.
         if (input.policy === 'replaceable') {
           const supersede = db.prepare(
             `

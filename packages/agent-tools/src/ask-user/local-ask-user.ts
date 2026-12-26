@@ -87,10 +87,27 @@ export class LocalAskUserTool<TContext extends ToolExecutionContext> implements 
       };
     }
     if ('responseMode' in result) return v2Result(result);
-    // Legacy questionnaire (CLI/TUI runtime, feature-enable): unchanged
-    // turn-ending protocol; the answer arrives later as a user message. An
-    // IM-originated Turn inside the Desktop runtime asks a v2 questionnaire like
-    // any other Turn, so it takes the branch above and never terminates.
+    // Legacy questionnaire (CLI/TUI runtime, feature-enable). Ask is async by
+    // default: the question is shown and the loop stays re-enterable — the
+    // answer arrives later as a user message, and several questions may be
+    // pending at once. Only an explicit `async: false` ends the turn here so
+    // the next turn starts from the reply. An IM-originated Turn inside the
+    // Desktop runtime asks a v2 questionnaire like any other Turn, so it takes
+    // the branch above and never terminates.
+    if (input.async !== false) {
+      const asyncText = `Questionnaire ${result.requestId} is shown to the user; this call did not wait. Keep working on anything that does not depend on the answer; the answer arrives later as a new message. Do not ask the same question again.`;
+      return {
+        tool_name: LocalAskUserToolDef.name,
+        text: asyncText,
+        content: [{ type: 'text', text: asyncText }],
+        details: {
+          request_id: result.requestId,
+          schema_version: result.schemaVersion,
+          step_count: result.stepCount,
+          waiting_for_user: false,
+        },
+      };
+    }
     const text = `Questionnaire ${result.requestId} is waiting for the local user. Stop this turn until the user replies.`;
     return {
       tool_name: LocalAskUserToolDef.name,

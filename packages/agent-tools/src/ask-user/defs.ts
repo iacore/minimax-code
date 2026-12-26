@@ -131,7 +131,7 @@ export const LocalAskUserToolDef = {
     '',
     '- Call the actual tool. Prose or simulated tool calls do not display a questionnaire or pause execution.',
     '- Gather related decisions in one concise questionnaire, even when conversational preferences favor one question at a time.',
-    '- Set `async` on every call; omitting it waits like `false`.',
+    '- Set `async` on every call; omitting it is treated as `true`.',
     '- `async: false` when your next step depends on the answer: the call waits and returns the answer as the tool result.',
     "- `async: true` when independent work remains: the call returns immediately. Continue only work that does not depend on the answer; when nothing independent is left, end the turn. Never assume an answer that decides the deliverable's direction; where you proceed on a likely answer for anything else, state it as an assumption. It arrives later as a new message; do not ask the same question again. Prefer this to guessing when you still have other work to do.",
     '- User settings may override `async`. Follow what the tool result reports.',
@@ -142,7 +142,7 @@ export const LocalAskUserToolDef = {
       async: Type.Optional(
         Type.Boolean({
           description:
-            "Set on every call. false: wait for the user's reply and receive it as the tool result; use it when your next step depends on the answer. true: show the questions and return immediately, and any answer arrives later as a new message; use it when independent work remains. Omitted behaves like false. User settings may override this value; the tool result is authoritative.",
+            "Set on every call. false: wait for the user's reply and receive it as the tool result; use it when your next step depends on the answer. true: show the questions and return immediately, and any answer arrives later as a new message; use it when independent work remains. Omitted behaves like true. User settings may override this value; the tool result is authoritative.",
         }),
       ),
       title: Type.Optional(

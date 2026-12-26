@@ -1,5 +1,6 @@
 import { buildLocalCronTools } from './local-cron-tools.js';
 import { buildLocalAssignmentTools } from './local-assignment-tools.js';
+import { buildLocalCdTool } from './local-cd-tool.js';
 import { buildLocalSessionCreateTool } from './local-session-create-tool.js';
 import { buildLocalSidebarSectionTools } from './local-section-tools.js';
 import { buildLocalSidebarTools } from './local-sidebar-tools.js';
@@ -253,6 +254,12 @@ export function buildLocalToolRegistry(deps: LocalToolRegistryDeps): Map<string,
     if (deps.mavisSessionAdapter)
       tools.push(...buildLocalBunnySpaceTools(deps.mavisAgentAdapter, deps.mavisSessionAdapter));
   }
+  // `cd` exists only when the host can rebind the Session cwd.
+  if (deps.mavisSessionAdapter?.changeCwd)
+    tools.push(buildLocalCdTool({
+      sessionAdapter: deps.mavisSessionAdapter,
+      workspaceRoot: deps.workspaceRoot,
+    }));
   if (deps.mavisSessionAdapter)
     tools.push(
       ...buildLocalAssignmentTools({

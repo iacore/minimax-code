@@ -1,3 +1,4 @@
+import { resolve, isAbsolute } from 'node:path';
 import { parsePluginMentions } from '@mavis/shared/plugin-mention';
 import { decodePluginMentions } from '../../widgets/editor/plugin-mentions.js';
 import {
@@ -80,10 +81,8 @@ export interface TuiCommandFlowOptions {
   readonly feedbackFlow: FeedbackFlow;
   readonly sessionMutationFlow: Pick<
     TuiSessionMutationFlow,
-    | 'startHistory'
-    | 'startFork'
-    | 'startRewind'
-    | 'startEdit'
+      | 'startFork'
+      | 'startEdit'
     | 'isEditing'
     | 'submitEdit'
     | 'settleEditResubmit'
@@ -1221,6 +1220,12 @@ export class TuiCommandFlow {
       },
       parent: async () => this.options.sessionFlow.activateParentSession(),
       btw: async (invocation) => {
+        // Paint before the fork: probe, create and activate below are all
+        // awaited, and the UI must never sit on a silent composer while they
+        // run. The hint stays when the fork fails, so 'retained' keeps the
+        // command retryable above it.
+        this.options.append('Opening side conversation…', 'warning');
+        this.options.onChanged();
         const side = await this.options.sessionFlow.startSideSession({
           workspaceDir: this.options.workspaceDir,
         });
@@ -1230,48 +1235,8 @@ export class TuiCommandFlow {
         const question = invocation.args.trim();
         if (question) return this.submit(question);
       },
-      history: () => {
-        if (this.options.interactionFlow.hasPending()) {
-          this.options.setHint(sessionMutationText('sessionMutation.error.pendingInteraction'));
-          this.options.interactionFlow.showPending();
-          this.options.onChanged();
-          return 'retained';
-        }
-        const current = this.options.controller.snapshot().session;
-        if (this.options.planModeFlow?.snapshot().displayMode === 'plan') {
-          this.options.setHint(sessionMutationText('sessionMutation.error.exitPlan'));
-          this.options.onChanged();
-          return 'retained';
-        }
-        if (current?.sessionKind === 'task' || current?.visibility === 'hidden') {
-          this.options.setHint(sessionMutationText('sessionMutation.error.openParent'));
-          this.options.onChanged();
-          return 'retained';
-        }
-        this.options.sessionMutationFlow.startHistory();
-      },
       fork: () => {
         this.options.sessionMutationFlow.startFork();
-      },
-      rewind: () => {
-        if (this.options.interactionFlow.hasPending()) {
-          this.options.setHint(sessionMutationText('sessionMutation.error.pendingInteraction'));
-          this.options.interactionFlow.showPending();
-          this.options.onChanged();
-          return 'retained';
-        }
-        const current = this.options.controller.snapshot().session;
-        if (this.options.planModeFlow?.snapshot().displayMode === 'plan') {
-          this.options.setHint(sessionMutationText('sessionMutation.error.exitPlan'));
-          this.options.onChanged();
-          return 'retained';
-        }
-        if (current?.sessionKind === 'task' || current?.visibility === 'hidden') {
-          this.options.setHint(sessionMutationText('sessionMutation.error.openParent'));
-          this.options.onChanged();
-          return 'retained';
-        }
-        this.options.sessionMutationFlow.startRewind();
       },
       edit: () => {
         if (this.options.interactionFlow.hasPending()) {
@@ -1484,6 +1449,42 @@ export class TuiCommandFlow {
             }),
             'warning',
           );
+        }
+      },
+      cd: async ({ args }) => {
+        const current = this.options.controller.snapshot().session;
+        if (!current) {
+          this.options.setHint('Start or resume a Session before changing its working directory.');
+          this.options.onChanged();
+          return 'retained';
+        }
+        const requested = args.trim();
+        if (!requested) {
+          this.options.setHint(`Working directory: ${current.workspaceDir}`);
+          this.options.onChanged();
+          return 'consumed';
+        }
+        try {
+          const target =
+            isAbsolute(requested) || !current.workspaceDir
+              ? requested
+              : resolve(current.workspaceDir, requested);
+          const updated = await this.options.controller.changeSessionCwd(
+            current.sessionId,
+            target,
+          );
+          this.options.setHint(`Working directory: ${updated.workspaceDir}`);
+          this.options.activeRunFlow.refreshAutocomplete();
+          this.options.onChanged();
+        } catch (error) {
+          this.options.append(
+            formatTuiActionFailure(error, {
+              summary: "Couldn't change the working directory.",
+              nextStep: 'Check the path is an existing directory, then retry.',
+            }),
+            'warning',
+          );
+          return 'retained';
         }
       },
       decision: () => {

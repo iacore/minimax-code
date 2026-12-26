@@ -28,6 +28,8 @@ interface HostMavisSessionDeps {
     sessionId: string,
     fields: Partial<Pick<LocalSessionRecord, 'archived' | 'title'>>,
   ): Promise<LocalSessionRecord | undefined>;
+  /** Rebinds the Session to another working directory; absent keeps `cd` unregistered. */
+  changeSessionCwd?(sessionId: string, cwd: string): Promise<LocalSessionRecord | undefined>;
   deleteSession(sessionId: string): Promise<void>;
   deleteMessageState(sessionId: string): Promise<void>;
   deleteQueuedMessages(sessionId: string): Promise<void>;
@@ -92,6 +94,19 @@ export function buildMavisSessionAdapter(deps: HostMavisSessionDeps): LocalMavis
         ...(Object.hasOwn(req, 'archived') ? { archived: req.archived } : {}),
       });
       return { session: await deps.serializeSession(updated ?? current), success: true };
+    },
+    changeCwd: async (req, signal) => {
+      if (!deps.changeSessionCwd) {
+        throw new Error('cd is not supported by this host');
+      }
+      const updated = await deps.changeSessionCwd(req.sessionId, req.cwd);
+      if (!updated) {
+        throw Object.assign(new Error(`Session not found: ${req.sessionId}`), {
+          status: 404,
+          code: 'SESSION_NOT_FOUND',
+        });
+      }
+      return { cwd: req.cwd };
     },
     createSession: async () => {
       throw new Error('session_create is not supported by the legacy v1 session adapter');

@@ -350,6 +350,8 @@ async function runLoop(
  */
 interface EagerToolExecution {
 	onToolCallClosed: (toolCall: AgentToolCall, partialMessage: AssistantMessage) => void;
+	/** Tool calls already started eagerly; the batch phase awaits their outcomes. */
+	startedToolCalls?: Map<string, Promise<FinalizedToolCallOutcome>>;
 }
 
 async function streamAssistantResponse(

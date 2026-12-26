@@ -244,6 +244,8 @@ export interface TuiSessionPort {
   getMessages(sessionId: string, limit?: number): Promise<TuiMessage[]>;
   listMessagePage(sessionId: string, input?: TuiMessagePageInput): Promise<TuiMessagePage>;
   renameSession(sessionId: string, title: string): Promise<TuiSession>;
+  /** Moves the Session's working directory (cwd); absent on runtimes that cannot. */
+  changeSessionCwd?(sessionId: string, cwd: string): Promise<TuiSession>;
   archiveSession(sessionId: string, archived: boolean): Promise<void>;
   deleteSession(sessionId: string): Promise<void>;
   listSessionInputSummaries(

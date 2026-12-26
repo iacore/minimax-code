@@ -373,6 +373,24 @@ export class TuiChatController {
     return renamed;
   }
 
+  /** Moves the Session's working directory; the next Turn runs there. */
+  async changeSessionCwd(sessionId: string, cwd: string): Promise<TuiSession> {
+    this.assertNoActiveTurn('changing the session cwd');
+    this.invalidateSessionCatalogRefresh();
+    const existing = await this.resolveSession(sessionId);
+    const changeSessionCwd = requireRuntimeMethod(this.runtime, 'changeSessionCwd');
+    const updated = {
+      ...existing,
+      ...(await changeSessionCwd(sessionId, cwd)),
+    };
+    this.updateState({
+      session: this.state.session?.sessionId === sessionId ? updated : this.state.session,
+      sessions: upsertSession(this.state.sessions, updated),
+      error: undefined,
+    });
+    return updated;
+  }
+
   async archiveCurrentSession(): Promise<void> {
     const session = this.requireCurrentSession();
     await this.setSessionArchived(session.sessionId, true);

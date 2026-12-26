@@ -74,6 +74,12 @@ const TUI_TIP_DEFINITIONS: readonly TuiTipDefinition[] = [
     shortText: 'Tip: /rewind restores a turn',
   },
   {
+    id: 'rewind',
+    command: 'rewind',
+    text: 'Tip: /rewind restores an earlier turn',
+    shortText: 'Tip: /rewind restores a turn',
+  },
+  {
     id: 'compact',
     command: 'compact',
     text: 'Tip: /compact frees context in a long conversation',

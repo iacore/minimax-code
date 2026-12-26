@@ -1,5 +1,7 @@
 import type { AgentShellCapture } from '../../../agent-shell/index.js';
 import { randomUUID } from 'node:crypto';
+import { stat as fsStat } from 'node:fs/promises';
+import { isAbsolute } from 'node:path';
 import {
   hasConversationTaskModelSelection,
   type ConversationModelSelection,
@@ -16,6 +18,7 @@ import type {
   SessionModelSnapshot,
   SessionTitleExpectation,
   SessionTaskAgentBindingBackfill,
+  SessionWorkspaceRebind,
 } from '../repo/contract.js';
 import {
   isCurrentSessionAgentDefinition,
@@ -801,11 +804,22 @@ export class SessionRecordService
     ) {
       throw new SessionServiceError('content-policy-rejected', 'Content validation failed');
     }
-    const normalizedFields = normalizeSessionMutation(current, fields);
+    // A cwd change is a rebind (Project and run location belong to the old
+    // folder); it must never take the plain metadata-update path.
+    const { workspaceDir, isDefaultWorkspace, ...rest } = fields;
+    let record = current;
+    if (workspaceDir !== undefined) {
+      record = await this.rebindSessionWorkspaceRecord(current, {
+        workspaceDir,
+        isDefaultWorkspace: isDefaultWorkspace === true,
+      });
+      if (Object.keys(rest).length === 0) return record;
+    }
+    const normalizedFields = normalizeSessionMutation(record, rest);
     // Policy checks may involve remote I/O. Revocation must be checked at the
     // durable write boundary, not only before starting that request.
     signal?.throwIfAborted();
-    if (Object.keys(normalizedFields).length === 0) return current;
+    if (Object.keys(normalizedFields).length === 0) return record;
     const updated = await this.deps.metadata.update(
       sessionId,
       normalizedFields,
@@ -815,10 +829,56 @@ export class SessionRecordService
     if (!updated) throw sessionNotFound(sessionId);
     if (
       Object.hasOwn(normalizedFields, 'visibility') &&
-      (current.visibility ?? 'visible') !== (updated.visibility ?? 'visible')
+      (record.visibility ?? 'visible') !== (updated.visibility ?? 'visible')
     ) {
       this.deps.facts.handle({ kind: 'visibility-updated', session: updated });
     }
+    return updated;
+  }
+
+  /**
+   * Moves a Session to another working directory through the repo's rebind:
+   * the old folder's Project hint and run location are dropped and the Project
+   * association re-derives from the new folder inside the same transaction.
+   * Task-bound Sessions keep the directory of the conversation that created
+   * them, so they refuse here.
+   */
+  private async rebindSessionWorkspaceRecord(
+    current: SessionRecord,
+    target: SessionWorkspaceRebind,
+  ): Promise<SessionRecord> {
+    if (isTaskSession(current) || (current.sessionKind && current.sessionKind !== 'conversation')) {
+      throw new SessionServiceError(
+        'invalid-session-kind',
+        'This Session keeps the working directory of the conversation that created it',
+      );
+    }
+    const cwd = target.workspaceDir.trim();
+    if (!cwd || !isAbsolute(cwd)) {
+      throw new SessionServiceError(
+        'run-location-invalid',
+        'The new working directory must be an absolute path',
+      );
+    }
+    const stat = await fsStat(cwd).catch(() => undefined);
+    if (!stat?.isDirectory()) {
+      throw new SessionServiceError(
+        'run-location-invalid',
+        'Not a directory: ' + cwd,
+      );
+    }
+    const rebind = this.deps.metadata.rebindWorkspace;
+    if (!rebind) {
+      throw new SessionServiceError(
+        'runtime-unsupported',
+        'This Session store cannot change the working directory',
+      );
+    }
+    const updated = await rebind.call(this.deps.metadata, current.sessionId, {
+      ...target,
+      workspaceDir: cwd,
+    });
+    if (!updated) throw sessionNotFound(current.sessionId);
     return updated;
   }
 

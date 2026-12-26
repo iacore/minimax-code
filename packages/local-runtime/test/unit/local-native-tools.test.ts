@@ -62,6 +62,25 @@ describe('local native turn tools', () => {
     }
   });
 
+  it('registers cd only when the host session adapter can change the cwd', () => {
+    const base = {
+      workspaceRoot: '/workspace',
+      agentName: 'mavis',
+    };
+
+    expect(buildLocalNativeRuntimeTools(base).map((tool) => tool.def.name)).not.toContain('cd');
+    expect(
+      buildLocalNativeRuntimeTools({ ...base, mavisSessionAdapter: {} as never }).map(
+        (tool) => tool.def.name,
+      ),
+    ).not.toContain('cd');
+    const withChangeCwd = buildLocalNativeRuntimeTools({
+      ...base,
+      mavisSessionAdapter: { changeCwd: async () => ({ cwd: '/workspace' }) } as never,
+    });
+    expect(withChangeCwd.map((tool) => tool.def.name)).toContain('cd');
+  });
+
   it('exposes native web_search only when the local product owner gate is enabled', () => {
     const base = {
       workspaceRoot: '/workspace',

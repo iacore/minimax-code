@@ -1,4 +1,5 @@
 import {
+	type AssistantMessage,
 	type ImageContent,
 	type Message,
 	type Model,
@@ -121,6 +122,8 @@ export interface AgentOptions {
 	maxRetryDelayMs?: number;
 	toolExecution?: ToolExecutionMode;
 	unexpectedToolCallFallback?: string;
+	/** Extra tool calls derived from a closed assistant message before the batch phase. */
+	syntheticToolCalls?: (message: AssistantMessage) => AgentToolCall[];
 }
 
 class PendingMessageQueue {

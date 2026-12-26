@@ -21,7 +21,7 @@ import {
 } from '../interaction/decision-frame.js';
 
 const FEEDBACK_ANIMATION_INTERVAL_MS = 80;
-const FEEDBACK_SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'] as const;
+const FEEDBACK_SPINNER_FRAMES = ['⠋'] as const;
 
 type FeedbackPanelState =
   | { status: 'review' }

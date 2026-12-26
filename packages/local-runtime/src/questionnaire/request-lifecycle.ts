@@ -155,7 +155,7 @@ export class QuestionnaireRequestLifecycle {
       : this.deps.store.beginPendingWithPolicy
         ? await this.deps.store.beginPendingWithPolicy({
             record,
-            policy: isOwnedQuestionnaireRequest({ mode }) ? 'exclusive' : 'replaceable',
+            policy: isOwnedQuestionnaireRequest({ mode }) ? 'exclusive' : 'concurrent',
             createdAtCutoff: createdAt - QUESTIONNAIRE_TTL_MS,
           })
         : await this.deps.store.upsert(record).then(async () => ({

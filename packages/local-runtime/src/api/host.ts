@@ -1444,6 +1444,11 @@ export class LocalRuntimeApiHost {
       serializeSession: (record) => this.serializeSession(record),
       updateSession: (sessionId, fields) =>
         conversation.lifecycle.updateSession(sessionId, fields),
+      changeSessionCwd: (sessionId, cwd) =>
+        conversation.lifecycle.updateSession(sessionId, {
+          workspaceDir: cwd,
+          isDefaultWorkspace: false,
+        }),
       deleteSession: (sessionId) =>
         conversation.lifecycle.deleteSession(sessionId),
       deleteMessageState: () => Promise.resolve(),

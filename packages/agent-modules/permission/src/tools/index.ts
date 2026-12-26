@@ -1,5 +1,6 @@
 import type { PermissionEngine } from '../engine.js';
 import { BashToolPermissionChecker } from './bash-checker.js';
+import { CwdToolPermissionChecker } from './cwd-checker.js';
 import { FsToolPermissionChecker } from './fs-checker.js';
 
 /**
@@ -19,6 +20,7 @@ export function registerDefaultCheckers(engine: PermissionEngine): void {
   engine.registerToolPermissionChecker('glob', fsChecker);
   engine.registerToolPermissionChecker('grep', fsChecker);
   engine.registerToolPermissionChecker('list', fsChecker);
+  engine.registerToolPermissionChecker('cd', new CwdToolPermissionChecker());
 }
 
 export { BashToolPermissionChecker } from './bash-checker.js';

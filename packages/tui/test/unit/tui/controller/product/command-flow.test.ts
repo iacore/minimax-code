@@ -38,6 +38,8 @@ function createReadinessCommandFlow(options: {
   persistTuiMode?: (mode: "regular" | "fullscreen") => void;
   reloadTui?: () => Promise<void>;
   append?: (text: string, kind?: "info" | "warning" | "error") => void;
+  controller?: unknown;
+  refreshAutocomplete?: () => void;
   queuedCount?: number;
   liveRunId?: () => string | undefined;
 }) {
@@ -49,8 +51,12 @@ function createReadinessCommandFlow(options: {
         sessions: [],
         ...(options.hasSession ? { session: { sessionId: "session-a" } } : {}),
       })),
+      ...(options.controller ?? {}),
     } as never,
-    activeRunFlow: { showHelp: options.showHelp ?? vi.fn() } as never,
+    activeRunFlow: {
+      showHelp: options.showHelp ?? vi.fn(),
+      refreshAutocomplete: options.refreshAutocomplete ?? vi.fn(),
+    } as never,
     featureFlow: {
       ...createFeatureFlowMock(),
       skillCommands: () => [],
@@ -333,6 +339,101 @@ describe("TuiCommandFlow", () => {
     );
 
     expect(exportCurrentTranscript).toHaveBeenCalledWith('"docs/session.md"');
+  });
+
+  it("moves the Session cwd through /cd and reports the new directory", async () => {
+    const changeSessionCwd = vi.fn(async () => ({
+      sessionId: "session-a",
+      workspaceDir: "/elsewhere",
+    }));
+    const refreshAutocomplete = vi.fn();
+    const setHint = vi.fn();
+    const flow = createReadinessCommandFlow({
+      whenReady: vi.fn(async () => undefined),
+      hasSession: true,
+      refreshAutocomplete,
+      setHint,
+      controller: {
+        snapshot: vi.fn(() => ({
+          status: "idle" as const,
+          sessions: [],
+          session: { sessionId: "session-a", workspaceDir: "/workspace" },
+        })),
+        changeSessionCwd,
+      } as never,
+    });
+
+    await expect(flow.submit("/cd /elsewhere")).resolves.toBe("consumed");
+
+    expect(changeSessionCwd).toHaveBeenCalledWith("session-a", "/elsewhere");
+    expect(setHint).toHaveBeenCalledWith("Working directory: /elsewhere");
+    expect(refreshAutocomplete).toHaveBeenCalledOnce();
+  });
+
+  it("resolves a relative /cd argument against the current working directory", async () => {
+    const changeSessionCwd = vi.fn(async () => ({
+      sessionId: "session-a",
+      workspaceDir: "/workspace/packages",
+    }));
+    const flow = createReadinessCommandFlow({
+      whenReady: vi.fn(async () => undefined),
+      hasSession: true,
+      controller: {
+        snapshot: vi.fn(() => ({
+          status: "idle" as const,
+          sessions: [],
+          session: { sessionId: "session-a", workspaceDir: "/workspace" },
+        })),
+        changeSessionCwd,
+      } as never,
+    });
+
+    await expect(flow.submit("/cd packages")).resolves.toBe("consumed");
+
+    expect(changeSessionCwd).toHaveBeenCalledWith("session-a", "/workspace/packages");
+  });
+
+  it("shows the current working directory for a bare /cd", async () => {
+    const setHint = vi.fn();
+    const flow = createReadinessCommandFlow({
+      whenReady: vi.fn(async () => undefined),
+      hasSession: true,
+      setHint,
+      controller: {
+        snapshot: vi.fn(() => ({
+          status: "idle" as const,
+          sessions: [],
+          session: { sessionId: "session-a", workspaceDir: "/workspace" },
+        })),
+      } as never,
+    });
+
+    await expect(flow.submit("/cd")).resolves.toBe("consumed");
+
+    expect(setHint).toHaveBeenCalledWith("Working directory: /workspace");
+  });
+
+  it("retains /cd when the runtime rejects the directory", async () => {
+    const append = vi.fn();
+    const flow = createReadinessCommandFlow({
+      whenReady: vi.fn(async () => undefined),
+      hasSession: true,
+      append,
+      controller: {
+        snapshot: vi.fn(() => ({
+          status: "idle" as const,
+          sessions: [],
+          session: { sessionId: "session-a", workspaceDir: "/workspace" },
+        })),
+        changeSessionCwd: vi.fn(async () => {
+          throw new Error("Not a directory: /workspace/nope");
+        }),
+      } as never,
+    });
+
+    await expect(flow.submit("/cd nope")).resolves.toBe("retained");
+
+    expect(append).toHaveBeenCalledOnce();
   });
 
   it("switches and persists the explicitly selected TUI mode", async () => {

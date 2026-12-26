@@ -26,7 +26,7 @@ import { redactTuiCredentials } from '../../transcript/export.js';
 import { presentTuiFailure } from '../../../user-facing-failure.js';
 
 const UPDATE_ANIMATION_INTERVAL_MS = 80;
-const UPDATE_SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'] as const;
+const UPDATE_SPINNER_FRAMES = ['⠋'] as const;
 const UPDATE_RECENT_OUTPUT_LINES = 4;
 
 type ActionableMcodeUpdatePlan = Extract<McodeUpdatePlan, { kind: 'package-manager' }>;

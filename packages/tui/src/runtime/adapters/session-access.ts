@@ -270,6 +270,11 @@ export class TuiSessionAccess {
     return normalizeRequiredSession(response.session, sessionId);
   }
 
+  async changeSessionCwd(sessionId: string, cwd: string): Promise<TuiSession> {
+    const response = await this.cliService.updateSession({ id: sessionId, cwd });
+    return normalizeRequiredSession(response.session, sessionId);
+  }
+
   async archiveSession(sessionId: string, archived: boolean): Promise<void> {
     await this.cliService.archiveSession({ id: sessionId, archived });
   }

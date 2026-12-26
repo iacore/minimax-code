@@ -8,6 +8,7 @@ export const AGENT_BUILTIN_TOOL_IDS = [
   'task_stop',
   'grep',
   'glob',
+  'cd',
   'todowrite',
   'web_fetch',
   'website_deploy',

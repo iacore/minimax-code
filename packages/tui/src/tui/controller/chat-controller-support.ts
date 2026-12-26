@@ -20,6 +20,7 @@ export type TuiChatRuntimeLike = Pick<TuiSessionPort, 'createSession'> &
       | 'getMessages'
       | 'listMessagePage'
       | 'renameSession'
+      | 'changeSessionCwd'
       | 'archiveSession'
     >
   > &

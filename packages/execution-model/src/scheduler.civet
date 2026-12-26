@@ -1,0 +1,49 @@
+import { Effect, Deferred, Exit } from 'effect'
+
+/**
+ * An elemental action: one atomic operation, unchanged from the runner that
+ * implements it. This module owns only admission and result delivery.
+ */
+export interface ActionNode
+  id: string
+  needs: readonly string[]
+  run: (deps: Record<string, unknown>) => Effect.Effect<unknown, unknown, never>
+
+export interface ActionOutcome
+  readonly id: string
+  readonly exit: Exit.Exit<unknown, unknown>
+
+// A bare `>>` closes the parser's type arguments; an alias keeps it nested-free.
+type ActionDeferred = Deferred.Deferred<ActionOutcome>
+
+/**
+ * Preemptive scheduler: every node's fiber is admitted at once, so an action
+ * starts the moment its dependencies settle and never waits on unrelated
+ * results. A dependency's failure does not stop unrelated branches; a node
+ * naming an unknown dependency dies the plan.
+ */
+export const scheduleAll = (nodes: readonly ActionNode[]): Effect.Effect<readonly ActionOutcome[]> =>
+  Effect.gen(function* () {
+    const deferreds = new Map<string, ActionDeferred>()
+    for (const node of nodes) {
+      deferreds.set(node.id, yield* Deferred.make<ActionOutcome>())
+    }
+    const deferredFor = (id: string): ActionDeferred => {
+      const deferred = deferreds.get(id)
+      if (deferred === undefined) throw new Error(`scheduleAll: unknown dependency ${id}`)
+      return deferred
+    }
+    const byId = new Map(nodes.map((node) => [node.id, node]))
+    const runNode = (node: ActionNode): Effect.Effect<ActionOutcome> =>
+      Effect.gen(function* () {
+        const deps: Record<string, unknown> = {}
+        for (const dep of node.needs) {
+          deps[dep] = (yield* Deferred.await(deferredFor(dep))).exit
+        }
+        const exit = yield* Effect.exit(node.run(deps))
+        const outcome: ActionOutcome = { id: node.id, exit }
+        yield* Deferred.done(deferredFor(node.id), Exit.succeed(outcome))
+        return outcome
+      })
+    return yield* Effect.all(nodes.map(runNode), { concurrency: 'unbounded' })
+  })

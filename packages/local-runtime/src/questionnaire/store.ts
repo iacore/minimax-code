@@ -35,7 +35,7 @@ export interface ReplacePendingForActiveGoalResult {
 export interface QuestionnaireRequestStore {
   beginPendingWithPolicy(input: {
     record: QuestionnaireRequestRecord;
-    policy: 'replaceable' | 'exclusive';
+    policy: 'replaceable' | 'exclusive' | 'concurrent';
     createdAtCutoff: number;
   }): Promise<BeginPendingWithPolicyResult>;
   upsert(record: QuestionnaireRequestRecord): Promise<void>;

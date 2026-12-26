@@ -228,6 +228,27 @@ export const streamOpenAICompletions: StreamFunction<"openai-completions", OpenA
 					});
 				}
 			};
+			// A tool call's arguments are closed once they parse as complete JSON
+			// and the provider moves on to anything else (another call, text, or
+			// reasoning); finish it then so the agent loop can start running it
+			// before the HTTP stream ends. Calls with incomplete arguments stay
+			// open and are finalized by the end-of-stream pass. Strict JSON.parse
+			// on purpose: repair and partial parsers would accept truncated
+			// fragments as complete.
+			const closeToolCallIfComplete = (block: StreamingToolCallBlock) => {
+				if (finishedToolCallBlocks.has(block)) {
+					return;
+				}
+				const rawArgs = block.partialArgs ?? "";
+				if (rawArgs.trim() !== "") {
+					try {
+						JSON.parse(rawArgs);
+					} catch {
+						return;
+					}
+				}
+				finishBlock(block);
+			};
 			const ensureTextBlock = () => {
 				if (!textBlock) {
 					textBlock = { type: "text", text: "" };

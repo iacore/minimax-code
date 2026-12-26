@@ -1,0 +1,4 @@
+# .civet sources load directly — no intermediate build, no checked-in output.
+# The plugin registers at startup but imports the lean4civet compiler lazily
+# on the first .civet file.
+preload = ["./scripts/civet-preload.ts"]

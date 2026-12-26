@@ -355,6 +355,10 @@ export class TuiRuntimeAdapter implements TuiRuntime {
   renameSession(sessionId: string, title: string): Promise<TuiSession> {
     return this.sessionAccess.renameSession(sessionId, title);
   }
+
+  changeSessionCwd(sessionId: string, cwd: string): Promise<TuiSession> {
+    return this.sessionAccess.changeSessionCwd(sessionId, cwd);
+  }
   archiveSession(sessionId: string, archived: boolean): Promise<void> {
     return this.sessionAccess.archiveSession(sessionId, archived);
   }

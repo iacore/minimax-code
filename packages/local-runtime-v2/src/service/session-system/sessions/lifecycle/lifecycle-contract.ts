@@ -11,6 +11,7 @@ import type {
   SessionKind,
   SessionOrigin,
   SessionModelSnapshot,
+  SessionWorkspaceRebind,
 } from '../repo/contract.js';
 import type { ConversationModelThinkingSelection } from '@mavis/conversation-contract';
 import type { SessionMemoryPolicyPatch } from '../memory-policy.js';
@@ -126,6 +127,15 @@ export interface SessionMetadataWriter {
     fields: SessionMetadataUpdateFields,
     expectedModel?: SessionModelSnapshot,
     expectedTitle?: SessionTitleExpectation,
+  ): Promise<SessionRecord | undefined>;
+  /**
+   * A cwd change is a rebind, not a plain column write: the old folder's Project
+   * hint and run location must go and the frozen Agent definition's Project
+   * rebinds in the same transaction. Absent on stores that cannot rebind.
+   */
+  rebindWorkspace?(
+    sessionId: string,
+    target: SessionWorkspaceRebind,
   ): Promise<SessionRecord | undefined>;
   delete(sessionId: string): Promise<void>;
 }

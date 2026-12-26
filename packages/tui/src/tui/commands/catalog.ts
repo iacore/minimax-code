@@ -282,6 +282,15 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
     runAvailability: 'idle',
   },
   {
+    name: 'cd',
+    description: "Change the Session's working directory (cwd)",
+    category: 'Session',
+    argumentHint: '[path]',
+    runAvailability: 'idle',
+    visibleWhen: (context) => context.hasSession,
+    unavailableReason: 'Start or resume a Session before changing its working directory.',
+  },
+  {
     name: 'archive',
     description: 'Archive the active session',
     category: 'Session',

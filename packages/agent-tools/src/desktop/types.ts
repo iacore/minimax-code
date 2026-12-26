@@ -1587,6 +1587,14 @@ export type LocalMavisSessionLocation =
 
 export interface LocalMavisSessionAdapter {
   deleteSession?(input: { sessionId: string }, signal?: AbortSignal): Promise<{ success: boolean }>;
+  /**
+   * Moves the caller's own Session to another working directory (cwd): an
+   * absolute path to an existing directory. The record's Project and run
+   * location rebind; the running Turn's tools keep the cwd they started
+   * with, so the change applies from the next Turn on. Absent means the
+   * host cannot change a Session cwd and `cd` is not registered.
+   */
+  changeCwd?(input: { sessionId: string; cwd: string }, signal?: AbortSignal): Promise<{ cwd: string }>;
   createWorkline?(req: {
     callerSessionId: string;
     name: string;

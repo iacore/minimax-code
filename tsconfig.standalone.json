@@ -229,6 +229,9 @@
       "@mavis/cron": [
         "./packages/agent-modules/cron/src/index.ts"
       ],
+      "@mavis/execution-model/scheduler": [
+        "./packages/execution-model/src/scheduler.civet"
+      ],
       "@mavis/goal": [
         "./packages/agent-modules/goal/src/index.ts"
       ],
