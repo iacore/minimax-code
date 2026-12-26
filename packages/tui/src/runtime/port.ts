@@ -338,8 +338,10 @@ export interface TuiConfigurationPort extends McodeProviderRuntimePort {
   listModels(sessionId?: string): Promise<TuiModel[]>;
   selectModel(model: TuiModelSelection, sessionId?: string): Promise<boolean>;
   selectSessionModel(model: TuiModelSelection, sessionId: string): Promise<boolean>;
-  /** Stars or unstars a model; resolves false when favorites are unavailable. */
-  setModelFavorite?(model: TuiModelSelection, favorite: boolean): Promise<boolean>;
+  /** Adds or removes a model from the fallback list; resolves false when fallbacks are unavailable. */
+  setModelFallback?(model: TuiModelSelection, fallback: boolean): Promise<boolean>;
+  /** Persists the fallback list order; resolves false when fallbacks are unavailable. */
+  reorderModelFallbacks?(models: readonly TuiModelSelection[]): Promise<boolean>;
   /**
    * The Session's advisor with `sessionId`, else the new-conversation default.
    * Absent when the Runtime has no advisor.

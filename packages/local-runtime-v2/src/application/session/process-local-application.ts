@@ -2,11 +2,11 @@ import type { GlobalEvent } from '@mavis/shared/global-events';
 import { isLegacyManagedMinimaxProvider } from '@mavis/config';
 
 import {
-  annotateModelFavorites,
-  modelFavoriteRefs,
+  annotateModelFallbacks,
+  modelFallbackRefs,
   type CodexOAuthManager,
   type LocalModelProviderService,
-  type ModelFavoritesPreference,
+  type ModelFallbacksPreference,
   type ModelSystemOwner,
   type ModelProviderView,
   type UserModelInputView,
@@ -42,7 +42,7 @@ export interface ProcessLocalApplicationOptions {
     readonly providers: LocalModelProviderService;
     readonly listProviderPresets: ModelSystemOwner['listProviderPresets'];
     readonly oauth: Pick<CodexOAuthManager, 'getStatus' | 'startLogin' | 'cancelLogin'>;
-    readonly favorites?: Pick<ModelFavoritesPreference, 'list' | 'set'>;
+    readonly fallbacks?: Pick<ModelFallbacksPreference, 'list' | 'set' | 'reorder'>;
   };
   readonly peripherals: Required<
     Pick<
@@ -227,7 +227,7 @@ function toUserModelInputs(
 function createModelsApplication(
   modelProvider: ProcessLocalApplicationOptions['modelProvider'],
 ): NonNullable<LocalRuntimeApplication['models']> {
-  const favorites = modelProvider.favorites;
+  const fallbacks = modelProvider.fallbacks;
   const list = (request: { sessionId?: string } = {}) =>
     modelProvider.application.list(request);
   const advisor = {
@@ -236,7 +236,7 @@ function createModelsApplication(
     selectAdvisor: (request: SelectAdvisorInput) =>
       modelProvider.application.selectAdvisor(request),
   };
-  if (!favorites) {
+  if (!fallbacks) {
     return { list, select: (request) => modelProvider.application.select(request), ...advisor };
   }
   return {
@@ -244,25 +244,29 @@ function createModelsApplication(
     list: async (request = {}) => {
       const models = await list(request);
       // A broken preference row must never hide the catalog.
-      let saved: ReturnType<typeof favorites.list> = [];
+      let saved: ReturnType<typeof fallbacks.list> = [];
       try {
-        saved = favorites.list();
+        saved = fallbacks.list();
       } catch {
         saved = [];
       }
-      return annotateModelFavorites(models, saved);
+      return annotateModelFallbacks(models, saved);
     },
     select: (request) => modelProvider.application.select(request),
-    setFavorite: async (request) => {
-      // Prune stale favorites only against a catalog we actually read.
-      let catalog: ReturnType<typeof modelFavoriteRefs> | undefined;
+    setFallback: async (request) => {
+      // Prune stale entries only against a catalog we actually read.
+      let catalog: ReturnType<typeof modelFallbackRefs> | undefined;
       try {
-        catalog = modelFavoriteRefs(await list({}));
+        catalog = modelFallbackRefs(await list({}));
       } catch {
         catalog = undefined;
       }
       if (catalog && catalog.length === 0) catalog = undefined;
-      favorites.set(request, catalog);
+      fallbacks.set(request, catalog);
+      return true;
+    },
+    reorderFallbacks: async (request) => {
+      fallbacks.reorder(request.fallbacks);
       return true;
     },
   };

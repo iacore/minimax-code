@@ -791,17 +791,30 @@ export class CliService {
     return this.requireCapability("models", "Model").selectAdvisor(input);
   }
 
-  /** Resolves false when the host has no model-favorite store. */
-  async setModelFavorite(
+  /** Resolves false when the host has no model-fallback store. */
+  async setModelFallback(
     input: Parameters<
       NonNullable<
-        NonNullable<LocalRuntimeApplication["models"]>["setFavorite"]
+        NonNullable<LocalRuntimeApplication["models"]>["setFallback"]
       >
     >[0],
   ): Promise<boolean> {
     const models = this.requireCapability("models", "Model");
-    if (!models.setFavorite) return false;
-    return models.setFavorite(input);
+    if (!models.setFallback) return false;
+    return models.setFallback(input);
+  }
+
+  /** Persists the fallback list order; resolves false when the host has no store. */
+  async reorderModelFallbacks(
+    input: Parameters<
+      NonNullable<
+        NonNullable<LocalRuntimeApplication["models"]>["reorderFallbacks"]
+      >
+    >[0],
+  ): Promise<boolean> {
+    const models = this.requireCapability("models", "Model");
+    if (!models.reorderFallbacks) return false;
+    return models.reorderFallbacks(input);
   }
 
   listUserModelProviders() {

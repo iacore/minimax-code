@@ -181,9 +181,9 @@ export interface TuiModel {
   defaultEffort?: string;
   /** Runtime projects the saved global or Session selection onto the selected row. */
   thinking?: { effort?: string };
-  /** Present on starred models; `favoriteOrder` ascends in the order they were added. */
-  favorite?: boolean;
-  favoriteOrder?: number;
+  /** Present on fallback models; `fallbackOrder` ascends in the fallback list order. */
+  fallback?: boolean;
+  fallbackOrder?: number;
   providerName?: string;
   providerSource?: string;
   providerKind?: string;

@@ -37,9 +37,11 @@ type ModelKey = string;
 const CONNECT_CODEX_ITEM_VALUE = '\u0000connect-codex';
 const ADD_PROVIDER_ITEM_VALUE = '\u0000add-provider';
 const LEADING_ITEM_VALUE = '\u0000leading';
-/** Favorite rows repeat a provider row, so they need a distinct list value. */
-const FAVORITE_ROW_PREFIX = '\u0000favorite\u0000';
-const FAVORITE_UPDATE_FAILED = "Couldn't update favorites. Press ctrl+s to retry.";
+/** Fallback rows repeat a provider row, so they need a distinct list value. */
+const FALLBACK_ROW_PREFIX = '\u0000fallback\u0000';
+const FALLBACK_UPDATE_FAILED = "Couldn't update fallback list. Press ctrl+s to retry.";
+const FALLBACK_ORDER_FAILED = "Couldn't reorder fallback list. Press alt+↑/↓ to retry.";
+const FALLBACK_REORDER_SEARCH_HINT = 'Clear search to reorder fallback list.';
 
 interface ModelGroup {
   readonly label: string;
@@ -58,10 +60,13 @@ export class TuiModelPicker implements Component, Focusable {
   private readonly contextDrafts = new Map<ModelKey, number>();
   private readonly effortDrafts = new Map<ModelKey, string>();
   private readonly modelByKey = new Map<ModelKey, TuiModel>();
-  /** Starred models in the order they were added; new favorites go last. */
-  private favoriteKeys: ModelKey[];
-  private readonly pendingFavorites = new Set<ModelKey>();
-  private favoriteStatus: string | undefined;
+  /** Models in the fallback list, in display order; new entries go last. */
+  private fallbackKeys: ModelKey[];
+  private readonly pendingFallbacks = new Set<ModelKey>();
+  private fallbackStatus: string | undefined;
+  private persistedFallbackKeys: ModelKey[];
+  private fallbackOrderDirty = false;
+  private fallbackOrderWriting = false;
   private _focused = false;
 
   constructor(
@@ -77,10 +82,14 @@ export class TuiModelPicker implements Component, Focusable {
         readonly onConnect: () => void;
       };
       onAddProvider?: () => void;
-      /** Persists a favorite toggle; `false` or a rejection rolls the row back. */
-      onToggleFavorite?: (
+      /** Persists a fallback toggle; `false` or a rejection rolls the row back. */
+      onToggleFallback?: (
         model: TuiModel,
-        favorite: boolean,
+        fallback: boolean,
+      ) => Promise<boolean | void> | boolean | void;
+      /** Persists the fallback order; `false` or a rejection rolls the order back. */
+      onReorderFallbacks?: (
+        models: readonly TuiModel[],
       ) => Promise<boolean | void> | boolean | void;
       requestRender?: () => void;
       /** Panel title; `Models` by default. */
@@ -100,10 +109,11 @@ export class TuiModelPicker implements Component, Focusable {
     private readonly selectedEffort?: string,
     initialQuery = '',
   ) {
-    this.favoriteKeys = models
-      .filter((model) => model.favorite)
-      .sort((a, b) => (a.favoriteOrder ?? Infinity) - (b.favoriteOrder ?? Infinity))
+    this.fallbackKeys = models
+      .filter((model) => model.fallback)
+      .sort((a, b) => (a.fallbackOrder ?? Infinity) - (b.fallbackOrder ?? Infinity))
       .map(modelKey);
+    this.persistedFallbackKeys = [...this.fallbackKeys];
     const selectedModel = models.find((model) => model.selected);
     this.selectedModelKey = availability.leadingOption?.selected
       ? LEADING_ITEM_VALUE
@@ -133,9 +143,22 @@ export class TuiModelPicker implements Component, Focusable {
     }
 
     const model = this.focusedModel();
-    if (model && this.availability.onToggleFavorite && matchesKey(data, Key.ctrl('s'))) {
-      this.toggleFavorite(model);
+    if (model && this.availability.onToggleFallback && matchesKey(data, Key.ctrl('s'))) {
+      this.toggleFallback(model);
       return;
+    }
+    if (model && this.availability.onReorderFallbacks && this.focusedFallbackRow()) {
+      const up = matchesKey(data, Key.alt('up')) || matchesKey(data, Key.ctrl('up'));
+      const down = matchesKey(data, Key.alt('down')) || matchesKey(data, Key.ctrl('down'));
+      if (up || down) {
+        if (this.searchInput.getValue().trim()) {
+          this.fallbackStatus = FALLBACK_REORDER_SEARCH_HINT;
+          this.availability.requestRender?.();
+          return;
+        }
+        this.moveFallback(model, up ? -1 : 1);
+        return;
+      }
     }
     if (
       model &&
@@ -207,8 +230,8 @@ export class TuiModelPicker implements Component, Focusable {
       ...(layout.bodyHeight >= 3 && this.availability.unavailableHint
         ? [chalk.hex(colors.warning)(sanitizeTerminalText(this.availability.unavailableHint))]
         : []),
-      ...(layout.bodyHeight >= 3 && this.favoriteStatus
-        ? [chalk.hex(colors.warning)(this.favoriteStatus)]
+      ...(layout.bodyHeight >= 3 && this.fallbackStatus
+        ? [chalk.hex(colors.warning)(this.fallbackStatus)]
         : []),
       ...(layout.bodyHeight >= 2 ? [`${searchPrompt}${search}`] : []),
       ...(layout.bodyHeight >= 4 &&
@@ -244,47 +267,112 @@ export class TuiModelPicker implements Component, Focusable {
     return item ? this.modelByKey.get(rowModelKey(item.value)) : undefined;
   }
 
-  private isFavorite(model: TuiModel): boolean {
-    return this.favoriteKeys.includes(modelKey(model));
+  private isFallback(model: TuiModel): boolean {
+    return this.fallbackKeys.includes(modelKey(model));
   }
 
-  private toggleFavorite(model: TuiModel): void {
-    const onToggle = this.availability.onToggleFavorite;
+  private focusedFallbackRow(): boolean {
+    const value = this.list.getSelectedItem()?.value;
+    return Boolean(value?.startsWith(FALLBACK_ROW_PREFIX));
+  }
+
+  private toggleFallback(model: TuiModel): void {
+    const onToggle = this.availability.onToggleFallback;
     if (!onToggle) return;
     const key = modelKey(model);
-    if (this.pendingFavorites.has(key)) return;
-    this.pendingFavorites.add(key);
-    const previousIndex = this.favoriteKeys.indexOf(key);
-    const favorite = previousIndex < 0;
-    this.favoriteKeys = favorite
-      ? [...this.favoriteKeys, key]
-      : this.favoriteKeys.filter((candidate) => candidate !== key);
-    this.favoriteStatus = undefined;
-    // Unstarring from the Favorites group keeps focus on the same model.
-    if (!favorite && this.focusedModelKey === favoriteRowValue(key)) this.focusedModelKey = key;
+    if (this.pendingFallbacks.has(key)) return;
+    this.pendingFallbacks.add(key);
+    const previousIndex = this.fallbackKeys.indexOf(key);
+    const fallback = previousIndex < 0;
+    this.fallbackKeys = fallback
+      ? [...this.fallbackKeys, key]
+      : this.fallbackKeys.filter((candidate) => candidate !== key);
+    this.fallbackStatus = undefined;
+    // Removing from the fallback group keeps focus on the same model.
+    if (!fallback && this.focusedModelKey === fallbackRowValue(key)) this.focusedModelKey = key;
     this.list = this.createList();
     this.availability.requestRender?.();
 
     const rollback = () => {
-      this.pendingFavorites.delete(key);
-      const current = this.favoriteKeys.filter((candidate) => candidate !== key);
-      if (!favorite) current.splice(Math.min(previousIndex, current.length), 0, key);
-      this.favoriteKeys = current;
-      this.favoriteStatus = FAVORITE_UPDATE_FAILED;
+      this.pendingFallbacks.delete(key);
+      const current = this.fallbackKeys.filter((candidate) => candidate !== key);
+      if (!fallback) current.splice(Math.min(previousIndex, current.length), 0, key);
+      this.fallbackKeys = current;
+      this.fallbackStatus = FALLBACK_UPDATE_FAILED;
       this.list = this.createList();
       this.availability.requestRender?.();
     };
     let result: ReturnType<typeof onToggle>;
     try {
-      result = onToggle(model, favorite);
+      result = onToggle(model, fallback);
     } catch {
       rollback();
       return;
     }
     void Promise.resolve(result).then((saved) => {
-      this.pendingFavorites.delete(key);
+      this.pendingFallbacks.delete(key);
       if (saved === false) rollback();
     }, rollback);
+  }
+
+  private moveFallback(model: TuiModel, direction: -1 | 1): void {
+    const onReorder = this.availability.onReorderFallbacks;
+    if (!onReorder) return;
+    const key = modelKey(model);
+    const index = this.fallbackKeys.indexOf(key);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= this.fallbackKeys.length) return;
+    const next = [...this.fallbackKeys];
+    const moved = next[index]!;
+    next[index] = next[target]!;
+    next[target] = moved;
+    this.fallbackKeys = next;
+    this.fallbackStatus = undefined;
+    this.focusedModelKey = fallbackRowValue(key);
+    this.list = this.createList();
+    this.availability.requestRender?.();
+    this.fallbackOrderDirty = true;
+    if (!this.fallbackOrderWriting) void this.flushFallbackOrder();
+  }
+
+  private async flushFallbackOrder(): Promise<void> {
+    const onReorder = this.availability.onReorderFallbacks;
+    if (!onReorder) return;
+    this.fallbackOrderWriting = true;
+    try {
+      while (this.fallbackOrderDirty) {
+        this.fallbackOrderDirty = false;
+        const snapshot = [...this.fallbackKeys];
+        const models = snapshot.flatMap((key) => {
+          const entry = this.modelByKey.get(key);
+          return entry ? [entry] : [];
+        });
+        let saved: boolean | void;
+        try {
+          saved = await onReorder(models);
+        } catch {
+          saved = false;
+        }
+        if (saved === false) {
+          if (!this.fallbackOrderDirty) {
+            const currentSet = new Set(this.fallbackKeys);
+            const restored = this.persistedFallbackKeys.filter((key) => currentSet.has(key));
+            const restoredSet = new Set(restored);
+            for (const key of this.fallbackKeys) {
+              if (!restoredSet.has(key)) restored.push(key);
+            }
+            this.fallbackKeys = restored;
+            this.fallbackStatus = FALLBACK_ORDER_FAILED;
+            this.list = this.createList();
+            this.availability.requestRender?.();
+          }
+        } else {
+          this.persistedFallbackKeys = snapshot;
+        }
+      }
+    } finally {
+      this.fallbackOrderWriting = false;
+    }
   }
 
   private defaultContextChoice(model: TuiModel): number | undefined {
@@ -360,11 +448,11 @@ export class TuiModelPicker implements Component, Focusable {
     this.modelByKey.clear();
     for (const model of this.models) this.modelByKey.set(modelKey(model), model);
 
-    const row = (model: TuiModel, value: string, groupLabel: string, star: boolean) => {
+    const row = (model: TuiModel, value: string, groupLabel: string, fallback: boolean) => {
       const unavailable = Boolean(this.availability.isUnavailable?.(model));
       return {
         value,
-        label: `${model.selected ? '● ' : ''}${star ? '★ ' : ''}${unavailable ? '[login] ' : ''}${sanitizeTerminalText(model.displayName ?? model.modelId)}`,
+        label: `${model.selected ? '● ' : ''}${fallback ? '★ ' : ''}${unavailable ? '[login] ' : ''}${sanitizeTerminalText(model.displayName ?? model.modelId)}`,
         description: formatModelDescription(
           { ...model, contextLimit: this.contextChoice(model) },
           unavailable,
@@ -373,7 +461,7 @@ export class TuiModelPicker implements Component, Focusable {
       };
     };
     const visibleKeys = new Set(visible.map(modelKey));
-    const favorites = this.favoriteKeys.flatMap((key) => {
+    const fallbacks = this.fallbackKeys.flatMap((key) => {
       const model = visibleKeys.has(key) ? this.modelByKey.get(key) : undefined;
       return model ? [model] : [];
     });
@@ -388,8 +476,8 @@ export class TuiModelPicker implements Component, Focusable {
             },
           ]
         : []),
-      ...favorites.map((model) =>
-        row(model, favoriteRowValue(modelKey(model)), `★ Favorites · ${favorites.length}`, false),
+      ...fallbacks.map((model) =>
+        row(model, fallbackRowValue(modelKey(model)), `★ Fallback · ${fallbacks.length}`, false),
       ),
       ...groups.flatMap((group) =>
         group.models.map((model) =>
@@ -397,7 +485,7 @@ export class TuiModelPicker implements Component, Focusable {
             model,
             modelKey(model),
             `${sanitizeTerminalText(group.label)} · ${group.models.length}`,
-            this.isFavorite(model),
+            this.isFallback(model),
           ),
         ),
       ),
@@ -464,7 +552,7 @@ export class TuiModelPicker implements Component, Focusable {
     list.onCancel = this.onCancel;
 
     // Explicit focus is tracked by row value. Otherwise use the model's first
-    // row, so the selected favorite opens on its Favorites row at the top.
+    // row, so a selected fallback model opens on its Fallback row at the top.
     // The leading row, when shown, is the first focusable row.
     const modelRows = items.filter(
       (item) => item.value === LEADING_ITEM_VALUE || this.modelByKey.has(rowModelKey(item.value)),
@@ -507,18 +595,25 @@ export class TuiModelPicker implements Component, Focusable {
     const model = this.focusedModel();
     const switchable = model?.thinkingConfig?.mode === 'switchable';
     const contextHint = model && contextWindowOptions(model).length > 1 ? ' · tab context' : '';
-    const favoriteHint =
-      model && this.availability.onToggleFavorite
-        ? this.isFavorite(model)
-          ? ' · ctrl+s unfavorite'
-          : ' · ctrl+s favorite'
+    const fallbackHint =
+      model && this.availability.onToggleFallback
+        ? this.isFallback(model)
+          ? ' · ctrl+s remove fallback'
+          : ' · ctrl+s add fallback'
+        : '';
+    const reorderHint =
+      model &&
+      this.availability.onReorderFallbacks &&
+      this.focusedFallbackRow() &&
+      !this.searchInput.getValue().trim()
+        ? ' · alt+↑/↓ reorder'
         : '';
     if (supportsTuiEffort(model)) {
-      return `↑↓ select · type to search · ←/→ effort · enter apply${contextHint}${favoriteHint} · esc cancel`;
+      return `↑↓ select · type to search · ←/→ effort · enter apply${contextHint}${fallbackHint}${reorderHint} · esc cancel`;
     }
     return switchable
-      ? `↑↓ select · type to search · ←/→ thinking · enter apply${contextHint}${favoriteHint} · esc cancel`
-      : `↑↓ select · type to search · enter apply${contextHint}${favoriteHint} · esc cancel`;
+      ? `↑↓ select · type to search · ←/→ thinking · enter apply${contextHint}${fallbackHint}${reorderHint} · esc cancel`
+      : `↑↓ select · type to search · enter apply${contextHint}${fallbackHint}${reorderHint} · esc cancel`;
   }
 
 
@@ -614,12 +709,12 @@ function modelKey(model: TuiModel): ModelKey {
   return `${model.providerId}\u0000${model.modelId}`;
 }
 
-function favoriteRowValue(key: ModelKey): string {
-  return `${FAVORITE_ROW_PREFIX}${key}`;
+function fallbackRowValue(key: ModelKey): string {
+  return `${FALLBACK_ROW_PREFIX}${key}`;
 }
 
 function rowModelKey(value: string): ModelKey {
-  return value.startsWith(FAVORITE_ROW_PREFIX) ? value.slice(FAVORITE_ROW_PREFIX.length) : value;
+  return value.startsWith(FALLBACK_ROW_PREFIX) ? value.slice(FALLBACK_ROW_PREFIX.length) : value;
 }
 
 function searchableModelText(model: TuiModel): string {

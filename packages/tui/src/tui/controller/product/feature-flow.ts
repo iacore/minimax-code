@@ -885,13 +885,24 @@ export class TuiFeatureFlow {
           this.closeModelPicker();
           void this.showProviderOnboarding();
         },
-        ...(this.options.runtime.setModelFavorite
+        ...(this.options.runtime.setModelFallback
           ? {
               // The picker updates the row first and rolls back on failure.
-              onToggleFavorite: (model: TuiModel, favorite: boolean) =>
-                this.options.runtime.setModelFavorite?.(
+              onToggleFallback: (model: TuiModel, fallback: boolean) =>
+                this.options.runtime.setModelFallback?.(
                   { providerId: model.providerId, modelId: model.modelId },
-                  favorite,
+                  fallback,
+                ) ?? false,
+            }
+          : {}),
+        ...(this.options.runtime.reorderModelFallbacks
+          ? {
+              onReorderFallbacks: (ordered: readonly TuiModel[]) =>
+                this.options.runtime.reorderModelFallbacks?.(
+                  ordered.map((model) => ({
+                    providerId: model.providerId,
+                    modelId: model.modelId,
+                  })),
                 ) ?? false,
             }
           : {}),

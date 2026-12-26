@@ -149,14 +149,25 @@ export class TuiProductAccess {
     return this.selectSessionModel(model, sessionId);
   }
 
-  setModelFavorite(
+  setModelFallback(
     model: TuiModelSelection,
-    favorite: boolean,
+    fallback: boolean,
   ): Promise<boolean> {
-    return this.context.service("model.favorite").setModelFavorite({
+    return this.context.service("model.fallback").setModelFallback({
       providerId: model.providerId,
       modelId: model.modelId,
-      favorite,
+      fallback,
+    });
+  }
+
+  reorderModelFallbacks(
+    models: readonly TuiModelSelection[],
+  ): Promise<boolean> {
+    return this.context.service("model.fallback.order").reorderModelFallbacks({
+      fallbacks: models.map((model) => ({
+        providerId: model.providerId,
+        modelId: model.modelId,
+      })),
     });
   }
 

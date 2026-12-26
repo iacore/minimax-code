@@ -638,11 +638,16 @@ export class TuiRuntimeAdapter implements TuiRuntime {
   ): Promise<boolean> {
     return this.productAccess.selectSessionModel(model, sessionId);
   }
-  setModelFavorite(
+  setModelFallback(
     model: TuiModelSelection,
-    favorite: boolean,
+    fallback: boolean,
   ): Promise<boolean> {
-    return this.productAccess.setModelFavorite(model, favorite);
+    return this.productAccess.setModelFallback(model, fallback);
+  }
+  reorderModelFallbacks(
+    models: readonly TuiModelSelection[],
+  ): Promise<boolean> {
+    return this.productAccess.reorderModelFallbacks(models);
   }
   getAdvisor(sessionId?: string): Promise<TuiAdvisor> {
     return this.productAccess.getAdvisor(sessionId);

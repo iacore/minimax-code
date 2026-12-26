@@ -911,9 +911,12 @@ describe("TuiModelPicker", () => {
   });
 });
 
-describe("TuiModelPicker favorites", () => {
+describe("TuiModelPicker fallback list", () => {
   const CTRL_S = "\x13";
   const DOWN = "\x1b[B";
+  const ALT_UP = "\x1b[1;3A";
+  const ALT_DOWN = "\x1b[1;3B";
+  const CTRL_UP = "\x1b[1;5A";
   const catalog = () => [
     { providerId: "minimax", providerName: "MiniMax", modelId: "MiniMax-M3" },
     { providerId: "minimax", providerName: "MiniMax", modelId: "MiniMax-M2.7" },
@@ -921,15 +924,15 @@ describe("TuiModelPicker favorites", () => {
       providerId: "deepseek",
       providerName: "DeepSeek",
       modelId: "deepseek-v4-pro",
-      favorite: true,
-      favoriteOrder: 1,
+      fallback: true,
+      fallbackOrder: 1,
     },
     {
       providerId: "kimi",
       providerName: "Kimi",
       modelId: "kimi-k3",
-      favorite: true,
-      favoriteOrder: 0,
+      fallback: true,
+      fallbackOrder: 0,
       selected: true,
     },
   ];
@@ -938,24 +941,26 @@ describe("TuiModelPicker favorites", () => {
   const indexOf = (rendered: string[], text: string) =>
     rendered.findIndex((line) => line.includes(text));
 
-  it("lists favorites first in added order and keeps a star on their provider rows", () => {
+  it("lists fallback models first in order and keeps a star on their provider rows", () => {
     const onSelect = vi.fn();
     const picker = new TuiModelPicker(catalog(), onSelect, vi.fn(), {
-      onToggleFavorite: vi.fn(async () => true),
+      onToggleFallback: vi.fn(async () => true),
+      onReorderFallbacks: vi.fn(async () => true),
     });
     const rendered = lines(picker);
-    const favorites = indexOf(rendered, "★ Favorites · 2");
-    expect(favorites).toBeGreaterThanOrEqual(0);
-    expect(favorites).toBeLessThan(indexOf(rendered, "MiniMax · 2"));
+    const fallback = indexOf(rendered, "★ Fallback · 2");
+    expect(fallback).toBeGreaterThanOrEqual(0);
+    expect(fallback).toBeLessThan(indexOf(rendered, "MiniMax · 2"));
     const kimi = indexOf(rendered, "● kimi-k3");
     const deepseek = indexOf(rendered, "deepseek-v4-pro");
-    expect(kimi).toBeGreaterThan(favorites);
+    expect(kimi).toBeGreaterThan(fallback);
     expect(deepseek).toBeGreaterThan(kimi);
     expect(rendered.join("\n")).toContain("● ★ kimi-k3");
     expect(rendered.join("\n")).toContain("★ deepseek-v4-pro");
-    expect(rendered.join("\n")).toContain("ctrl+s unfavorite");
+    expect(rendered.join("\n")).toContain("ctrl+s remove fallback");
+    expect(rendered.join("\n")).toContain("alt+↑/↓ reorder");
 
-    // The selected model is focused on its Favorites row and applies as itself.
+    // The selected model is focused on its Fallback row and applies as itself.
     const focused = rendered.findIndex((line) => line.includes("› "));
     expect(focused).toBe(kimi);
     expect(focused).toBeLessThan(indexOf(rendered, "MiniMax · 2"));
@@ -965,15 +970,15 @@ describe("TuiModelPicker favorites", () => {
     );
   });
 
-  it("appends a new favorite last and unstars from the group without losing focus", async () => {
-    const onToggleFavorite = vi.fn(async () => true);
+  it("appends a new fallback last and removes from the group without losing focus", async () => {
+    const onToggleFallback = vi.fn(async () => true);
     const onSelect = vi.fn();
-    const picker = new TuiModelPicker(catalog(), onSelect, vi.fn(), { onToggleFavorite });
+    const picker = new TuiModelPicker(catalog(), onSelect, vi.fn(), { onToggleFallback });
 
     picker.handleInput("M2.7");
-    expect(lines(picker).join("\n")).toContain("ctrl+s favorite");
+    expect(lines(picker).join("\n")).toContain("ctrl+s add fallback");
     picker.handleInput(CTRL_S);
-    expect(onToggleFavorite).toHaveBeenLastCalledWith(
+    expect(onToggleFallback).toHaveBeenLastCalledWith(
       expect.objectContaining({ modelId: "MiniMax-M2.7" }),
       true,
     );
@@ -981,22 +986,22 @@ describe("TuiModelPicker favorites", () => {
     for (let index = 0; index < 4; index += 1) picker.handleInput("\x7f");
 
     let rendered = lines(picker);
-    expect(rendered.join("\n")).toContain("★ Favorites · 3");
-    const group = rendered.slice(indexOf(rendered, "★ Favorites · 3"), indexOf(rendered, "MiniMax · 2"));
+    expect(rendered.join("\n")).toContain("★ Fallback · 3");
+    const group = rendered.slice(indexOf(rendered, "★ Fallback · 3"), indexOf(rendered, "MiniMax · 2"));
     expect(group.findIndex((line) => line.includes("MiniMax-M2.7"))).toBeGreaterThan(
       group.findIndex((line) => line.includes("deepseek-v4-pro")),
     );
 
-    // Focus starts on the selected model's Favorites row; move to deepseek and unstar.
+    // Focus starts on the selected model's Fallback row; move to deepseek and remove.
     picker.handleInput(DOWN);
     picker.handleInput(CTRL_S);
     await Promise.resolve();
-    expect(onToggleFavorite).toHaveBeenLastCalledWith(
+    expect(onToggleFallback).toHaveBeenLastCalledWith(
       expect.objectContaining({ modelId: "deepseek-v4-pro" }),
       false,
     );
     rendered = lines(picker);
-    expect(rendered.join("\n")).toContain("★ Favorites · 2");
+    expect(rendered.join("\n")).toContain("★ Fallback · 2");
     expect(rendered.join("\n")).not.toContain("★ deepseek-v4-pro");
     picker.handleInput("\r");
     expect(onSelect).toHaveBeenLastCalledWith(
@@ -1004,13 +1009,13 @@ describe("TuiModelPicker favorites", () => {
     );
   });
 
-  it("filters the Favorites group with the search query", () => {
+  it("filters the Fallback group with the search query", () => {
     const picker = new TuiModelPicker(catalog(), vi.fn(), vi.fn(), {
-      onToggleFavorite: vi.fn(),
+      onToggleFallback: vi.fn(),
     });
     picker.handleInput("deepseek");
     const rendered = lines(picker).join("\n");
-    expect(rendered).toContain("★ Favorites · 1");
+    expect(rendered).toContain("★ Fallback · 1");
     expect(rendered).not.toContain("kimi-k3");
   });
 
@@ -1022,36 +1027,100 @@ describe("TuiModelPicker favorites", () => {
         throw new Error("disk full");
       },
     ];
-    const onToggleFavorite = vi.fn(() => outcomes.shift()!());
+    const onToggleFallback = vi.fn(() => outcomes.shift()!());
     const picker = new TuiModelPicker(catalog(), vi.fn(), vi.fn(), {
-      onToggleFavorite,
+      onToggleFallback,
       requestRender,
     });
 
-    picker.handleInput(CTRL_S); // unstar kimi → resolves false
+    picker.handleInput(CTRL_S); // remove kimi → resolves false
     await new Promise((resolve) => setTimeout(resolve, 0));
     let rendered = lines(picker).join("\n");
-    expect(rendered).toContain("★ Favorites · 2");
-    expect(rendered).toContain("Couldn't update favorites.");
+    expect(rendered).toContain("★ Fallback · 2");
+    expect(rendered).toContain("Couldn't update fallback list.");
 
     picker.handleInput("M3");
-    picker.handleInput(CTRL_S); // star MiniMax-M3 → rejects
+    picker.handleInput(CTRL_S); // add MiniMax-M3 → rejects
     await new Promise((resolve) => setTimeout(resolve, 0));
     rendered = lines(picker).join("\n");
     expect(rendered).not.toContain("★ MiniMax-M3");
-    expect(rendered).toContain("Couldn't update favorites.");
+    expect(rendered).toContain("Couldn't update fallback list.");
     for (let index = 0; index < 2; index += 1) picker.handleInput("\x7f");
-    // The rolled-back unstar keeps kimi first, ahead of deepseek.
+    // The rolled-back removal keeps kimi first, ahead of deepseek.
     rendered = lines(picker).join("\n");
     expect(rendered.indexOf("kimi-k3")).toBeLessThan(rendered.indexOf("deepseek-v4-pro"));
   });
 
-  it("hides the toggle when favorites are unavailable and keeps ctrl+s out of search", () => {
+  it("reorders fallback items with alt/ctrl arrows and keeps focus on the moved model", async () => {
+    const onReorderFallbacks = vi.fn(async () => true);
+    const onSelect = vi.fn();
+    const picker = new TuiModelPicker(catalog(), onSelect, vi.fn(), {
+      onToggleFallback: vi.fn(async () => true),
+      onReorderFallbacks,
+    });
+
+    picker.handleInput(ALT_DOWN);
+    expect(onReorderFallbacks).toHaveBeenLastCalledWith([
+      expect.objectContaining({ modelId: "deepseek-v4-pro" }),
+      expect.objectContaining({ modelId: "kimi-k3" }),
+    ]);
+    let rendered = lines(picker);
+    expect(rendered.findIndex((line) => line.includes("› "))).toBe(
+      indexOf(rendered, "● kimi-k3"),
+    );
+    expect(indexOf(rendered, "● kimi-k3")).toBeGreaterThan(
+      indexOf(rendered, "deepseek-v4-pro"),
+    );
+    picker.handleInput("\r");
+    expect(onSelect).toHaveBeenLastCalledWith(
+      expect.objectContaining({ modelId: "kimi-k3" }),
+    );
+    await Promise.resolve();
+
+    picker.handleInput(CTRL_UP);
+    await Promise.resolve();
+    rendered = lines(picker);
+    expect(indexOf(rendered, "● kimi-k3")).toBeLessThan(
+      indexOf(rendered, "deepseek-v4-pro"),
+    );
+  });
+
+  it("ignores reorder at the edges and rolls back a failed reorder", async () => {
+    const onReorderFallbacks = vi.fn(async () => false);
+    const picker = new TuiModelPicker(catalog(), vi.fn(), vi.fn(), { onReorderFallbacks });
+
+    picker.handleInput(ALT_UP); // already first
+    expect(onReorderFallbacks).not.toHaveBeenCalled();
+
+    picker.handleInput(ALT_DOWN);
+    let rendered = lines(picker);
+    expect(indexOf(rendered, "● kimi-k3")).toBeGreaterThan(
+      indexOf(rendered, "deepseek-v4-pro"),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    rendered = lines(picker);
+    expect(rendered.join("\n")).toContain("Couldn't reorder fallback list.");
+    expect(indexOf(rendered, "● kimi-k3")).toBeLessThan(
+      indexOf(rendered, "deepseek-v4-pro"),
+    );
+  });
+
+  it("asks to clear search before reordering", async () => {
+    const onReorderFallbacks = vi.fn(async () => true);
+    const picker = new TuiModelPicker(catalog(), vi.fn(), vi.fn(), { onReorderFallbacks });
+    picker.handleInput("kimi");
+    picker.handleInput(ALT_DOWN);
+    await Promise.resolve();
+    expect(onReorderFallbacks).not.toHaveBeenCalled();
+    expect(lines(picker).join("\n")).toContain("Clear search to reorder fallback list.");
+  });
+
+  it("hides the toggle when fallbacks are unavailable and keeps ctrl+s out of search", () => {
     const picker = new TuiModelPicker(catalog(), vi.fn(), vi.fn());
     picker.handleInput(CTRL_S);
     const rendered = lines(picker).join("\n");
     expect(rendered).not.toContain("ctrl+s");
-    expect(rendered).toContain("★ Favorites · 2");
+    expect(rendered).toContain("★ Fallback · 2");
     expect(rendered).not.toMatch(/Search: \S/u);
   });
 });

@@ -300,11 +300,15 @@ export interface LocalRuntimeApplication {
     }): Promise<boolean>;
     getAdvisor(input?: { sessionId?: string }): Promise<AdvisorSelectionView>;
     selectAdvisor(input: SelectAdvisorInput): Promise<AdvisorSelectionView>;
-    /** Adds or removes a model favorite; absent when the host has no preference store. */
-    setFavorite?(input: {
+    /** Adds or removes a model from the fallback list; absent when the host has no preference store. */
+    setFallback?(input: {
       providerId: string;
       modelId: string;
-      favorite: boolean;
+      fallback: boolean;
+    }): Promise<boolean>;
+    /** Persists the fallback list order; absent when the host has no preference store. */
+    reorderFallbacks?(input: {
+      fallbacks: readonly { readonly providerId: string; readonly modelId: string }[];
     }): Promise<boolean>;
   };
   readonly modelProviders?: {
