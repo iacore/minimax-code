@@ -86,7 +86,7 @@ describe('TuiActivityLine', () => {
     const rendered = stripAnsi(component.render(80).join('\n'));
     expect(rendered).toContain('Error · authentication expired');
     expect(rendered).not.toContain('10s');
-    expect(rendered).not.toContain('⠋');
+    expect(rendered).not.toContain('|');
     component.dispose();
   });
 
@@ -286,7 +286,7 @@ describe('TuiActivityLine', () => {
     expect(visibleWidth(output)).toBeLessThanOrEqual(width);
   });
 
-  it('animates a Braille spinner without painting terminal backgrounds', () => {
+  it('animates an ASCII spinner without painting terminal backgrounds', () => {
     vi.useFakeTimers();
     try {
       const component = new TuiActivityLine(
@@ -302,8 +302,8 @@ describe('TuiActivityLine', () => {
       vi.advanceTimersByTime(80);
       const second = component.render(80).join('\n');
 
-      expect(stripAnsi(first)).toContain('⠋ Running 2s');
-      expect(stripAnsi(second)).toContain('⠙ Running 2s');
+      expect(stripAnsi(first)).toContain('| Running 2s');
+      expect(stripAnsi(second)).toContain('/ Running 2s');
       expect(first).not.toContain('\u001B[48;2;');
       component.dispose();
     } finally {

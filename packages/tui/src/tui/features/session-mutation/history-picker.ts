@@ -172,7 +172,7 @@ export class TuiSessionMutationHistoryPicker implements TuiFeatureScreen, Compon
             : 'Loading rewind impact…';
       return [
         fit(
-          `${chalk.hex(colors.signal)(`⠋ ${label}`)}${chalk.hex(colors.dim)(' · ')}${renderTuiActionHint('Esc cancel')}`,
+          `${chalk.hex(colors.signal)(`· ${label}`)}${chalk.hex(colors.dim)(' · ')}${renderTuiActionHint('Esc cancel')}`,
           width,
         ),
       ];

@@ -11,7 +11,7 @@
 import path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-const BRAILLE_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+const SPINNER_FRAMES = ["|", "/", "-", "\\"];
 
 function getBaseTitle(pi: ExtensionAPI): string {
 	const cwd = path.basename(process.cwd());
@@ -35,7 +35,7 @@ export default function (pi: ExtensionAPI) {
 	function startAnimation(ctx: ExtensionContext) {
 		stopAnimation(ctx);
 		timer = setInterval(() => {
-			const frame = BRAILLE_FRAMES[frameIndex % BRAILLE_FRAMES.length];
+			const frame = SPINNER_FRAMES[frameIndex % SPINNER_FRAMES.length];
 			const cwd = path.basename(process.cwd());
 			const session = pi.getSessionName();
 			const title = session ? `${frame} π - ${session} - ${cwd}` : `${frame} π - ${cwd}`;

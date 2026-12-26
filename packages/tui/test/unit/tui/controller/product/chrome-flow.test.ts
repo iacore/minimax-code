@@ -189,13 +189,13 @@ describe("TuiChromeFlow agent status sequence", () => {
       text: "Tip: Ctrl+U resumes your recent Codex session",
       shortText: "Tip: Ctrl+U resumes Codex",
     });
-    flow.setStartupHint("⠋ Starting server...");
+    flow.setStartupHint("· Starting server...");
     flow.update({ status: "starting", sessions: [] } as TuiChatSnapshot);
 
     expect(activities.at(-1)).toEqual({ phase: "idle" });
     expect(composers.at(-1)).toMatchObject({
       surface: "welcome",
-      hint: "⠋ Starting server...",
+      hint: "· Starting server...",
       headerHidden: false,
     });
 

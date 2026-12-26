@@ -67,7 +67,7 @@ export interface TuiActivityLineOptions {
 }
 
 const ACTIVITY_ANIMATION_INTERVAL_MS = 80;
-const ACTIVITY_SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'] as const;
+const ACTIVITY_SPINNER_FRAMES = ['|', '/', '-', '\\'] as const;
 
 /** Elapsed time is noise before the user's natural patience starts to drain. */
 const ELAPSED_REVEAL_AFTER_MS = 1_500;

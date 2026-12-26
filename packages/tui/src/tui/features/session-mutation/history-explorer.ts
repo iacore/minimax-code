@@ -172,7 +172,7 @@ export class TuiSessionHistoryExplorer implements TuiFeatureScreen, Component, F
     const contentWidth = layout.contentWidth;
     const contentHeight = layout.bodyHeight;
     const body = this.loading
-      ? [chalk.hex(colors.signal)(`⠋ ${sessionHistoryText('loading')}`)]
+      ? [chalk.hex(colors.signal)(`· ${sessionHistoryText('loading')}`)]
       : this.loadError
         ? [chalk.hex(colors.warning)(sanitizeTerminalText(this.loadError))]
         : this.mode === 'actions'
@@ -500,5 +500,5 @@ function fitLine(value: string, width: number): string {
 }
 
 function renderBusyFooter(label: string): string {
-  return `${chalk.hex(colors.signal)(`⠋ ${label}`)}${chalk.hex(colors.dim)(' · ')}${renderTuiActionHint('Esc cancel')}`;
+  return `${chalk.hex(colors.signal)(`· ${label}`)}${chalk.hex(colors.dim)(' · ')}${renderTuiActionHint('Esc cancel')}`;
 }

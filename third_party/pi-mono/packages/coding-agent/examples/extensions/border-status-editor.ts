@@ -73,7 +73,7 @@ export default function (pi: ExtensionAPI) {
 	let spinnerIndex = 0;
 	let spinnerTimer: ReturnType<typeof setInterval> | undefined;
 	let activeTui: TUI | undefined;
-	const spinnerFrames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+	const spinnerFrames = ["|", "/", "-", "\\"];
 
 	const stopSpinner = () => {
 		if (spinnerTimer) {

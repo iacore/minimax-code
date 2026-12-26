@@ -10,7 +10,7 @@ import type { McodeUpdatePhase } from '../update/progress.js';
 
 const UPDATE_ANIMATION_INTERVAL_MS = 80;
 const UPDATE_ACTIVITY_INTERVAL_MS = 15_000;
-const UPDATE_SPINNER_FRAMES = ['⠋'] as const;
+const UPDATE_SPINNER_FRAMES = ['·'] as const;
 const UPDATE_OUTPUT_MAX_LENGTH = 72;
 
 export interface RunMcodeUpdateOptions {

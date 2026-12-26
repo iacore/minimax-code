@@ -2043,11 +2043,11 @@ describe("createTuiApp", () => {
     });
 
     try {
-      app.setStartupStatus("⠋ Starting server...");
+      app.setStartupStatus("· Starting server...");
       app.start();
 
       const starting = app.tui.render(80).join("\n");
-      expect(starting).toContain("⠋ Starting server...");
+      expect(starting).toContain("· Starting server...");
       expect(starting).not.toContain("Start · @ file or Plugin · / autocomplete");
       expect(starting).not.toContain("Loading session");
 
