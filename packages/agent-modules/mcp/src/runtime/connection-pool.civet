@@ -403,12 +403,13 @@ export class McpConnectionPool
   waitForPendingConnection(serverName, pending, signal)
     pending.waiters++
     let released = false
-    const releaseWaiter = () =>
+    const releaseWaiter = () => {
       if released then return
       released = true
       pending.waiters--
       if pending.waiters === 0 && !pending.settled
         pending.controller.abort()
+    }
     if signal?.aborted
       releaseWaiter()
       return Promise.reject(new Error(`MCP connection wait aborted: ${serverName}`))

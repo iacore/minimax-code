@@ -67,6 +67,9 @@ Verified against the current compiler. Work around them; do not rely on them.
   the numerator or hoist it into a `const`.
 - An indented arrow body that starts with a bare identifier call (`foo(x)`)
   fails — use a `function` declaration or a member expression.
+- An indent-bodied arrow (`const f = () =>` + deeper body) directly followed by
+  an `if` statement miscompiles: the arrow declaration is emitted inside the
+  `if` block. Use a brace arrow (`() => { ... }`) or a `function` declaration.
 - Regex escapes are preserved verbatim, but a missing backslash is not
   diagnosed: copy regex literals from the original source when converting.
 - Tagged templates (`String.raw\`...\``) compile to a plain call
