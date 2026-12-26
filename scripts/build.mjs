@@ -1,4 +1,12 @@
 import { build } from "esbuild";
+import { createRequire as civetCreateRequire } from "node:module";
+const civetCompile = (() => {
+  try {
+    return civetCreateRequire(import.meta.url)("lean4civet").compile;
+  } catch {
+    return undefined;
+  }
+})();
 import {
   readFileSync,
   existsSync,
@@ -44,6 +52,22 @@ mkdirSync(outdir, { recursive: true });
 const sourcePlugin = {
   name: "standalone-workspace-sources",
   setup(bundler) {
+    // Civet sources compile through the linked lean4civet compiler; a module
+    // rewritten to .civet keeps its .js import specifier (types come from a
+    // sibling .d.ts for tsc).
+    if (civetCompile) {
+      bundler.onResolve({ filter: /\.js$/ }, (args) => {
+        if (!args.path.startsWith(".")) return undefined;
+        const civet = path.resolve(path.dirname(args.importer), args.path.replace(/\.js$/, ".civet"));
+        if (existsSync(civet)) return { path: civet };
+        return undefined;
+      });
+      bundler.onLoad({ filter: /\.civet$/ }, async (args) => {
+        const source = readFileSync(args.path, "utf8");
+        const ts = await civetCompile(source, args.path);
+        return { contents: String(ts), loader: "ts" };
+      });
+    }
     bundler.onResolve({ filter: /^[^./]/ }, ({ path: specifier }) => {
       const parts = specifier.split("/");
       const name = specifier.startsWith("@")

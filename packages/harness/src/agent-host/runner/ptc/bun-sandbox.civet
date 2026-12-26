@@ -1,0 +1,131 @@
+import { spawn, type ChildProcess } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { once } from 'node:events'
+import { dirname, join } from 'node:path'
+import { createInterface } from 'node:readline'
+
+/**
+ * The sandboxed PTC / Browser-program guest: one `bun` process wrapped in
+ * bwrap (bubblewrap). Every namespace is unshared — no network, no host PIDs,
+ * no IPC — and the guest sees only /usr, the runtime libraries, its own tmpfs
+ * /tmp and, read-only, the directories the caller binds (the run_code script
+ * roots). The program runs as native Bun JavaScript; isolation is the OS
+ * sandbox, not an interpreter. The protocol with the host is one JSON message
+ * per stdio line, shaped exactly like the former worker_threads messages.
+ */
+
+/** Minimal shape both executors already consume (worker_threads Worker). */
+export interface BunSandboxWorkerPort<Inbound, Outbound>
+  postMessage(message: Inbound): void
+  terminate(): Promise<number>
+  on(event: 'message', listener: (message: Outbound) => void): BunSandboxWorkerPort<Inbound, Outbound>
+  on(event: 'error', listener: (error: Error) => void): BunSandboxWorkerPort<Inbound, Outbound>
+  on(event: 'exit', listener: (code: number) => void): BunSandboxWorkerPort<Inbound, Outbound>
+
+export interface BunSandboxSpawnOptions<Inbound, Outbound>
+  /** Built guest entry beside the caller (dist/bun-worker.js and friends). */
+  readonly entryUrl: URL
+  /** Directories bound read-only into the sandbox (run_code script roots). */
+  readonly bindDirectories?: readonly string[]
+  /** Diagnostic label for spawn failures. */
+  readonly label: string
+
+const BWRAP = 'bwrap'
+
+function resolveBunPath(): string
+  if process.env.PTC_BUN_BIN then return process.env.PTC_BUN_BIN
+  if process.env.HOME then return `${process.env.HOME}/.bun/bin/bun`
+  return 'bun'
+
+/** A .ts entry runs from source: its imports need the repo mounted read-only. */
+function sourceRootOf(entryPath: string): string | undefined
+  if !entryPath.endsWith('.ts') then return undefined
+  let directory = dirname(entryPath)
+  while dirname(directory) !== directory
+    if existsSync(join(directory, 'package.json')) && existsSync(join(directory, 'tsconfig.json'))
+      return directory
+    directory = dirname(directory)
+  return undefined
+
+/** A spawn failure with the underlying detail kept for diagnostics. */
+export function createBunSandboxSpawnError(message: string, detail?: string): Error
+  const error: any = new Error(message)
+  error.name = 'BunSandboxSpawnError'
+  error.detail = detail
+  return error
+
+function sandboxArgv(options: BunSandboxSpawnOptions<unknown, unknown>): string[]
+  const entryPath = options.entryUrl.pathname
+  const binds: string[] = [...(options.bindDirectories ?? [])]
+  const sourceRoot = sourceRootOf(entryPath)
+  if sourceRoot !== undefined && !binds.includes(sourceRoot) then binds.push(sourceRoot)
+  const bindArguments = binds.flatMap((directory) => ['--ro-bind-try', directory, directory])
+  return [
+    '--unshare-all', '--die-with-parent', '--new-session',
+    '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
+    '--ro-bind', '/usr', '/usr',
+    '--ro-bind-try', '/lib', '/lib', '--ro-bind-try', '/lib64', '/lib64',
+    ...bindArguments,
+    '--clearenv', '--setenv', 'TMPDIR', '/tmp', '--setenv', 'HOME', '/tmp',
+    '--', resolveBunPath(), entryPath,
+  ]
+
+function writeLine(child: ChildProcess, message: unknown): void
+  child.stdin?.write(`${JSON.stringify(message)}\n`)
+
+function registerListener(port: any, listeners: any, event: string, listener: any): any
+  listeners[event].add(listener)
+  return port
+
+async function killChild(child: ChildProcess): Promise<number>
+  if child.exitCode !== null || child.signalCode !== null then return child.exitCode ?? -1
+  child.kill('SIGKILL')
+  const exit: unknown = await once(child, 'exit')
+  const code = Array.isArray(exit) ? exit[0] : undefined
+  return typeof code === 'number' ? code : -1
+
+export function createBwrapBunWorkerPort(
+  options: BunSandboxSpawnOptions<any, any>,
+): BunSandboxWorkerPort<any, any>
+  let child: ChildProcess
+  try
+    child = spawn(BWRAP, sandboxArgv(options), { stdio: ['pipe', 'pipe', 'pipe'] })
+  catch error
+    throw createBunSandboxSpawnError(
+      `Failed to spawn the ${options.label} sandbox (bwrap + bun).`,
+      error instanceof Error ? error.message : String(error),
+    )
+  const listeners: any = {
+    message: new Set(),
+    error: new Set(),
+    exit: new Set(),
+  }
+  const emitError = (error: Error): void =>
+    for listener of listeners.error then listener(error)
+  const port: any = { pid: child.pid ?? -1 }
+  port.postMessage = (message) => writeLine(child, message)
+  port.terminate = () => killChild(child)
+  port.on = (event, listener) => registerListener(port, listeners, event, listener)
+  port.emitError = emitError
+  function onChildError(error: Error): void
+    emitError(
+      createBunSandboxSpawnError(
+        `The ${options.label} sandbox could not start: is bwrap installed and is PTC_BUN_BIN set to a working bun?`,
+        error.message,
+      ),
+    )
+  child.on('error', onChildError)
+  function onLine(line: string): void
+    if !line.trim() then return
+    let parsed: any
+    try
+      parsed = JSON.parse(line)
+    catch
+      return // A torn line is dropped; the guest protocol resends nothing.
+    for listener of listeners.message then listener(parsed)
+  function onExit(code: number | null): void
+    for listener of listeners.exit then listener(code === null ? -1 : code)
+  if child.stdout
+    createInterface({ input: child.stdout }).on('line', onLine)
+  child.on('exit', onExit)
+  return port

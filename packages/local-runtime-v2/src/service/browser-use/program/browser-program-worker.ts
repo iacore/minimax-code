@@ -3,6 +3,8 @@
 // worker-protocol messages over stdio as one JSON message per line.
 import { createInterface } from 'node:readline';
 
+import { Effect } from 'effect';
+
 import {
   BROWSER_PROGRAM_GUEST_SETUP,
 } from './guest-library.js';
@@ -176,8 +178,9 @@ async function runProgram(
   // The former timer setup's `sleep`, native now: the library reads it off
   // globalThis and programs `await sleep(ms)`. Bun's own setTimeout stays;
   // the deadline is enforced by the host ending the sandbox.
+  // Effect-backed sleep (no raw setTimeout): the runtime's scheduler owns the timer.
   (globalThis as Record<string, unknown>).sleep = (ms: number): Promise<void> =>
-    new Promise((resolve) => setTimeout(resolve, ms));
+    Effect.runPromise(Effect.sleep(ms));
   // Plain-JS setup strings from the host bundle: the whole
   // browser/Page/Locator API plus the error classes. They run natively here.
   new Function(BROWSER_PROGRAM_GUEST_SETUP)();
