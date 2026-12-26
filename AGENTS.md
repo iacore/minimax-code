@@ -43,7 +43,7 @@ Review file changes before regenerating. Content-only edits need no regeneration
 
 ## Running and installing
 
-- `bun start` runs TypeScript source (root `tsconfig.json` extends the generated config; `bunfig.toml` preloads `scripts/civet-preload.ts`, needing linked `lean4civet`). `bun dist/cli.js` runs the bundle.
+- `bun start` runs TypeScript source (root `tsconfig.json` extends the generated config; `bunfig.toml` preloads `scripts/civet-preload.ts`, which compiles `.civet` through the `lean4civet` git submodule; run `lake build` in `lean4civet/` to produce its gitignored `dist/`). `bun dist/cli.js` runs the bundle.
 - `scripts/build.mjs` bundles into `.dist-staging/` then swaps into `dist/`.
 - No AOT binary: compiled Bun binaries see no `node_modules` from `/$bunfs` and miss assets. `bin/mcode` runs `bun dist/cli.js` (symlink-resolving); the bundle carries assets beside `dist/cli.js` and uses `bun:sqlite`.
 - `bun i -g .` installs a COPY (not symlink) and puts `mcode` on PATH. Run the build first; the copy has no workspace `node_modules`, so only the bundle works there.

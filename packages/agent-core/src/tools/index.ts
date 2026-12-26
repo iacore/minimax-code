@@ -75,6 +75,7 @@ export {
 } from './ptc.js';
 export { defineRuntimeTool, type RuntimeToolDeclaration } from './define.js';
 export { isToolSteerInterruption, steerInterruptibleSignal } from './steer-interruption.js';
+export { raceToolAgainstSteering, steeredToolResult } from './steer-race.js';
 export { bindTool, toRuntimeTool } from './bind.js';
 export { prepareEditArguments, type PreparedEditArguments } from './edit-prepare-arguments.js';
 export {

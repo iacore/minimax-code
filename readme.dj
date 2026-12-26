@@ -7,3 +7,16 @@ bun i -g . && cairn
 # choose Deepseek maybe ultrafast
 ```
 
+## Develop
+
+The Civet compiler is embedded as the `lean4civet` git submodule. After
+cloning, initialize it and build the package once (`dist/` is gitignored):
+
+```sh
+git submodule update --init lean4civet
+(cd lean4civet && lake build)
+```
+
+`bun start`, `bun scripts/build.mjs`, and Vitest load
+`lean4civet/dist/main.mjs` through `scripts/lib/lean4civet.mjs` (falling back
+to the compiled `lean4civet/.lake/build/bin/civet` CLI).

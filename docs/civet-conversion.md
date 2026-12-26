@@ -17,16 +17,18 @@ Civet plugin, and `tsc` resolves it to `foo.d.ts`. Keep package entry points
 
 ## Toolchain
 
-- `bun scripts/build.mjs` / `node scripts/build.mjs` — prefers the linked
-  `lean4civet` package (probed with a tiny snippet, since a broken FFI build
-  compiles to the empty string), then the checkout's `dist/main.mjs`, then the
-  compiled CLI binary `.lake/build/bin/civet --stdin`. An empty compile fails
-  the build.
-- `vitest.oss.config.mjs` and `scripts/civet-preload.ts` use the same probe
-  and CLI fallback, so tests and `bun start` work even when the FFI package is
-  mid-rebuild.
+- `bun scripts/build.mjs` / `node scripts/build.mjs` — loads the `lean4civet`
+  package from the git submodule at `lean4civet/dist/main.mjs`
+  (`scripts/lib/lean4civet.mjs`; probed with a tiny snippet, since a broken
+  FFI build compiles to the empty string), then the compiled CLI binary
+  `lean4civet/.lake/build/bin/civet --stdin`. `dist/` is gitignored in the
+  submodule, so run `lake build` in `lean4civet/` first. An empty compile
+  fails the build.
+- `vitest.oss.config.mjs` and `scripts/civet-preload.ts` use the same submodule
+  loader, probe and CLI fallback, so tests and `bun start` work without a
+  `bun link` and even when the FFI package is mid-rebuild.
 - To check one file by hand: `bun -e "…compile(src, {filename})"` against
-  `dist/main.mjs`, or run the CLI binary on the file.
+  `lean4civet/dist/main.mjs`, or run the CLI binary on the file.
 
 ## Syntax that fails in this fork
 

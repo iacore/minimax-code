@@ -9,6 +9,7 @@ import { TUI_DISABLED_BUILTIN_SKILL_NAMES } from "./lib/builtin-skills.mjs";
 import { copyMcodeToolsArtifact } from "./lib/mcode-tools-artifact.mjs";
 import { readExtraction } from "./lib/release-metadata.mjs";
 import { cliBuildVersion, cliExternalModules } from "./lib/cli-release.mjs";
+import { loadLean4civet, lean4civetCli } from "./lib/lean4civet.mjs";
 
 const root = path.resolve(import.meta.dir, "..");
 const metadata = readExtraction(root);
@@ -40,19 +41,11 @@ const resolveCivetCompile = async () => {
     }
   };
   try {
-    const mod = await import("lean4civet");
+    const mod = await loadLean4civet();
     if (typeof mod.compile === "function" && (await works(mod.compile))) return mod.compile;
   } catch {}
-  const home = process.env.HOME ?? "";
-  for (const file of ["dist/main.mjs", "dist/main.js"]) {
-    const checkout = `${home}/computing/compiler/lean4civet/${file}`;
-    try {
-      const mod = await import(checkout);
-      if (typeof mod.compile === "function" && (await works(mod.compile))) return mod.compile;
-    } catch {}
-  }
   // Last resort: the compiled Lean CLI (spawned per file; works without FFI).
-  const cli = `${home}/computing/compiler/lean4civet/.lake/build/bin/civet`;
+  const cli = lean4civetCli;
   if (await Bun.file(cli).exists()) {
     return async (source) => {
       const result = Bun.spawnSync([cli, "--stdin"], {
@@ -183,7 +176,10 @@ const raw = await build({
         format: "esm",
         entryFileNames: "[name].js",
         chunkFileNames: "chunks/[name]-[hash].js",
-        banner: location.banner,
+        // postBanner, not banner: the oxc minifier renames the banner and the
+        // chunk's own top-level bindings separately, so a pre-minify banner can
+        // collide with a module binding (both `__dirname` minified to `p`).
+        postBanner: location.banner,
       },
     },
   },

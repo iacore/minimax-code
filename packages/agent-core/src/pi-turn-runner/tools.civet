@@ -11,6 +11,7 @@ import {
   toolResultIsError,
 } from '../tools/result-error.js'
 import { steerInterruptibleSignal } from '../tools/steer-interruption.js'
+import { raceToolAgainstSteering, steeredToolResult } from '../tools/steer-race.js'
 
 export function newTools(cwd, bound, ctx, options = {})
   const seen = new Set()
@@ -134,7 +135,11 @@ export function newRuntimeTool(b, ctx, readAssistantMessageId, observer, onToolR
       toolSignal = steerInterruptibleSignal(signal, steering, settled.signal)
     let result
     try
-      result = await b.impl.execute(callCtx, input, toolSignal, onUpdate)
+      const work = b.impl.execute(callCtx, input, toolSignal, onUpdate)
+      if steering
+        result = await raceToolAgainstSteering(work, steering, () => steeredToolResult(b.def.name))
+      else
+        result = await work
     catch error
       const rejection = readToolRejectionReason(error)
       if rejection

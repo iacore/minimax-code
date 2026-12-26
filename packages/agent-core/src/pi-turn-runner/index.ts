@@ -25,6 +25,13 @@ export {
   type PiTurnRunnerOptions,
 } from './pi-turn-runner.js';
 export { composeStreamFn, withSessionIdentity } from './llm.js';
+export {
+  createTurnEventMachine,
+  type TurnEffect,
+  type TurnEventMachine,
+  type TurnMachineEvent,
+  type TurnMachineSnapshot,
+} from './event-machine.js';
 export { abortLLMCallWithFailure, withLLMStreamCleanup } from './llm-call-lifecycle.js';
 export type {
   LLMCallFailure,

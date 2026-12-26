@@ -1,9 +1,9 @@
 // Bun preload that loads the Civet compiler lazily: the runtime pays nothing
 // at startup, and the first .civet import triggers resolution below. The
-// linked lean4civet is probed first; the compiled Lean CLI binary is the
-// fallback when the package cannot load.
+// lean4civet package is loaded from the git submodule at lean4civet/dist
+// (run `lake build` there); the compiled Lean CLI binary is the fallback.
 import type { BunPlugin } from 'bun';
-import { join } from 'node:path';
+import { loadLean4civet, lean4civetCli } from './lib/lean4civet.mjs';
 
 type Compile = (source: string, options?: unknown) => unknown;
 
@@ -17,13 +17,10 @@ async function loadCompiler(): Promise<Compile> {
     }
   };
   try {
-    const mod = await import('lean4civet');
+    const mod = await loadLean4civet();
     if (typeof mod.compile === 'function' && (await works(mod.compile))) return mod.compile;
   } catch {}
-  const cli = join(
-    Bun.env.HOME ?? '',
-    'computing/compiler/lean4civet/.lake/build/bin/civet',
-  );
+  const cli = lean4civetCli;
   if (await Bun.file(cli).exists()) {
     return (source: string) => {
       const result = Bun.spawnSync([cli, '--stdin'], {

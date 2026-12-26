@@ -597,17 +597,18 @@ class PtcGuestExecution {
     this.finished = true;
     this.clearTimers();
     this.input.signal?.removeEventListener('abort', this.onExternalAbort);
-    let finalResult = result;
+    // Resolve first: termination is cleanup, not part of the result, so a
+    // stuck worker cannot block the Turn. The teardown continues detached.
+    this.resolveResult(this.withDetails(result));
     try {
       await this.worker.terminate();
     } catch (error) {
-      finalResult = failed(
-        'worker_error',
-        `PTC Worker termination failed: ${safeMessage(error)}`,
-        true,
-      );
+      this.logDiagnostic({
+        type: 'diagnostic',
+        code: 'worker_terminate_failed',
+        message: `PTC Worker termination failed: ${safeMessage(error)}`,
+      } as never);
     }
-    this.resolveResult(this.withDetails(finalResult));
   }
 
   private stop(reason: PtcStopReason, plannedResult?: PtcExecutionResult): void {
@@ -629,6 +630,12 @@ class PtcGuestExecution {
       // A stuck or exited guest is terminated independently below.
     }
     this.startWork(this.finishStoppedAfterDrain(reason));
+    // Defense layer: an external cancellation (user steer / stop) settles the
+    // result immediately; worker/bridge teardown continues detached so a slow
+    // child or worker can never hold the assistant turn behind running code.
+    if (reason === 'cancelled') {
+      this.startWork(this.finish(this.resultAfterGrace ?? stoppedResult(reason)));
+    }
     this.graceTimer = setTimeout(() => {
       this.markOutstandingUnknown();
       this.startWork(this.finish(this.resultAfterGrace ?? stoppedResult(reason)));

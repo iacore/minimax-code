@@ -4,6 +4,7 @@ import path from "node:path";
 import { readExtraction } from "./scripts/lib/release-metadata.mjs";
 import { packageExportEntries } from "./scripts/lib/package-exports.mjs";
 import { allSuiteFiles } from "./scripts/lib/vitest-suites.mjs";
+import { loadLean4civet, lean4civetCli } from "./scripts/lib/lean4civet.mjs";
 
 const root = path.resolve(process.cwd());
 const { packageRoots } = readExtraction(root);
@@ -29,8 +30,8 @@ const workspaceExports = {
     return null;
   },
 };
-// .civet sources compile to TypeScript through the bun-linked lean4civet
-// fork; no checked-in build output. The virtual .civet.ts id lets vite's oxc
+// .civet sources compile to TypeScript through the lean4civet submodule
+// (lean4civet/dist, built by `lake build` there); no checked-in build output. The virtual .civet.ts id lets vite's oxc
 // transform handle the TS natively.
 async function loadCivetCompiler() {
   const works = async (compile) => {
@@ -42,13 +43,10 @@ async function loadCivetCompiler() {
     }
   };
   try {
-    const mod = await import("lean4civet");
+    const mod = await loadLean4civet();
     if (typeof mod.compile === "function" && (await works(mod.compile))) return mod.compile;
   } catch {}
-  const cli = path.join(
-    Bun.env.HOME ?? "",
-    "computing/compiler/lean4civet/.lake/build/bin/civet",
-  );
+  const cli = lean4civetCli;
   if (await Bun.file(cli).exists()) {
     return (source) => {
       const result = Bun.spawnSync([cli, "--stdin"], {

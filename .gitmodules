@@ -1,0 +1,3 @@
+[submodule "lean4civet"]
+	path = lean4civet
+	url = git@tangled.org:did:plc:y2uf2nfyngcpcze54wbgwr5w
