@@ -3,6 +3,7 @@ import {
   managedBackendRoutingHeaders,
   resolveLocalBashShell,
 } from "@mavis/agent-tools/desktop";
+import { sessionHasOpenTodos, sessionTodoSignature } from "../turns/open-todos.js";
 import type { AgentMessage as PiAgentMessage } from "@earendil-works/pi-agent-core";
 import type {
   InternalTurnPromptReadRegistry,
@@ -1207,12 +1208,61 @@ export class LocalRuntimeApiHost {
   public checkHostedTurnBudget(input: HostedTurnBudgetCheckInput) {
     return this.threadGoal.checkTurnBudget(input);
   }
+  /** Breaker state for persistence-by-default continuations, per Session. */
+  private readonly openTodoContinuations = new Map<string, { signature: string; attempts: number }>();
+  private static readonly MAX_OPEN_TODO_CONTINUATIONS = 3;
+
   public async settleHostedTurn(
     input: HostedTurnSettlementInput,
   ): Promise<void> {
     this.controller.markTurnTimingSettling(input.sessionId, input.turnId);
     await this.threadGoal.settleInjectedTurn(input);
     this.controller.finishTurnTiming(input.sessionId, input.turnId);
+    await this.maybeContinueForOpenTodos(input);
+  }
+
+  /**
+   * Persistence by default: /goal is not needed. When a Turn completes with
+   * open items in the Session's todo list, no active Goal, nothing queued and
+   * no pending permission, a hidden continuation Turn asks the Agent to keep
+   * working. A breaker stops after three continuations without todo progress.
+   */
+  private async maybeContinueForOpenTodos(input: HostedTurnSettlementInput): Promise<void> {
+    if (input.status !== 'completed') return;
+    const sessionId = input.sessionId;
+    if (!sessionHasOpenTodos(sessionId)) return;
+    try {
+      const goal = await this.threadGoal.store.getBySession(sessionId);
+      if (goal && goal.status === 'active') return;
+      if (this.permissionApprovalService.listPending().some((request) => request.sessionId === sessionId)) return;
+      const conversation = this.runtimeConversation;
+      if (!conversation) return;
+      if ((await conversation.ingress.listQueued(sessionId)).length > 0) return;
+      const signature = sessionTodoSignature(sessionId) ?? '';
+      const breaker = this.openTodoContinuations.get(sessionId);
+      const attempts = breaker && breaker.signature === signature ? breaker.attempts + 1 : 1;
+      if (attempts > LocalRuntimeApiHost.MAX_OPEN_TODO_CONTINUATIONS) {
+        this.openTodoContinuations.delete(sessionId);
+        return;
+      }
+      this.openTodoContinuations.set(sessionId, { signature, attempts });
+      await conversation.ingress.submit({
+        sessionId,
+        source: 'thread-goal',
+        allowQueue: true,
+        message: {
+          content:
+            "Open tasks remain in this conversation's todo list. Continue working on them now: " +
+            'pick the next pending or in-progress item, finish it and verify it, update the todo ' +
+            'list, and repeat until no task is open. Only stop when nothing remains or a decision ' +
+            'only the user can make blocks every remaining task.',
+          attachments: [],
+          hideUserMessage: true,
+        },
+      });
+    } catch {
+      // Busy races and transient failures leave the todos for the next settlement.
+    }
   }
   /**
    * Release the Turn timing frozen for settlement once TurnSystem has spent

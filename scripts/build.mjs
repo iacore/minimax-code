@@ -4,7 +4,13 @@ const civetCompile = (() => {
   try {
     return civetCreateRequire(import.meta.url)("lean4civet").compile;
   } catch {
-    return undefined;
+    // bun install prunes an unregistered link; fall back to the local checkout.
+    try {
+      const checkout = path.join(process.env.HOME ?? '', 'computing/compiler/lean4civet/dist/main.js');
+      return civetCreateRequire(checkout)(checkout).compile;
+    } catch {
+      return undefined;
+    }
   }
 })();
 import {

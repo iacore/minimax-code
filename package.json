@@ -9,7 +9,7 @@
     "node": ">=22.19 <23 || >=24.2 <27"
   },
   "bin": {
-    "cairn": "bin/cairn"
+    "mcode": "bin/mcode"
   },
   "trustedDependencies": [
     "mcode"

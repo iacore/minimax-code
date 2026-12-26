@@ -41,6 +41,7 @@ import { buildLocalHostTrashRuntime } from "../permissions/host-trash-runtime.js
 import { resolveAgentBashEnvPolicy } from "../infra/ensure-rm-shim.js";
 import { getSkillService } from "../skills/skill-service.js";
 import { emitLocalTodoUpdatedEvent } from "../turns/todo-event.js";
+import { recordSessionTodoState } from "../turns/open-todos.js";
 import { LocalWebFetchClient } from "../web-fetch/index.js";
 import { hasLocalMatrixAuth } from "../matrix/matrix-env.js";
 import { createManagedLocalWebSearchClient } from "../web-search/index.js";
@@ -198,13 +199,16 @@ export function buildLocalNativeRuntimeTools(input: {
         },
       },
       todoEventSink: {
-        emitTodoUpdated: (ctx, todos, signal) =>
-          emitLocalTodoUpdatedEvent({
+        emitTodoUpdated: (ctx, todos, signal) => {
+          // Persistence-by-default reads this snapshot at Turn settlement.
+          recordSessionTodoState(ctx.sessionId, todos);
+          return emitLocalTodoUpdatedEvent({
             ctx,
             todos,
             signal,
             emitBusEvent: input.emitBusEvent,
-          }),
+          });
+        },
       },
       askUserAdapter: input.askUserAdapter,
       bashAdapter: input.bashAdapter,

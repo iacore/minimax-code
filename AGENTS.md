@@ -1,7 +1,7 @@
 # Agent guide
 
 This repository is **`mcode`** (the MiniMax Code CLI), living at
-`~/cairn/act` beside the cairnd daemon (`~/cairn/cairnd`, which shares the
+`~/cairn/mcode` beside the cairnd daemon (`~/cairn/cairnd`, which shares the
 libduckdb data layer). It descends from the reviewed public projection of the
 upstream monorepo: every published file is listed in `release/public-source.json`,
 and upstream changes arrive through a three-way merge described in
@@ -51,11 +51,11 @@ Review added, removed, and renamed files before regenerating the inventory: reco
   end, so an interrupted build never corrupts the live `dist/`.
 - There is no AOT binary (tried and dropped: a compiled Bun binary resolves
   imports from `/$bunfs`, sees no `node_modules`, and cannot find runtime assets
-  beside itself). `bin/cairn` is a committed bash launcher that runs
+  beside itself). `bin/mcode` is a committed bash launcher that runs
   `bun dist/cli.js` (symlink-resolving, so it works from any cwd). The bundle
   carries its assets beside `dist/cli.js` and uses `bun:sqlite`, so it needs no
   `node_modules`.
-- `bun i -g .` installs the package as a COPY (not a symlink) and puts `cairn` on
+- `bun i -g .` installs the package as a COPY (not a symlink) and puts `mcode` on
   PATH. Run `pnpm build` before installing so the copy carries a fresh `dist/`;
   the copy has no workspace `node_modules`, so source-running `packages/tui/src`
   from the copy cannot resolve npm dependencies — only the bundle works there.
