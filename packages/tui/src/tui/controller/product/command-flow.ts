@@ -1138,8 +1138,8 @@ export class TuiCommandFlow {
   private async serializePreparation<T>(operation: () => Promise<T>): Promise<T> {
     const previous = this.preparationTail;
     let release: () => void = () => undefined;
-    this.preparationTail = new Promise<void>((resolve) => {
-      release = resolve;
+    this.preparationTail = new Promise<void>((settle) => {
+      release = settle;
     });
     await previous;
     try {
