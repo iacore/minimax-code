@@ -38,7 +38,7 @@ import {
   type TuiMessage,
 } from '../stream-events.js';
 import { BUNNY_TUI_AGENT_NAME } from '../../product-context.js';
-import { isSameWorkspacePath } from '../workspace-path.js';
+import { canonicalWorkspaceDir, isSameWorkspacePath } from '../workspace-path.js';
 
 export class TuiSessionAccess {
   constructor(
@@ -405,7 +405,11 @@ function normalizeSessionPage(
 ): TuiSessionPage {
   const sessions = response.sessions
     .map(normalizeSessionInfoView)
-    .filter((session) => !workspaceDir || isSameWorkspacePath(session.workspaceDir, workspaceDir));
+    .filter(
+      (session) =>
+        !workspaceDir ||
+        isSameWorkspacePath(session.workspaceDir, canonicalWorkspaceDir(workspaceDir)),
+    );
   return sessionPageFromResponse(sessions, response);
 }
 

@@ -5177,6 +5177,7 @@
     "packages/tui/test/unit/tui/widgets/editor/editor-behavior.test.ts",
     "packages/tui/test/unit/update-application.test.ts",
     "packages/tui/test/unit/update-runtime.test.ts",
+    "packages/tui/test/unit/workspace-path.test.ts",
     "packages/tui/test/unit/wsl-attachment-paths.test.ts",
     "patches/@google__genai@2.32.0.patch",
     "pnpm-lock.yaml",

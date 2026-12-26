@@ -179,6 +179,7 @@
       "packages/tui/test/unit/tui/controller/product/chrome-flow.test.ts",
       "packages/tui/test/unit/tui/controller/product/command-flow.test.ts",
       "packages/tui/test/unit/tui/controller/product/empty-prompt-continue.test.ts",
+      "packages/tui/test/unit/workspace-path.test.ts",
       "packages/tui/test/unit/tui/controller/product/goal-flow-live-run.test.ts",
       "packages/tui/test/unit/tui/controller/product/feature-flow.test.ts",
       "packages/tui/test/unit/tui/controller/runtime/runtime-event-flow-stale-run.test.ts",

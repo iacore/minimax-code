@@ -14,6 +14,7 @@ import { createObservedTerminal } from './platform/observed-terminal.js';
 import { createTuiProcessStopObservation } from './platform/process-stop-observation.js';
 import type { TuiProcessStopCause } from './platform/process-stop-cause.js';
 import { prepareTuiDataDir } from '../runtime/data-dir.js';
+import { canonicalWorkspaceDir } from '../runtime/workspace-path.js';
 import { readTuiPresentationConfig } from './shell/status-line-config.js';
 import { createTuiHostKeybindings } from './shell/keybindings.js';
 import {
@@ -243,7 +244,10 @@ export async function launchTui(
   }
 
   const homeDirectory = options.homeDir ?? homedir();
-  const workspaceDir = options.workspaceDir ?? process.cwd();
+  // The workspace displays and compares as the directory it really is: a
+  // launcher started through a symlink (~/cairn/act -> ~/cairn/mcode) shows
+  // the real path in the status bar and stores it on new Sessions.
+  const workspaceDir = canonicalWorkspaceDir(options.workspaceDir ?? process.cwd()) ?? process.cwd();
   const dataDir = options.dataDir ?? (await (dependencies.prepareDataDir ?? prepareTuiDataDir)());
   const { diagnosticUploadsEnabled, usageEnabled } = resolveTuiTelemetryPolicy(
     path.join(dataDir, 'config.yaml'),

@@ -3,6 +3,8 @@ import type {
   CliService,
   SessionInfoView,
 } from '@mavis/local-runtime-v2/cli-service';
+
+import { canonicalWorkspaceDir } from '../workspace-path.js';
 import type {
   TuiAccountStatus,
   TuiEditMessageResult,
@@ -67,7 +69,7 @@ export function normalizeSessionInfoView(session: SessionInfoView): TuiSession {
       : undefined) as 'hidden' | 'visible' | undefined,
     purpose: session.purpose,
     archived: session.archived,
-    workspaceDir: session.workspaceDir,
+    workspaceDir: canonicalWorkspaceDir(session.workspaceDir),
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
     status: normalizeSessionStatus(session.status?.statusType),
