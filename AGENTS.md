@@ -2,6 +2,10 @@
 
 `mcode` (the MiniMax Code CLI) lives at `~/cairn/mcode` beside cairnd (`~/cairn/cairnd`, shared libduckdb layer). `release/public-source.json` lists every published file; upstream changes arrive via `docs/source-sync.md`. Prefer content edits over renames, which create sync conflicts.
 
+## Tooling
+
+Read `skill:bun` and prefer Bun-bundled technology — for example, use `bun test` instead of whatever test framework the repository currently uses.
+
 ## PTC and turns
 
 - PTC MUST be async.
@@ -24,7 +28,7 @@
 - `third_party/` — vendored packages (`pi-mono`, `sandbox-runtime`); their tests are not verified here.
 - `release/` — contracts: `extraction.json` (baseline, package scope), `public-source.json` (inventory), `dependency-licenses.json`.
 - `docs/` — documentation and media. `scripts/` — tooling; import constants from `scripts/lib/`.
-- `test/` — repository tests and `vitest-suites.json`, declaring every Vitest file run.
+- `test/` — repository tests and `vitest-suites.json`.
 
 ## Generated files
 
@@ -39,10 +43,10 @@ Review file changes before regenerating. Content-only edits need no regeneration
 
 ## Running and installing
 
-- `bun start` runs TypeScript source (root `tsconfig.json` extends the generated config; `bunfig.toml` preloads `scripts/civet-preload.ts`, needing linked `lean4civet`). `node dist/cli.js` runs the esbuild bundle.
+- `bun start` runs TypeScript source (root `tsconfig.json` extends the generated config; `bunfig.toml` preloads `scripts/civet-preload.ts`, needing linked `lean4civet`). `bun dist/cli.js` runs the bundle.
 - `scripts/build.mjs` bundles into `.dist-staging/` then swaps into `dist/`.
 - No AOT binary: compiled Bun binaries see no `node_modules` from `/$bunfs` and miss assets. `bin/mcode` runs `bun dist/cli.js` (symlink-resolving); the bundle carries assets beside `dist/cli.js` and uses `bun:sqlite`.
-- `bun i -g .` installs a COPY (not symlink) and puts `mcode` on PATH. Run `pnpm build` first; the copy has no workspace `node_modules`, so only the bundle works there.
+- `bun i -g .` installs a COPY (not symlink) and puts `mcode` on PATH. Run the build first; the copy has no workspace `node_modules`, so only the bundle works there.
 
 ## PTC sandbox
 
@@ -52,8 +56,6 @@ Review file changes before regenerating. Content-only edits need no regeneration
 
 ## Traps encountered
 
-- `pnpm typecheck` OOMs with the default heap: use `NODE_OPTIONS=--max-old-space-size=12288`.
-- Vitest config imports `lean4civet`; run `bun link lean4civet` once per checkout or every suite fails at startup.
 - Import `undici` as `undici/index.js`: Bun aliases bare `undici` to a shim lacking `Socks5ProxyAgent`.
 - SQLite: Bun loaders use `bun:sqlite` via `packages/shared/src/bun-sqlite-compat.ts`; Node loads `better-sqlite3`. `MAVIS_SQLITE3_MODULE_PATH` overrides both. Keep beside-executable fallbacks for compiled Bun binaries.
 - `package.json` edits: watch trailing commas — an invalid manifest breaks `scripts/build.mjs` with a bare JSON parse error.
