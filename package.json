@@ -18,6 +18,7 @@
     "node-pty"
   ],
   "scripts": {
+    "prepare": "bun scripts/build.mjs",
     "build": "bun scripts/build.mjs",
     "release:cli": "bun scripts/release-cli.mjs",
     "start": "bun packages/tui/src/index.ts",
