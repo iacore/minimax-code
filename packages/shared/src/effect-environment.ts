@@ -18,6 +18,14 @@ export function currentFileSystem(): typeof import("node:fs") {
   return activeFs ?? realFs;
 }
 
+export function isMockEnvironmentActive(): boolean {
+  return activeFs !== undefined;
+}
+
+export function realFileSystem(): typeof import("node:fs") {
+  return realFs;
+}
+
 /** Install a fresh in-memory filesystem for the current test file. */
 export function installMockEnvironment(
   options: { files?: MockEnvironmentFiles; cwd?: string } = {},
