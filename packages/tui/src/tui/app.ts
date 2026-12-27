@@ -123,6 +123,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
   });
   const { welcome, updateNotice, status, activity, composer, interaction, followUp, goal, tasks } =
     widgets;
+  tasks.setInflightPtcSource(() => transcript.inflightPtcCount());
   const appendLocalCell = createLocalTranscriptAppender({
     transcript,
     isStopped: () => stopped,

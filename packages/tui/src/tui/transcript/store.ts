@@ -145,6 +145,42 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
     return undefined;
   }
 
+  /**
+   * PTC work currently in flight: running child tool calls, counting a running
+   * `run_code` program as one when it has no visible child call yet.
+   */
+  inflightPtcCount(): number {
+    const knownPrograms = new Set<string>();
+    const runningPrograms = new Set<string>();
+    let anonymousPrograms = 0;
+    for (const id of this.orderedIds) {
+      const cell = this.cells.get(id);
+      if (cell?.kind !== 'tool' || normalizeToolName(cell.title) !== 'run_code') continue;
+      if (cell.toolCallId) {
+        knownPrograms.add(cell.toolCallId);
+        if (isInFlightCell(cell)) runningPrograms.add(cell.toolCallId);
+      } else if (isInFlightCell(cell)) {
+        anonymousPrograms += 1;
+      }
+    }
+    let childCalls = 0;
+    const programsWithChildren = new Set<string>();
+    for (const id of this.orderedIds) {
+      const cell = this.cells.get(id);
+      if (cell?.kind !== 'tool' || !isInFlightCell(cell) || !cell.parentToolCallId) continue;
+      if (knownPrograms.has(cell.parentToolCallId) && !runningPrograms.has(cell.parentToolCallId)) {
+        continue;
+      }
+      childCalls += 1;
+      programsWithChildren.add(cell.parentToolCallId);
+    }
+    let count = childCalls + anonymousPrograms;
+    for (const programId of runningPrograms) {
+      if (!programsWithChildren.has(programId)) count += 1;
+    }
+    return count;
+  }
+
   upsert(update: TranscriptCellUpdate): TranscriptCell {
     const current = this.cells.get(update.id);
     const next = current ? mergeCell(current, update) : requireCompleteCell(update);
@@ -425,4 +461,9 @@ function requireCompleteCell(update: TranscriptCellUpdate): TranscriptCell {
     createdAtMs: update.createdAtMs,
     updatedAtMs: update.updatedAtMs ?? update.createdAtMs,
   };
+}
+
+
+function isInFlightCell(cell: Pick<TranscriptCell, 'status'>): boolean {
+  return cell.status === 'pending' || cell.status === 'running';
 }

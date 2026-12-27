@@ -12,6 +12,44 @@ import { resolveTuiLayoutPolicy } from './layout-policy.js';
 
 const OSC133_ZONE_PREFIX = /^(?:\x1b\]133;[ABC](?:\x07|\x1b\\))+/;
 
+/**
+ * Top-to-bottom order of transient chat sections:
+ * [Steer, Remind, Goal, Tasks, Running, Loading]
+ *
+ * Steer is the transcript's pending-steer row above the footer. Remind is the
+ * follow-up panel, Goal the Goal banner, Tasks the task panel, and Running /
+ * Loading are the two live phases of the activity line. Every layout path
+ * derives its footer slot order from this list.
+ */
+export const TUI_TRANSIENT_SECTION_ORDER = [
+  'steer',
+  'remind',
+  'goal',
+  'tasks',
+  'running',
+  'loading',
+] as const;
+
+export type TuiTransientSection = (typeof TUI_TRANSIENT_SECTION_ORDER)[number];
+type TuiFooterSlot = 'remind' | 'goal' | 'tasks' | 'activity';
+
+const TUI_FOOTER_SLOTS: readonly TuiFooterSlot[] = resolveFooterSlots();
+
+function resolveFooterSlots(): readonly TuiFooterSlot[] {
+  const slots: TuiFooterSlot[] = [];
+  for (const section of TUI_TRANSIENT_SECTION_ORDER) {
+    if (section === 'steer') continue;
+    const slot: TuiFooterSlot =
+      section === 'running' || section === 'loading' ? 'activity' : section;
+    if (!slots.includes(slot)) slots.push(slot);
+  }
+  return slots;
+}
+
+function footerSlotIndex(slot: TuiFooterSlot): number {
+  return TUI_FOOTER_SLOTS.indexOf(slot);
+}
+
 export type TuiSurface = 'welcome' | 'conversation';
 export type TuiViewportPolicy = 'document' | 'fixed';
 
@@ -96,38 +134,22 @@ export class TuiChatLayout implements Component {
         this.fullscreenBodyMouseRange = undefined;
       },
     };
-    // Trigger order, top to bottom: Steer (transcript), Remind (follow-up), Goal.
-    const followUpSection = this.createFullscreenFooterSection(0);
-    const goalSection = this.createFullscreenFooterSection(1);
-    const tasksSection = this.createFullscreenFooterSection(2);
-    const activitySection = this.createFullscreenFooterSection(3);
-    const composerSection = this.createFullscreenFooterSection(4);
-    const statusSection = this.createFullscreenFooterSection(5);
+    // Trigger order comes from TUI_TRANSIENT_SECTION_ORDER above.
+    const footerSectionComponents: Record<TuiFooterSlot, Component> = {
+      remind: this.createFullscreenFooterSection(footerSlotIndex('remind')),
+      goal: this.createFullscreenFooterSection(footerSlotIndex('goal')),
+      tasks: this.createFullscreenFooterSection(footerSlotIndex('tasks')),
+      activity: this.createFullscreenFooterSection(footerSlotIndex('activity')),
+    };
+    const composerSection = this.createFullscreenFooterSection(TUI_FOOTER_SLOTS.length);
+    const statusSection = this.createFullscreenFooterSection(TUI_FOOTER_SLOTS.length + 1);
     const footerLayout = new VStack([
-      {
-        component: followUpSection,
-        basis: 'auto',
+      ...TUI_FOOTER_SLOTS.map((slot) => ({
+        component: footerSectionComponents[slot],
+        basis: 'auto' as const,
         shrink: 1,
         minSize: 0,
-      },
-      {
-        component: goalSection,
-        basis: 'auto',
-        shrink: 1,
-        minSize: 0,
-      },
-      {
-        component: tasksSection,
-        basis: 'auto',
-        shrink: 1,
-        minSize: 0,
-      },
-      {
-        component: activitySection,
-        basis: 'auto',
-        shrink: 1,
-        minSize: 0,
-      },
+      })),
       {
         component: composerSection,
         basis: 'auto',
@@ -263,6 +285,13 @@ export class TuiChatLayout implements Component {
           goal.length + followUp.length + activity.length + composer.length + status.length,
           surface === 'conversation' ? 2 : Math.max(1, notice.length + 1),
         );
+    const transientEntries: Record<TuiFooterSlot, readonly string[]> = {
+      remind: followUp,
+      goal,
+      tasks,
+      activity,
+    };
+    const transientSections = TUI_FOOTER_SLOTS.map((slot) => transientEntries[slot]);
     // Activity/transcript updates may preserve host scrolling. Every transient
     // section participates here so new controls cannot silently leave blank rows.
     const viewportLayout = [
@@ -275,15 +304,12 @@ export class TuiChatLayout implements Component {
         return this.fitDocumentFrame(
           this.viewport() === 'fixed'
             ? [interaction, activity, composer, status]
-            : [interaction, followUp, goal, tasks, activity, composer, status],
+            : [interaction, ...transientSections, composer, status],
         );
       }
       const tailEntries = [
         ...(notice.length > 0 ? [notice] : []),
-        followUp,
-        goal,
-        tasks,
-        activity,
+        ...transientSections,
         composer,
         status,
       ];
@@ -303,10 +329,7 @@ export class TuiChatLayout implements Component {
     if (this.viewport() === 'document') {
       return this.renderDocumentConversation(frame, viewportLayout, [
         interaction,
-        followUp,
-        goal,
-        tasks,
-        activity,
+        ...transientSections,
         composer,
         status,
       ]);
@@ -316,12 +339,9 @@ export class TuiChatLayout implements Component {
         ? [interaction, activity, composer, status]
         : [
             interaction,
-            followUp,
-            goal,
-            tasks,
             // The activity line carries the composer's draft label while a run is live, so it sits
             // directly above the editor it describes rather than above the waiting list.
-            activity,
+            ...transientSections,
             composer,
             status,
           ];
@@ -502,7 +522,11 @@ export class TuiChatLayout implements Component {
       ];
       return {
         body: [...prelude, ...interaction],
-        footerSections: [[], [], [], activity, [], status],
+        footerSections: [
+          ...TUI_FOOTER_SLOTS.map((slot) => (slot === 'activity' ? activity : [])),
+          [],
+          status,
+        ],
         bodyMouseTarget: this.parts.interaction,
         bodyMouseRange: { start: prelude.length, end: prelude.length + interaction.length },
         horizontalPadding: frame.horizontalPadding,
@@ -539,21 +563,41 @@ export class TuiChatLayout implements Component {
             frame.horizontalPadding,
           )
         : renderPart(this.parts.welcome);
+      const transientEntries: Record<TuiFooterSlot, readonly string[]> = {
+        remind: followUp,
+        goal,
+        tasks,
+        activity,
+      };
       return {
         body: [...welcome, ...notice],
-        footerSections: [followUp, goal, tasks, activity, composer, status],
+        footerSections: [
+          ...TUI_FOOTER_SLOTS.map((slot) => transientEntries[slot]),
+          composer,
+          status,
+        ],
         horizontalPadding: frame.horizontalPadding,
       };
     }
 
     const welcome = renderPart(this.parts.welcome);
     const transcript = renderPart(this.parts.transcript);
+    const transientEntries: Record<TuiFooterSlot, readonly string[]> = {
+      remind: followUp,
+      goal,
+      tasks,
+      activity,
+    };
     return {
       body: [
         ...joinWelcomeAndTranscript(welcome, transcript),
         ...(transcript.length > 0 ? [''] : []),
       ],
-      footerSections: [followUp, goal, tasks, activity, composer, status],
+      footerSections: [
+        ...TUI_FOOTER_SLOTS.map((slot) => transientEntries[slot]),
+        composer,
+        status,
+      ],
       horizontalPadding: frame.horizontalPadding,
     };
   }

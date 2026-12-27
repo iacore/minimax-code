@@ -17,6 +17,7 @@ export class TuiTaskPanel implements Component {
   private readonly todo: TuiTodoPanel;
   private agentTeam: TuiAgentTeamSnapshot | undefined;
   private backgroundTasks: readonly TuiBackgroundTask[] = [];
+  private inflightPtcCount: () => number = () => 0;
 
   constructor(keybindings?: TuiKeybindingRegistry) {
     this.todo = new TuiTodoPanel(keybindings);
@@ -32,6 +33,11 @@ export class TuiTaskPanel implements Component {
 
   setBackgroundTasks(tasks: readonly TuiBackgroundTask[]): void {
     this.backgroundTasks = tasks.map((task) => ({ ...task }));
+  }
+
+  /** Live count of PTC tool calls currently in flight in the transcript. */
+  setInflightPtcSource(source: () => number): void {
+    this.inflightPtcCount = source;
   }
 
   toggleExpanded(): 'compact' | 'expanded' {
@@ -75,8 +81,9 @@ export class TuiTaskPanel implements Component {
     const team = this.agentTeam;
     const activeTeam = team !== undefined && hasActiveAgent(team) ? team : undefined;
     const tasksRequiringAttention = this.backgroundTasks.filter(isTaskVisibleInSummary);
-    if (!activeTeam && tasksRequiringAttention.length === 0) return [];
-    return [renderWorkHeader(activeTeam, tasksRequiringAttention, width)];
+    const inflightPtc = normalizeTaskCount(this.inflightPtcCount());
+    if (!activeTeam && tasksRequiringAttention.length === 0 && inflightPtc === 0) return [];
+    return [renderWorkHeader(activeTeam, tasksRequiringAttention, inflightPtc, width)];
   }
 }
 
@@ -125,9 +132,14 @@ function hasActiveAgent(snapshot: TuiAgentTeamSnapshot): boolean {
   );
 }
 
+function normalizeTaskCount(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+}
+
 function renderWorkHeader(
   team: TuiAgentTeamSnapshot | undefined,
   tasks: readonly TuiBackgroundTask[],
+  inflightPtc: number,
   width: number,
 ): string {
   const agentActive = (team?.summary.running ?? 0) + (team?.summary.queued ?? 0);
@@ -148,6 +160,7 @@ function renderWorkHeader(
       ? `${String(agentActive)} agent${agentActive === 1 ? '' : 's'} active`
       : undefined,
     backgroundActive > 0 ? `${String(backgroundActive)} background active` : undefined,
+    inflightPtc > 0 ? `${String(inflightPtc)} PTC active` : undefined,
     ready > 0 ? `${String(ready)} result${ready === 1 ? '' : 's'} ready` : undefined,
     cancelled > 0 ? `${String(cancelled)} cancelled` : undefined,
   ].filter((value): value is string => Boolean(value));
@@ -156,7 +169,7 @@ function renderWorkHeader(
       ? chalk.hex(colors.error)('×')
       : agentWaiting > 0 || tasks.some((task) => task.status === 'stopping')
         ? chalk.hex(colors.warning)('◉')
-        : agentActive > 0 || backgroundActive > 0
+        : agentActive > 0 || backgroundActive > 0 || inflightPtc > 0
           ? chalk.hex(colors.accent)('◐')
           : cancelled > 0 && ready === 0
             ? chalk.hex(colors.muted)('■')
