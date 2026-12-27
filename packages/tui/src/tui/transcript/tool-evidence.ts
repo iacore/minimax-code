@@ -29,6 +29,7 @@ interface ToolArguments {
   readonly runInBackground?: boolean;
 }
 
+const DETAIL_PREVIEW_MAX_CHARS = 4_000;
 const BASH_BACKGROUND_RESULT_PATTERN = /<bash_background\b/iu;
 const BASH_BACKGROUND_TASK_ID_PATTERN = /<bash_background\b[^>]*\btask_id=["']([^"']+)["']/iu;
 
@@ -331,9 +332,14 @@ function presentGenericEvidence(
   if (options.displayMode === 'collapsed' || !cell.detail?.trim()) {
     return { lines: [], handlesDetail: false };
   }
-  const normalized = normalizeJson(cell.detail);
-  if (!normalized) return { lines: [], handlesDetail: false };
-  const source = cleanLines(normalized);
+  const edge = cell.status === 'failed' ? 'tail' : 'head';
+  const bounded =
+    options.displayMode === 'expanded'
+      ? { text: cell.detail, truncated: false }
+      : boundDetailPreview(cell.detail, edge);
+  const normalized = bounded.truncated ? undefined : normalizeJson(bounded.text);
+  if (!normalized && !bounded.truncated) return { lines: [], handlesDetail: false };
+  const source = cleanLines(normalized ?? bounded.text);
   const limit =
     options.displayMode === 'expanded' ? source.length : cell.status === 'failed' ? 8 : 3;
   const highlighted = highlightSyntaxLines(source.slice(0, limit).join('\n'), 'json');
@@ -342,8 +348,27 @@ function presentGenericEvidence(
   );
   if (source.length > limit) {
     lines.push(toolLine(chalk.hex(colors.muted)(`… ${source.length - limit} more lines`), options));
+  } else if (bounded.truncated) {
+    lines.push(
+      toolLine(
+        chalk.hex(colors.muted)(edge === 'head' ? '… more content' : '… earlier content'),
+        options,
+      ),
+    );
   }
   return { lines, handlesDetail: true };
+}
+
+function boundDetailPreview(
+  detail: string,
+  edge: 'head' | 'tail',
+): { readonly text: string; readonly truncated: boolean } {
+  if (detail.length <= DETAIL_PREVIEW_MAX_CHARS) return { text: detail, truncated: false };
+  const text =
+    edge === 'head'
+      ? detail.slice(0, DETAIL_PREVIEW_MAX_CHARS).replace(/[\uD800-\uDBFF]$/u, '')
+      : detail.slice(-DETAIL_PREVIEW_MAX_CHARS).replace(/^[\uDC00-\uDFFF]/u, '');
+  return { text, truncated: true };
 }
 
 function presentFailureEvidence(
@@ -354,7 +379,11 @@ function presentFailureEvidence(
   if (options.displayMode === 'collapsed') {
     return { summary, lines: [], handlesDetail: true };
   }
-  const source = cleanLines(detail);
+  const bounded =
+    options.displayMode === 'expanded'
+      ? { text: detail ?? '', truncated: false }
+      : boundDetailPreview(detail ?? '', 'tail');
+  const source = cleanLines(bounded.text);
   const limit = options.displayMode === 'expanded' ? source.length : 6;
   const selection = selectOutputLines(source, limit, 'tail');
   const lines = selection.map((entry) =>
@@ -365,6 +394,9 @@ function presentFailureEvidence(
         )
       : toolLine(chalk.hex(colors.muted)(entry.label), options),
   );
+  if (bounded.truncated && source.length <= limit) {
+    lines.unshift(toolLine(chalk.hex(colors.muted)('… earlier content'), options));
+  }
   return { summary, lines, handlesDetail: true };
 }
 

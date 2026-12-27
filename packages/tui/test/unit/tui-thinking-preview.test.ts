@@ -114,6 +114,45 @@ describe('Thinking preview', () => {
     expect(store.get('thinking')?.content).toBe(content);
   });
 
+  it('bounds PTC result preview layout before wrapping', () => {
+    const originalTheme = getTuiThemeSnapshot();
+    const wrap = vi.spyOn(textLayout, 'wrapTextWithAnsi');
+    const store = new TranscriptStore([
+      createTranscriptCell({
+        id: 'tool:turn-1:run-1',
+        kind: 'tool',
+        status: 'succeeded',
+        title: 'run_code',
+        toolCallId: 'run-1',
+        content: JSON.stringify({ code: 'return 1;', description: 'Huge result' }),
+        detail: `HEAD\n${'x'.repeat(60_000)}\nTAIL`,
+        turnId: 'turn-1',
+        createdAtMs: 1,
+      }),
+    ]);
+    const view = new TranscriptView(store);
+    applyTuiRenderTheme(MINIMAX_CODE_DARK_THEME, 2);
+    try {
+      wrap.mockClear();
+      const rendered = stripVTControlCharacters(view.render(200).join('\n'));
+      expect(rendered).toContain('Ran code · Huge result');
+      expect(rendered).toContain('HEAD');
+      expect(rendered).toContain('… more content');
+      expect(rendered).not.toContain('x'.repeat(5_000));
+      const layoutChars = wrap.mock.calls.reduce(
+        (total, [text]) => total + stripVTControlCharacters(text).length,
+        0,
+      );
+      expect(layoutChars).toBeGreaterThan(0);
+      expect(layoutChars).toBeLessThan(5_000);
+    } finally {
+      applyTuiRenderTheme(
+        originalTheme.appearance === 'light' ? MINIMAX_CODE_LIGHT_THEME : MINIMAX_CODE_DARK_THEME,
+        originalTheme.colorLevel,
+      );
+    }
+  });
+
   it('preserves full detail toggling and Transcript search/copy after previewing long thinking', async () => {
     const content = `Original reasoning\n${'intermediate step\n'.repeat(300)}Latest reasoning`;
     const store = thinkingStore(content);

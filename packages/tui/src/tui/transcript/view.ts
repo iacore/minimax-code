@@ -1697,6 +1697,7 @@ function shellOutputSummaryIndex(summary: string): number {
 // Bound work before ANSI styling, wrapping and width measurement. The cell retains
 // the full text for expanded details and the Transcript inspector.
 const THINKING_PREVIEW_MAX_CHARS = 2_000;
+const EXECUTION_DETAIL_PREVIEW_MAX_CHARS = 4_000;
 
 function boundThinkingPreview(detail: string, edge: 'head' | 'tail'): string {
   if (detail.length <= THINKING_PREVIEW_MAX_CHARS) return detail;
@@ -1704,6 +1705,20 @@ function boundThinkingPreview(detail: string, edge: 'head' | 'tail'): string {
   return edge === 'head'
     ? detail.slice(0, THINKING_PREVIEW_MAX_CHARS).replace(/[\uD800-\uDBFF]$/u, '')
     : detail.slice(-THINKING_PREVIEW_MAX_CHARS).replace(/^[\uDC00-\uDFFF]/u, '');
+}
+
+function boundExecutionDetailPreview(
+  detail: string,
+  edge: 'head' | 'tail',
+): { readonly text: string; readonly truncated: boolean } {
+  if (detail.length <= EXECUTION_DETAIL_PREVIEW_MAX_CHARS) {
+    return { text: detail, truncated: false };
+  }
+  const text =
+    edge === 'head'
+      ? detail.slice(0, EXECUTION_DETAIL_PREVIEW_MAX_CHARS).replace(/[\uD800-\uDBFF]$/u, '')
+      : detail.slice(-EXECUTION_DETAIL_PREVIEW_MAX_CHARS).replace(/^[\uDC00-\uDFFF]/u, '');
+  return { text, truncated: true };
 }
 
 function renderExecutionDetail(detail: string, width: number, rawPrefix = '  │ '): string[] {
@@ -1723,13 +1738,15 @@ function renderExecutionDetailPreview(
   edge: 'head' | 'tail' = 'tail',
   sourceTruncated = false,
 ): string[] {
-  const rendered = renderExecutionDetail(detail, width, rawPrefix);
-  if (rendered.length <= maxLines && !sourceTruncated) return rendered;
+  const bounded = boundExecutionDetailPreview(detail, edge);
+  const rendered = renderExecutionDetail(bounded.text, width, rawPrefix);
+  const truncated = sourceTruncated || bounded.truncated;
+  if (rendered.length <= maxLines && !truncated) return rendered;
 
-  const omitted = rendered.length - maxLines;
+  const omitted = Math.max(0, rendered.length - maxLines);
   const prefix = chalk.hex(colors.dim)(rawPrefix);
   const direction = edge === 'head' ? 'more' : 'earlier';
-  const omission = sourceTruncated
+  const omission = truncated
     ? `${direction} content`
     : `${omitted} ${direction} ${omitted === 1 ? 'line' : 'lines'}`;
   const hint = chalk.hex(colors.muted)(`… ${omission}${expandHint ? ` · ${expandHint}` : ''}`);
