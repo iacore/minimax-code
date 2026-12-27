@@ -150,6 +150,8 @@ export interface TuiFeatureFlowOptions {
   readonly terminalRows: () => number;
   readonly append: AppendLocalCell;
   readonly setCompacting: (active: boolean) => void;
+  /** Mirrors a queued /compact into the footer Compact block. */
+  readonly setPendingCompact?: (pending: boolean, instructions?: string) => void;
   readonly setHint: (message: string) => void;
   readonly onChanged: () => void;
   readonly onNewSession: () => void;
@@ -196,6 +198,7 @@ export class TuiFeatureFlow {
   private sessionManagerLoadSequence = 0;
   private compactionSequence = 0;
   private compacting = false;
+  private pendingCompact: { readonly instructions: string } | undefined;
   private stopped = false;
   /** Also carry an in-flight welcome choice into the first Session before its
    * Turn is admitted; the global default is persisted by the same selection. */
@@ -407,6 +410,7 @@ export class TuiFeatureFlow {
 
   resetSessionState(): void {
     this.invalidateFeatureLoads();
+    this.clearPendingCompact();
     this.setCompacting(false);
     this.modelState.reset();
     this.advisorFlow.reset();
@@ -422,6 +426,7 @@ export class TuiFeatureFlow {
     this.invalidateFeatureLoads({ includeSkillRefresh: true });
     this.modelState.stop();
     this.advisorFlow.stop();
+    this.clearPendingCompact();
     this.setCompacting(false);
     this.closeFeatureSurfaces();
   }
@@ -1593,7 +1598,9 @@ export class TuiFeatureFlow {
   async compactSession(customInstructions: string, hasLiveRun: boolean): Promise<void> {
     if (this.isStopped()) return;
     if (hasLiveRun) {
-      this.options.append('Stop the running turn before compacting this Session.', 'warning');
+      this.pendingCompact = { instructions: customInstructions };
+      this.options.setPendingCompact?.(true, customInstructions);
+      this.options.onChanged();
       return;
     }
     const session = this.requireActiveSession();
@@ -1638,6 +1645,21 @@ export class TuiFeatureFlow {
     } finally {
       if (compactionSequence === this.compactionSequence) this.setCompacting(false);
     }
+  }
+
+  /** Run a queued /compact now that the Session has reached quiescence. */
+  runPendingCompactIfQuiescent(): void {
+    if (!this.pendingCompact || this.isStopped()) return;
+    const { instructions } = this.pendingCompact;
+    this.pendingCompact = undefined;
+    this.options.setPendingCompact?.(false);
+    void this.compactSession(instructions, false);
+  }
+
+  private clearPendingCompact(): void {
+    if (!this.pendingCompact) return;
+    this.pendingCompact = undefined;
+    this.options.setPendingCompact?.(false);
   }
 
   private setCompacting(active: boolean): void {

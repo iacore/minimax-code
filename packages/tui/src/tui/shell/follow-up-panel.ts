@@ -21,6 +21,8 @@ export interface TuiFollowUpPanelOptions {
 export class TuiFollowUpPanel implements Component {
   private items: readonly TuiFollowUpPanelItem[] = [];
   private summary = { paused: false, pendingCount: 0 };
+  private compactPending = false;
+  private compactInstructions = '';
 
   constructor(private readonly options: TuiFollowUpPanelOptions = {}) {}
 
@@ -30,6 +32,11 @@ export class TuiFollowUpPanel implements Component {
 
   setQueueSummary(summary: { readonly paused: boolean; readonly pendingCount: number }): void {
     this.summary = summary;
+  }
+
+  setCompactPending(pending: boolean, instructions = ''): void {
+    this.compactPending = pending;
+    this.compactInstructions = instructions;
   }
 
   invalidate(): void {}
@@ -42,9 +49,12 @@ export class TuiFollowUpPanel implements Component {
     const waiting = this.items.filter(
       (item) => item.status === 'queued' || item.status === 'paused',
     );
-    if (!failed && waiting.length === 0 && !this.summary.paused) return [];
+    if (!failed && waiting.length === 0 && !this.summary.paused && !this.compactPending) return [];
 
     return [
+      ...(this.compactPending
+        ? [renderCompactPending(this.compactInstructions, safeWidth)]
+        : []),
       ...(failed ? renderFailedItem(failed, safeWidth) : []),
       ...(this.summary.paused
         ? [
@@ -59,6 +69,15 @@ export class TuiFollowUpPanel implements Component {
       ...renderWaitingItems(waiting, safeWidth, this.options.keybindings, this.summary.paused),
     ];
   }
+}
+
+function renderCompactPending(instructions: string, width: number): string {
+  const detail = sanitizeTerminalText(instructions).replace(/\s+/gu, ' ').trim();
+  const status = `${chalk.bold.hex(colors.signal)('○')} ${chalk.bold.hex(colors.signal)('Compact')}${chalk.hex(colors.dim)(' · ')}${chalk.hex(colors.muted)('at quiescence')}`;
+  const suffix = detail
+    ? `${chalk.hex(colors.dim)(' · ')}${chalk.hex(colors.muted)(detail)}`
+    : '';
+  return truncateToWidth(`${status}${suffix}`, width, chalk.hex(colors.muted)('…'));
 }
 
 function renderFailedItem(item: TuiFollowUpPanelItem, width: number): string[] {

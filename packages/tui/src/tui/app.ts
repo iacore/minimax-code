@@ -399,6 +399,10 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
       updateChrome(controller.snapshot());
       if (started && !stopped) tui.requestRender();
     },
+    setPendingCompact: (pending, instructions) => {
+      followUp.setCompactPending(pending, instructions);
+      if (started && !stopped) tui.requestRender();
+    },
     setHint: (message) => {
       chromeFlow?.setHint(message);
     },
@@ -867,6 +871,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     goalFlow,
     keepAutomationOutcomeOnHistoryDegrade: defaultAgentName === BUNNY_TUI_AGENT_NAME,
     mcpAuth: featureFlow,
+    pendingCompact: featureFlow,
     promptSuggestions,
     updateFollowUpPanel: () => queueFlow.updatePanel(),
     onChanged: updateChromeAndRequestRender,

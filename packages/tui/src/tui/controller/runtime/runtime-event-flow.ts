@@ -87,6 +87,8 @@ export interface TuiRuntimeEventFlowOptions {
   readonly goalFlow?: Pick<TuiGoalFlow, 'project' | 'refresh'>;
   /** Global MCP auth events; they are not Session projections. */
   readonly mcpAuth?: Pick<TuiFeatureFlow, 'handleMcpAuthEvent'>;
+  /** Runs a queued /compact once the Session reaches quiescence. */
+  readonly pendingCompact?: Pick<TuiFeatureFlow, 'runPendingCompactIfQuiescent'>;
   /** Next-message suggestions; re-render only when the visible Session's one changes. */
   readonly promptSuggestions?: Pick<TuiPromptSuggestionStore, 'observe'>;
   readonly updateFollowUpPanel: () => void;
@@ -1272,6 +1274,7 @@ export class TuiRuntimeEventFlow {
         .map((item) => item.itemId),
     ).size;
     if (!shouldNotifyMcodeTurnComplete({ queuedCount, pendingReminders, hasActiveRun })) return;
+    this.options.pendingCompact?.runPendingCompactIfQuiescent();
     this.options.notify('turn-complete', `turn-complete:${sessionId}:${event.turnId}`);
   }
 

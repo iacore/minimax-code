@@ -36,6 +36,7 @@ function createHarness(
     },
   );
   const setCompacting = vi.fn();
+  const setPendingCompact = vi.fn();
   const setHint = vi.fn();
   const refreshCurrentSessionHistory = vi.fn();
   const editor = { setText: vi.fn() };
@@ -152,6 +153,7 @@ function createHarness(
     terminalRows: () => 40,
     append,
     setCompacting,
+    setPendingCompact,
     setHint,
     onChanged: vi.fn(),
     ...(options.hasLiveRun ? { hasLiveRun: options.hasLiveRun } : {}),
@@ -172,6 +174,7 @@ function createHarness(
     editor,
     runtime,
     setCompacting,
+    setPendingCompact,
     setHint,
     transcript,
     refreshCurrentSessionHistory,
@@ -432,6 +435,31 @@ describe("TuiFeatureFlow", () => {
     });
     await pending;
     expect(harness.setCompacting.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("queues /compact during a live run and runs it at quiescence", async () => {
+    const harness = createHarness();
+    harness.runtime.requestCompaction.mockResolvedValueOnce({
+      success: true,
+      sessionId: "session-a",
+      compactionId: "ctx-1",
+    });
+
+    await harness.flow.compactSession("preserve decisions", true);
+
+    expect(harness.runtime.requestCompaction).not.toHaveBeenCalled();
+    expect(harness.setPendingCompact).toHaveBeenLastCalledWith(true, "preserve decisions");
+
+    harness.flow.runPendingCompactIfQuiescent();
+
+    await vi.waitFor(() =>
+      expect(harness.runtime.requestCompaction).toHaveBeenCalledWith(
+        "session-a",
+        "mavis",
+        "preserve decisions",
+      ),
+    );
+    expect(harness.setPendingCompact).toHaveBeenLastCalledWith(false);
   });
 
   it("lets Runtime events own successful compaction rendering like Desktop", async () => {
