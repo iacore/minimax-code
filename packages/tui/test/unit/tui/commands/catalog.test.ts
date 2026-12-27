@@ -50,4 +50,15 @@ describe("MiniMax Code TUI command catalog in side conversations", () => {
     });
     expect(sessionsHandler).not.toHaveBeenCalled();
   });
+
+  it("accepts /task as an alias of /tasks", async () => {
+    const tasksHandler = vi.fn();
+    const mainContext: TuiCommandContext = { ...sideContext, sideMode: false };
+    const catalog = createTuiCommandCatalog([], { tasks: tasksHandler }, () => mainContext);
+
+    expect(catalog.resolve("/task")?.name).toBe("tasks");
+    expect(catalog.resolve("/tasks")?.name).toBe("tasks");
+    await expect(catalog.dispatch("/task")).resolves.toMatchObject({ status: "handled" });
+    expect(tasksHandler).toHaveBeenCalledOnce();
+  });
 });

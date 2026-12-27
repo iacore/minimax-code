@@ -314,6 +314,7 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
   },
   {
     name: 'tasks',
+    aliases: ['task'],
     description: 'Inspect background agents and Runtime tasks',
     category: 'Runtime',
     discoverability: 'contextual',
