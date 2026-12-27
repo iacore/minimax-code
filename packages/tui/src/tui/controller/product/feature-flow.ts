@@ -213,6 +213,7 @@ export class TuiFeatureFlow {
       currentSessionId: () => options.controller.snapshot().session?.sessionId,
       onChanged: options.onChanged,
       isStopped: () => this.isStopped(),
+      isLiveRun: () => this.options.hasLiveRun?.() === true,
     });
     this.advisorFlow = new TuiAdvisorFlow({
       runtime: options.runtime,
@@ -240,6 +241,38 @@ export class TuiFeatureFlow {
 
   selectedEffort(): string | undefined {
     return this.modelState.selectedEffort();
+  }
+
+  /**
+   * Commits a model switch latched while a Turn was live. Called at the next
+   * interruption point; without a pending selection it is a no-op.
+   */
+  commitLatchedModelSelection(): void {
+    if (this.isStopped()) return;
+    const sessionId = this.currentSessionId();
+    void this.modelState
+      .commitLatched(sessionId)
+      .then((result) => {
+        if (!result || result.status !== 'selected') return;
+        const model = result.model;
+        this.options.append(
+          `Model selected: ${model.providerId}/${model.modelId}${
+            sessionId ? ' for this session and saved as the default' : ' as the default'
+          }.`,
+        );
+        this.options.controller.refreshStatusMetricsNow();
+        if (sessionId) void this.modelState.refresh(sessionId);
+      })
+      .catch((error: unknown) => {
+        this.options.append(
+          formatTuiActionFailure(error, {
+            summary: "Couldn't switch models.",
+            nextStep: 'Retry /model.',
+            preservation: 'The previous model is still selected.',
+          }),
+          'error',
+        );
+      });
   }
 
   /** The advisor the status line shows: the current Session's, or the default on welcome. */
@@ -803,6 +836,12 @@ export class TuiFeatureFlow {
             sessionId,
           )
           .then((result) => {
+            if (result.status === 'latched') {
+              this.options.append(
+                `Model switch parked: ${model.providerId}/${model.modelId}. It takes effect at the next interruption.`,
+              );
+              return;
+            }
             if (result.status !== 'selected') {
               if (result.status === 'rejected') {
                 this.options.append(

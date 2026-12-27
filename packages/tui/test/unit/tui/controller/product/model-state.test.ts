@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { TuiModel } from '../../../../../src/runtime/port.js';
-import { TuiModelState } from '../../../../../src/tui/controller/product/model-state.js';
+import { ModelSwitchLatch, TuiModelState } from '../../../../../src/tui/controller/product/model-state.js';
 
 function model(modelId: string, selected = false): TuiModel {
   return {
@@ -208,5 +208,78 @@ describe('TuiModelState', () => {
     state.reset();
 
     expect(state.selectedEffort()).toBeUndefined();
+  });
+});
+
+describe('ModelSwitchLatch (clocked by the interruption point)', () => {
+  it('latches a switch while a Turn is live and commits it at the next interruption', async () => {
+    let live = true;
+    const runtime = {
+      listModels: vi.fn(async () => [model('MiniMax-M3', true), model('MiniMax-M2.7')]),
+      selectModel: vi.fn(async () => true),
+      getSession: vi.fn(async () => ({ sessionId: 'session-a' })),
+    };
+    const state = new TuiModelState({
+      runtime,
+      currentSessionId: () => 'session-a',
+      onChanged: vi.fn(),
+      isLiveRun: () => live,
+    });
+    await state.refresh('session-a');
+    // Seed the committed value from the selected model.
+    await state.select(model('MiniMax-M3'), 'session-a');
+    runtime.selectModel.mockClear();
+
+    const latched = await state.select(model('MiniMax-M2.7'), 'session-a');
+    expect(latched).toEqual({ status: 'latched' });
+    expect(runtime.selectModel).not.toHaveBeenCalled();
+    expect(state.latch.pending()?.modelId).toBe('MiniMax-M2.7');
+
+    live = false;
+    const committed = await state.commitLatched('session-a');
+    expect(committed).toMatchObject({ status: 'selected' });
+    expect(runtime.selectModel).toHaveBeenCalledTimes(1);
+    expect(state.selected()?.modelId).toBe('MiniMax-M2.7');
+    expect(state.latch.pending()).toBeUndefined();
+  });
+
+  it('switching away and back before any interrupt trigger is a no-op', async () => {
+    const runtime = {
+      listModels: vi.fn(async () => [model('MiniMax-M3', true), model('MiniMax-M2.7')]),
+      selectModel: vi.fn(async () => true),
+      getSession: vi.fn(async () => ({ sessionId: 'session-a' })),
+    };
+    let live = false;
+    const state = new TuiModelState({
+      runtime,
+      currentSessionId: () => 'session-a',
+      onChanged: vi.fn(),
+      isLiveRun: () => live,
+    });
+    await state.select(model('MiniMax-M3'), 'session-a');
+    runtime.selectModel.mockClear();
+    live = true;
+    const notifications: number[] = [];
+    state.latch.subscribe(() => notifications.push(1));
+
+    await expect(state.select(model('MiniMax-M2.7'), 'session-a')).resolves.toEqual({
+      status: 'latched',
+    });
+    await expect(state.select(model('MiniMax-M3'), 'session-a')).resolves.toEqual({
+      status: 'unchanged',
+    });
+    expect(state.latch.pending()).toBeUndefined();
+    expect(await state.commitLatched('session-a')).toBeUndefined();
+    expect(runtime.selectModel).not.toHaveBeenCalled();
+    // The Effect Signal notified for both the latch and the clearing request.
+    expect(notifications.length).toBe(2);
+  });
+
+  it('treats requesting the committed selection with no pending value as a no-op', async () => {
+    const latch = new ModelSwitchLatch();
+    latch.markCommitted(model('MiniMax-M3'));
+    expect(latch.request(model('MiniMax-M3'))).toBe('noop');
+    expect(latch.pending()).toBeUndefined();
+    expect(latch.trigger()).toBeUndefined();
   });
 });

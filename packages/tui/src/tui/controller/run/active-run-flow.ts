@@ -217,6 +217,8 @@ export class TuiActiveRunFlow {
       /** Rereads the Session Queue after the runtime queued a steer that lost a race. */
       refreshQueue?(sessionId: string): Promise<unknown>;
       isStopped?: () => boolean;
+      /** Runs when a steer is admitted into the active Turn: the interruption point. */
+      onInterruptionPoint?: () => void;
     },
   ) {
     this.commandCatalog = options.commandCatalog;
@@ -565,6 +567,7 @@ export class TuiActiveRunFlow {
       }
       return true;
     }
+    this.options.onInterruptionPoint?.();
     this.options.controller.acceptOptimisticUserMessage(
       requestId,
       receipt.turnId,

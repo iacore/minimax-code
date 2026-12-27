@@ -208,9 +208,11 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     );
     if (started) tui.requestRender();
   });
+  let commitQuiescentModelSwitch = (): void => undefined;
   const updateChromeAndRequestRender = (): void => {
     updateChrome(controller.snapshot());
     if (started && !stopped) tui.requestRender();
+    if (!hasLiveRun()) commitQuiescentModelSwitch();
   };
   const runProjection = new TuiRunProjection();
   const { latestRuntimeTurnId, liveRunId } = createTuiRunIdentity(controller, runProjection);
@@ -431,6 +433,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     hasLiveRun,
     ...(options.modelCycle ? { modelCycle: options.modelCycle } : {}),
   });
+  commitQuiescentModelSwitch = () => featureFlow.commitLatchedModelSelection();
   const businessEventTracker = createTuiBusinessEventTracker({
     telemetry: options.businessTelemetry,
     controller,
@@ -497,6 +500,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     refreshQueue: (sessionId) => queueFlow.refresh(sessionId),
     keybindings: options.keybindings,
     isStopped: () => stopped,
+    onInterruptionPoint: () => featureFlow.commitLatchedModelSelection(),
   });
   // Turns whose prompt was already returned to the composer by the abort
   // restore; keys are runtime turn ids, unique for the app's lifetime.
@@ -525,6 +529,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     observability: options.observability,
     onTurnInterrupted: ({ turnId, sessionId }) => {
       interruptedTurnKeys.add(`${sessionId ?? controller.snapshot().session?.sessionId ?? ''}:${turnId}`);
+      featureFlow.commitLatchedModelSelection();
     },
     onLiveTurnAborted: ({ turnId }) => {
       // Return the aborted prompt to the composer only when the turn produced
