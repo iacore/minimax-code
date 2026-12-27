@@ -47,7 +47,7 @@ export interface SegmentForegroundBudget {
 export interface SegmentCompactionTokenBudget extends SegmentForegroundBudget {
   /** Per-part hard caps inside B. */
   readonly shares: SegmentRebuildShares;
-  /** The existing synchronous trigger (about 0.95 E), without the user setting. */
+  /** The existing synchronous trigger (80% of the window), without the user setting. */
   readonly hardLine: number;
   /** The existing conservative Provider input limit. */
   readonly providerInputLimit: number;

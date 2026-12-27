@@ -1,8 +1,8 @@
 import { DEFAULT_CONTEXT_MANAGER_SETTINGS } from './settings.js'
 
 const PROVIDER_INPUT_RATIO = 0.95
-/** Integer percent keeps the trigger exact (0.95 is not exact in binary floating point). */
-const AUTOMATIC_TRIGGER_PERCENT = 95
+/** Integer percent keeps the trigger exact (0.8 is not exact in binary floating point). */
+const AUTOMATIC_TRIGGER_PERCENT = 80
 
 export function resolveDynamicMaxTokens(input)
   const { contextWindow, configuredMaxTokens, estimatedContextTokens } = input
@@ -26,14 +26,12 @@ export function resolveCompactionTokenBudget(input)
       input.contextWindow - effectiveOutput - safetyMarginTokens,
     ),
   )
-  // The automatic trigger reserves the configured output, capped at a quarter
-  // of the window, and compacts at 95% of the remainder. Large windows then
-  // start compaction while the main and checkpoint requests still have their
-  // configured output room; small windows are not collapsed by a large output
-  // limit. providerInputLimit stays the upper bound.
-  const outputReserve = Math.min(configuredOutput, Math.floor((input.contextWindow) / 4))
-  const outputReservedTrigger = Math.floor(((input.contextWindow - outputReserve) * AUTOMATIC_TRIGGER_PERCENT) / 100)
-  const builtInTrigger = Math.min(providerInputLimit, Math.max(1, outputReservedTrigger))
+  // The automatic trigger fires at 80% of the context window (800K tokens at
+  // 1M context), capped by the hard provider input limit.
+  const builtInTrigger = Math.min(
+    providerInputLimit,
+    Math.max(1, Math.floor((input.contextWindow * AUTOMATIC_TRIGGER_PERCENT) / 100)),
+  )
   const configuredTrigger = resolveConfiguredCompactionTrigger(input.compactionTriggerAt, input.contextWindow)
   let automaticTriggerAt = builtInTrigger
   if configuredTrigger !== undefined

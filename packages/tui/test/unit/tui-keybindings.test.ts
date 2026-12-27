@@ -21,6 +21,9 @@ describe('TUI shell keybindings', () => {
     expect(resolveTuiKeybinding('\u001b[118;3u', context)).toBe('paste-image');
     expect(resolveTuiKeybinding('\u001b[118;9u', context)).toBe('paste-image');
     expect(resolveTuiKeybinding('\u001b[118;9:3u', context)).toBeUndefined();
+    // Ctrl+Shift+V is left to the TTY's own paste default.
+    expect(resolveTuiKeybinding('\u001b[118;6u', context)).toBeUndefined();
+    expect(resolveTuiKeybinding('\u001b[86;6u', context)).toBeUndefined();
     expect(resolveTuiKeybinding('\x07', context)).toBe('open-external-editor');
     expect(resolveTuiKeybinding('\x12', context)).toBe('search-history');
     expect(resolveTuiKeybinding('\x1b\r', context)).toBe('queue-draft');

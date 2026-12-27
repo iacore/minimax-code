@@ -35,14 +35,14 @@ describe('resolveCompactionTokenBudget', () => {
   });
 
   it.each([
-    ['1M context', 1_000_000, 128_000, 950_000, 828_400],
-    ['512K context', 512_000, 128_000, 486_400, 364_800],
-    ['roomy 400K context', 400_000, 128_000, 380_000, 285_000],
-    ['gpt-5.4 output floor', 272_000, 128_000, 253_568, 193_800],
-    ['MiniMax-M2.7 window', 200_000, 128_000, 181_568, 142_500],
-    ['256K relay window', 256_000, 128_000, 237_568, 182_400],
-    ['Spark dynamic fallback', 128_000, 128_000, 109_568, 91_200],
-    ['1M context with a small output limit', 1_000_000, 32_000, 950_000, 919_600],
+    ['1M context', 1_000_000, 128_000, 950_000, 800_000],
+    ['512K context', 512_000, 128_000, 486_400, 409_600],
+    ['roomy 400K context', 400_000, 128_000, 380_000, 320_000],
+    ['gpt-5.4 output floor', 272_000, 128_000, 253_568, 217_600],
+    ['MiniMax-M2.7 window', 200_000, 128_000, 181_568, 160_000],
+    ['256K relay window', 256_000, 128_000, 237_568, 204_800],
+    ['Spark dynamic fallback', 128_000, 128_000, 109_568, 102_400],
+    ['1M context with a small output limit', 1_000_000, 32_000, 950_000, 800_000],
     ['64K context capped by the hard limit', 64_000, 128_000, 45_568, 45_568],
     ['caller-limited output', 65_536, 8_192, 49_152, 49_152],
   ] as const)(
@@ -55,9 +55,9 @@ describe('resolveCompactionTokenBudget', () => {
   );
 
   it.each([
-    ['65K context', 65_536, 46_694],
-    ['Spark', 128_000, 106_035],
-    ['large context', 272_000, 242_835],
+    ['65K context', 65_536, 47_104],
+    ['Spark', 128_000, 102_400],
+    ['large context', 272_000, 217_600],
   ] as const)(
     'reserves a small configured output below the window-quarter cap for %s',
     (_case, contextWindow, automaticTriggerAt) => {
@@ -129,7 +129,7 @@ describe('resolveCompactionTokenBudget', () => {
         configuredMaxOutputTokens: 32_000,
         compactionTriggerAt,
       }).automaticTriggerAt,
-    ).toBe(159_600);
+    ).toBe(160_000);
   });
 
   it.each([1.5, 0, -1, Number.NaN, Number.POSITIVE_INFINITY, undefined])(
@@ -141,7 +141,7 @@ describe('resolveCompactionTokenBudget', () => {
           configuredMaxOutputTokens: 32_000,
           compactionTriggerAt,
         }).automaticTriggerAt,
-      ).toBe(159_600);
+      ).toBe(160_000);
     },
   );
 });
