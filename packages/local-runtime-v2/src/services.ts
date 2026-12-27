@@ -1419,6 +1419,17 @@ async function initializeRuntimeTurnSystem(
       queue: input.sessionSystem.queue.committed,
       lifecycleFence: plan.lifecycleFence,
       entryEnabled: planEntryEnabled,
+      hasActiveTasks: async (sessionId) => {
+        const backgroundTasks =
+          input.options.compatibility.peripherals.backgroundTasks;
+        if (!backgroundTasks) return false;
+        const tasks = await backgroundTasks.list({
+          ownerSessionId: sessionId,
+          statuses: ["queued", "running", "stopping"],
+          limit: 1,
+        });
+        return tasks.length > 0;
+      },
     }),
     createMessageDelivery: createTurnSystemMessageDelivery(
       input.messageDelivery,

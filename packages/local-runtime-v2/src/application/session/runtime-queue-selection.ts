@@ -13,6 +13,8 @@ export function createRuntimeQueueSelection(input: {
   readonly queue: SessionSystemOwner['queue']['committed'];
   readonly lifecycleFence: PlanService['lifecycleFence'];
   readonly entryEnabled: () => boolean;
+  /** Whether the Session still has a background Task that is not terminal. */
+  readonly hasActiveTasks: (sessionId: string) => Promise<boolean>;
 }): Pick<InitializeTurnSystemOptions, 'classifyQueuedItem' | 'shouldYieldFifoPosition'> {
   return {
     classifyQueuedItem: composeQueuedItemClassifier({
@@ -27,6 +29,16 @@ export function createRuntimeQueueSelection(input: {
           sessionId: item.sessionId,
         });
         if (pendingQuestionnaire) return 'defer';
+        // Remind (a queued user follow-up) and Goal run at quiescence: while a
+        // background Task is still running they wait, so they never cut in ahead
+        // of the Task's own terminal report. A background-task report itself is
+        // never deferred here.
+        if (
+          (item.source === 'api' || item.source === 'thread-goal') &&
+          (await input.hasActiveTasks(item.sessionId))
+        ) {
+          return 'defer';
+        }
         // Goal queue selection reads the Plan fence itself so the wait reason it
         // projects names `plan`. The outer `lifecycleFence` below still runs and
         // stays the authority: it is the same fence, so a Goal item that reaches
@@ -44,8 +56,19 @@ export function createRuntimeQueueSelection(input: {
     // otherwise hold the FIFO head and stall every message queued behind it.
     // Only the autonomous Goal source yields, so an ordinary user item that a
     // gate defers (an unresolved questionnaire) keeps blocking as before.
-    shouldYieldFifoPosition: async (item) =>
-      item.source === 'thread-goal' &&
-      hasPriorityUserQueueItem(await input.queue.list(item.sessionId)),
+    shouldYieldFifoPosition: async (item) => {
+      if (
+        item.source === 'thread-goal' &&
+        hasPriorityUserQueueItem(await input.queue.list(item.sessionId))
+      ) {
+        return true;
+      }
+      // A Remind or Goal deferred while background Tasks run yields its FIFO
+      // slot, so a Task terminal report queued behind it can still be delivered.
+      return (
+        (item.source === 'api' || item.source === 'thread-goal') &&
+        (await input.hasActiveTasks(item.sessionId))
+      );
+    },
   };
 }
