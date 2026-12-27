@@ -180,6 +180,7 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
       ['help', 'Show Goal syntax and budget examples'],
       ['budget=', 'Set token budget; enter a value such as 50K'],
       ['budget=clear', 'Remove the Goal token budget'],
+      ['view', 'Show the current Goal and its latest status'],
     ]),
   },
   {

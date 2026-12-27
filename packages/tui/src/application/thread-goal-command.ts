@@ -16,8 +16,15 @@ export type TuiThreadGoalCommandIntent =
   | { kind: 'resume' }
   | { kind: 'error'; message: string };
 
+/**
+ * Objective a bare `/goal` starts: Latin "compleo, extat" — "I complete;
+ * it exists" (two clauses, each verb agreeing with its own subject).
+ */
+export const TUI_THREAD_GOAL_DEFAULT_OBJECTIVE = 'compleo, extat';
+
 export const TUI_THREAD_GOAL_COMMAND_HELP =
-  '/goal: show the current Goal and its latest status.\n' +
+  '/goal: start the default Goal ("compleo, extat").\n' +
+  '/goal view: show the current Goal and its latest status.\n' +
   '/goal <objective>: set a persistent objective the agent will pursue across turns.\n' +
   '/goal <objective> budget=50K: set objective and token budget in one shot.\n' +
   '/goal budget=50K: set/change the token budget on the current goal.\n' +
@@ -130,7 +137,7 @@ function parseBudgetValue(raw: string): number | null | 'invalid' {
 
 export function parseTuiThreadGoalCommand(rawArgs: string): TuiThreadGoalCommandIntent {
   const tail = rawArgs.trim();
-  if (!tail) return { kind: 'view' };
+  if (!tail) return { kind: 'create', objective: TUI_THREAD_GOAL_DEFAULT_OBJECTIVE };
 
   const firstSpace = tail.search(/\s/);
   const headRaw = firstSpace === -1 ? tail : tail.slice(0, firstSpace);
@@ -173,6 +180,11 @@ export function parseTuiThreadGoalCommand(rawArgs: string): TuiThreadGoalCommand
       return tail.length > headRaw.length
         ? { kind: 'error', message: '/goal resume takes no arguments.' }
         : { kind: 'resume' };
+    case 'view':
+    case 'status':
+      return tail.length > headRaw.length
+        ? { kind: 'error', message: '/goal view takes no arguments.' }
+        : { kind: 'view' };
     case 'help':
       return { kind: 'help' };
     default: {
