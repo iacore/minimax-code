@@ -358,6 +358,10 @@
     "./goal-verifier-purpose": {
       "types": "./src/goal-verifier-purpose.d.ts",
       "import": "./dist/goal-verifier-purpose.js"
+    },
+    "./effect-environment": {
+      "types": "./src/effect-environment.ts",
+      "import": "./dist/effect-environment.js"
     }
   },
   "types": "./src/index.ts",
@@ -533,6 +537,9 @@
       ],
       "runtime-executable": [
         "src/runtime-executable.ts"
+      ],
+      "effect-environment": [
+        "src/effect-environment.ts"
       ]
     }
   },

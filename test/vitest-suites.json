@@ -209,6 +209,7 @@
       "packages/oauth-core/test/unit/watch.test.ts",
       "packages/shared/test/unit/base64.test.ts",
       "packages/shared/test/unit/byok-error-attribution.test.ts",
+      "packages/shared/test/unit/effect-environment.test.ts",
       "packages/shared/test/unit/hard-link-support.test.ts",
       "packages/shared/test/unit/local-resource-errors.test.ts",
       "packages/shared/test/unit/local-runtime-managed-skills.test.ts",

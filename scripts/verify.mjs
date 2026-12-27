@@ -305,17 +305,9 @@ function applyCache() {
 async function virtualVerifyCachedState(state) {
   const { Effect, Exit, FileSystem } = await import("effect");
   const { HttpClient } = await import("effect/http");
-  const files = new Map([["/verify/state.json", JSON.stringify(state)]]);
-  const vfs = FileSystem.makeNoop({
-    exists: (target) => Effect.succeed(files.has(String(target))),
-    readFileString: (target) => {
-      const value = files.get(String(target));
-      return value === undefined
-        ? Effect.fail(new Error("ENOENT"))
-        : Effect.succeed(value);
-    },
-  });
-  const client = HttpClient.make(() => Effect.die("virtual network denied"));
+  const { provideMockEnvironment } = await import(
+    "@mavis/shared/effect-environment"
+  );
   const program = Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const http = yield* HttpClient.HttpClient;
@@ -329,13 +321,11 @@ async function virtualVerifyCachedState(state) {
     return parsed;
   });
   return Effect.runPromise(
-    program.pipe(
-      Effect.provideService(FileSystem.FileSystem, vfs),
-      Effect.provideService(HttpClient.HttpClient, client),
-    ),
+    provideMockEnvironment(program, {
+      files: [["/verify/state.json", JSON.stringify(state)]],
+    }),
   );
 }
-
 const gitAvailable = revisionResult.exitCode === 0;
 const precompileMode = Bun.env.MCODE_VERIFY_PRECOMPILE === "1";
 const cacheKey = computeCacheKey();

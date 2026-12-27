@@ -368,6 +368,9 @@
       "@mavis/shared/drive-assets": [
         "./packages/shared/src/drive-assets.ts"
       ],
+      "@mavis/shared/effect-environment": [
+        "./packages/shared/src/effect-environment.ts"
+      ],
       "@mavis/shared/eval-meta-info": [
         "./packages/shared/src/eval-meta-info.ts"
       ],
