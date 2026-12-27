@@ -996,7 +996,7 @@ const BUILTIN_ROLE_CAPABILITY_OVERRIDES: Record<
       'skill',
       'save_run_code_script',
     ] as never,
-    features: { delegation: false, webSearch: true },
+    builtinTools: ['web_search'] as never,
   },
   verifier: {
     tools: [
@@ -1011,13 +1011,13 @@ const BUILTIN_ROLE_CAPABILITY_OVERRIDES: Record<
       'skill',
       'save_run_code_script',
     ] as never,
-    builtinTools: [] as never,
-    features: { mavis: false, delegation: false, webSearch: true },
+    builtinTools: ['web_search'] as never,
+    features: { mavis: false },
   },
   explore: {
     tools: ['bash', 'read', 'grep', 'glob', 'web_fetch', 'skill', 'save_run_code_script'] as never,
-    builtinTools: [] as never,
-    features: { mavis: false, delegation: false, webSearch: true },
+    builtinTools: ['web_search'] as never,
+    features: { mavis: false },
   },
 };
 
@@ -1395,7 +1395,7 @@ describe('LocalRuntimeTurnExecutor PTC program Bash promotion', () => {
           surface: 'interactive',
           capabilityCeiling: {
             personaEnabled: true,
-            features: { mavis: true, delegation: true, webSearch: true },
+            features: { mavis: true },
           },
         },
         llmModel: { provider: 'p', id: 'm', contextWindow: 100_000 },
@@ -6910,7 +6910,7 @@ async function runPtcCompactionScenario(scenario: {
       surface: 'interactive',
       capabilityCeiling: {
         personaEnabled: true,
-        features: { mavis: true, delegation: true, webSearch: true },
+        features: { mavis: true },
       },
     },
     ptcEnabled: scenario.ptcEnabled,

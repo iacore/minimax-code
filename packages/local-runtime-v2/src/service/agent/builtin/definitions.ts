@@ -200,8 +200,6 @@ export function resolveCanonicalCapabilities(
     skills: intersect(base.skills, override.skills),
     features: {
       mavis: base.features.mavis && override.features?.mavis !== false,
-      delegation: base.features.delegation && override.features?.delegation !== false,
-      webSearch: base.features.webSearch && override.features?.webSearch !== false,
     },
   };
 }

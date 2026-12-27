@@ -465,8 +465,8 @@ function mcpBlockReason(
   selector: LocalAgentCapabilitySelector,
   { tool, serverName }: LocalTurnToolWithServer,
 ): LocalAgentMcpOutcome | undefined {
-  // `featureOwned` skips only the `tools` allowlist: this is `disallowedTools` alone.
-  if (!selector.allowsTool(tool.def.name, undefined, { featureOwned: true }))
+  // `skipToolsAllowlist` skips only the `tools` allowlist: this is `disallowedTools` alone.
+  if (!selector.allowsTool(tool.def.name, undefined, { skipToolsAllowlist: true }))
     return 'mcpBlockedByDisallowed';
   if (!selector.allowsTool(tool.def.name)) return 'mcpBlockedByToolsAllowlist';
   if (!selector.allowsMcpServer(serverName)) return 'mcpBlockedByServerSelector';
@@ -759,9 +759,9 @@ function reservesInlineGateway(
 
 export interface LocalAgentCapabilitySelector {
   /**
-   * `featureOwned`: a builtin Tool its Feature alone gates for this Agent
-   * (`web_search` under `features.webSearch` on a trusted builtin role). Its
-   * `tools` allowlist cannot name it, so only `disallowedTools` applies here.
+   * `skipToolsAllowlist`: the `tools` allowlist cannot name this builtin tool
+   * (builtin `web_search` is selected through `builtinTools` on a trusted
+   * builtin role), so only `disallowedTools` applies here.
    *
    * `pluginTool`: a Plugin (App or MCP) tool. A `native`-scope `tools` list
    * limits neither Plugin tools nor MCP tools (`isAgentSelectorMcpToolName`);
@@ -770,7 +770,7 @@ export interface LocalAgentCapabilitySelector {
   allowsTool(
     name: string,
     hostAlias?: string,
-    options?: { featureOwned?: boolean; pluginTool?: boolean },
+    options?: { skipToolsAllowlist?: boolean; pluginTool?: boolean },
   ): boolean;
   allowsMcpServer(serverName: string | undefined): boolean;
 }
@@ -800,7 +800,7 @@ function isReadyTurnToolAllowed(input: {
   if (!isComputerToolAvailable(input)) return false;
   if (
     !input.selector.allowsTool(input.tool.def.name, input.options.selectorAlias, {
-      featureOwned: isAllowlistExempt(input.profile, input.tool.def.name, input.source),
+      skipToolsAllowlist: isAllowlistExempt(input.profile, input.tool.def.name, input.source),
       pluginTool: input.options.pluginTool === true,
     })
   )
@@ -812,12 +812,12 @@ function isReadyTurnToolAllowed(input: {
 }
 
 /**
- * Builtin `web_search` (native or Matrix) is owned by `features.webSearch` on a
- * trusted builtin role, whose `agent.md` `tools` can only name native tools.
+ * Builtin `web_search` (native or Matrix) is selected through `builtinTools` on
+ * a trusted builtin role, whose `agent.md` `tools` allowlist cannot name it.
  * Custom and Plugin Agents may name `web_search` in `tools`, so their
  * allowlist still decides it.
  */
-function isFeatureOwnedBuiltinTool(
+function isBuiltinToolsSelectedWebSearch(
   profile: LocalTurnAgentProfileFacts | undefined,
   name: string,
   source: RuntimeToolSource,
@@ -849,7 +849,7 @@ function isAllowlistExempt(
   source: RuntimeToolSource,
 ): boolean {
   return (
-    isFeatureOwnedBuiltinTool(profile, name, source) ||
+    isBuiltinToolsSelectedWebSearch(profile, name, source) ||
     isUserSelectedBuiltinTool(profile, name, source)
   );
 }
@@ -943,9 +943,9 @@ export function createLocalAgentCapabilitySelector(
     (toolsAllowlistScope ?? resolveToolsAllowlistScope(selection?.tools)) === 'native';
   const skipsAllowlist = (
     name: string,
-    options?: { featureOwned?: boolean; pluginTool?: boolean },
+    options?: { skipToolsAllowlist?: boolean; pluginTool?: boolean },
   ) =>
-    options?.featureOwned === true ||
+    options?.skipToolsAllowlist === true ||
     (allowlistIsNative && (options?.pluginTool === true || isAgentSelectorMcpToolName(name)));
   const blockedTools = normalizeSelector(selection?.disallowedTools) ?? new Set<string>();
   const allowedMcpServers = normalizeSelector(selection?.mcpServers);
@@ -1134,6 +1134,13 @@ function isProfileCapabilityEnabled(
   source: RuntimeToolSource,
 ): boolean {
   if (!isFeatureEnabled(ceiling, toolName)) return false;
+  if (
+    toolName === 'web_search' &&
+    (source === 'builtin' || source === 'builtin-matrix') &&
+    ceiling.builtinTools
+  ) {
+    return ceiling.builtinTools.includes('web_search');
+  }
   if (source === 'builtin' && ceiling.tools && BUILTIN_NATIVE_TOOL_NAMES.has(toolName)) {
     return ceiling.tools.includes(toolName as (typeof ceiling.tools)[number]);
   }
@@ -1145,7 +1152,5 @@ function isProfileCapabilityEnabled(
 
 function isFeatureEnabled(ceiling: LocalAgentCapabilityCeiling, toolName: string): boolean {
   if (MAVIS_CAPABILITY_TOOL_NAMES.includes(toolName)) return ceiling.features.mavis;
-  if (DELEGATION_TOOL_NAMES.has(toolName)) return ceiling.features.delegation;
-  if (toolName === 'web_search') return ceiling.features.webSearch;
   return true;
 }

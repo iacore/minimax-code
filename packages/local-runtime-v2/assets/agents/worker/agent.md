@@ -14,7 +14,6 @@ tools:
   - website_deploy
   - skill
   - save_run_code_script
-features:
-  delegation: false
-  webSearch: true
+builtinTools:
+  - web_search
 ---

@@ -3,6 +3,8 @@ import yaml from 'yaml';
 import {
   AGENT_BUILTIN_TOOL_IDS,
   isAgentBuiltinToolEnabled,
+  isAgentDelegationEnabled,
+  isAgentWebSearchEnabled,
   type AgentBuiltinToolId,
   type ResolvedAgentCapabilities,
 } from '@mavis/config';
@@ -28,11 +30,16 @@ export function createBuiltinPromptContext(
     (capabilities.skills ?? []).map((skill) => [skill, true]),
   ) as Record<string, boolean>;
   skills.mavis = capabilities.features.mavis;
+  const features = {
+    mavis: capabilities.features.mavis,
+    delegation: isAgentDelegationEnabled(capabilities),
+    webSearch: isAgentWebSearchEnabled(capabilities),
+  };
   return {
     tools,
     persona: capabilities.persona,
     profile: { tui: input.promptProfile === 'tui' },
-    features: capabilities.features,
+    features,
     skills,
     mode: {
       coding: promptMode === 'coding',

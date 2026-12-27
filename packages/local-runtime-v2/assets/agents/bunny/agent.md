@@ -1,8 +1,6 @@
 ---
 features:
   mavis: true
-  delegation: true
-  webSearch: true
 x-mavis:
   showInImBinding: false
   showInAgentList: false

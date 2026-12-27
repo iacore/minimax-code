@@ -306,6 +306,8 @@ export {
   isAgentBuiltinMcpToolEnabled,
   isAgentBuiltinSkillEnabled,
   isAgentBuiltinToolEnabled,
+  isAgentDelegationEnabled,
+  isAgentWebSearchEnabled,
   parseAgentCapabilityConfig,
   parseAgentsConfig,
   resolveAgentCapabilities,

@@ -425,7 +425,7 @@ describe('local native turn tools', () => {
         emitBusEvent: () => {},
         builtinCapabilities: resolveAgentCapabilities({
           tools: ['read', 'task_query', 'task_output', 'task_stop'],
-          features: { mavis: false, delegation: false },
+          features: { mavis: false },
         }),
         taskAdapter: {} as never,
         taskControlAdapter: {} as never,
@@ -471,8 +471,8 @@ describe('local native turn tools', () => {
         threadGoal: { runtimeToolsFor: () => [] } as never,
         emitBusEvent: () => {},
         builtinCapabilities: resolveAgentCapabilities({
-          tools: ['read'],
-          features: { mavis: false, delegation: true },
+          tools: ['read', 'task'],
+          features: { mavis: false },
         }),
         taskAdapter: {} as never,
       });
@@ -514,8 +514,8 @@ describe('local native turn tools', () => {
         threadGoal: { runtimeToolsFor: () => [] } as never,
         emitBusEvent: () => {},
         builtinCapabilities: resolveAgentCapabilities({
-          tools: ['bash', 'task_query', 'task_output', 'task_stop'],
-          features: { mavis: false, delegation: true },
+          tools: ['bash', 'task', 'task_append', 'task_query', 'task_output', 'task_stop'],
+          features: { mavis: false },
         }),
         taskAdapter: {} as never,
         taskControlAdapter: {} as never,
@@ -1225,7 +1225,7 @@ describe('local native turn tools', () => {
         builtinCapabilities: resolveAgentCapabilities({
           tools: ['read', 'write', 'skill'],
           skills: ['visual-page'],
-          features: { mavis: false, delegation: false },
+          features: { mavis: false },
         }),
         memoryEnabled: false,
       });
@@ -1277,7 +1277,7 @@ describe('local native turn tools', () => {
         builtinCapabilities: resolveAgentCapabilities({
           tools: ['skill'],
           skills: [],
-          features: { mavis: true, delegation: false },
+          features: { mavis: true },
         }),
         memoryEnabled: false,
       });
@@ -1328,8 +1328,9 @@ describe('local native turn tools', () => {
           emitBusEvent: () => {},
           builtinCapabilities: resolveAgentCapabilities({
             tools: ['read', 'write', 'edit', 'bash', 'skill'],
+            builtinTools: [],
             skills: [],
-            features: { mavis: false, delegation: false, webSearch: false },
+            features: { mavis: false },
           }),
           ...(miniappAvailable ? { miniappAvailable: true } : {}),
           memoryEnabled: false,

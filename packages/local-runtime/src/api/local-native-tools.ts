@@ -20,9 +20,10 @@ import {
   type LocalWebSearchAdapter,
   WebSearchToolDef,
 } from "@mavis/agent-tools/desktop";
-import { MatrixWebSearchToolDef } from "@mavis/agent-tools";
 import {
   getConfig,
+  isAgentBuiltinToolEnabled,
+  isAgentWebSearchEnabled,
   isBunnyVerdictGateEnabledInConfig,
   resolveAgentCapabilities,
   type AgentBuiltinMcpToolId,
@@ -130,7 +131,7 @@ export function buildLocalNativeRuntimeTools(input: {
     input.webFetchAdapter ??
     new LocalWebFetchClient({ fetchImpl: input.fetchImpl });
   const webSearchAdapter =
-    input.webSearchEnabled === true
+    input.webSearchEnabled === true && isAgentWebSearchEnabled(capabilities)
       ? (input.webSearchAdapter ?? createManagedLocalWebSearchClient(input))
       : undefined;
   const builtinSkillNames = resolveFeatureAwareBuiltinSkillNames(capabilities, {
@@ -314,9 +315,14 @@ export async function buildLocalTurnToolSources(
   const enableTaskControlTools =
     input.enableTaskControlTools ?? !!input.taskControlAdapter;
   // `task` and `task_append` are the same delegation entry point: a surface
-  // that may not start a task may not continue one either.
-  const delegationEntryPointsEnabled =
-    input.enableTaskTool !== false && builtinCapabilities.features.delegation;
+  // that may not start a task may not continue one either. Each tool is
+  // selected through the capability `tools` list.
+  const taskEnabled =
+    input.enableTaskTool !== false &&
+    isAgentBuiltinToolEnabled(builtinCapabilities, "task");
+  const taskAppendEnabled =
+    input.enableTaskTool !== false &&
+    isAgentBuiltinToolEnabled(builtinCapabilities, "task_append");
   const nativeTools = buildLocalNativeRuntimeTools({
     dataDir: input.dataDir,
     configGetter: input.configGetter,
@@ -339,10 +345,8 @@ export async function buildLocalTurnToolSources(
     routingContextGetter: input.routingContextGetter,
     fetchImpl: input.fetchImpl,
     webSearchEnabled: input.nativeWebSearchEnabled === true,
-    taskAdapter: delegationEntryPointsEnabled ? input.taskAdapter : undefined,
-    taskAppendAdapter: delegationEntryPointsEnabled
-      ? input.taskAppendAdapter
-      : undefined,
+    taskAdapter: taskEnabled ? input.taskAdapter : undefined,
+    taskAppendAdapter: taskAppendEnabled ? input.taskAppendAdapter : undefined,
     taskControlAdapter: enableTaskControlTools
       ? input.taskControlAdapter
       : undefined,
@@ -391,21 +395,11 @@ export async function buildLocalTurnToolSources(
       : allEntries.filter(
           (entry) =>
             entry.source !== "builtin-matrix" ||
-            entry.tool.def.name === MatrixWebSearchToolDef.name ||
             builtinCapabilities.builtinTools!.includes(
               entry.tool.def.name as AgentBuiltinMcpToolId,
             ),
         );
-  const selectedMcpEntries = builtinCapabilities.features.webSearch
-    ? selectedBuiltinMcpEntries
-    : selectedBuiltinMcpEntries.filter(
-        (entry) =>
-          !(
-            entry.source === "builtin-matrix" &&
-            entry.tool.def.name === MatrixWebSearchToolDef.name
-          ),
-      );
-  const mcpEntries = selectedMcpEntries;
+  const mcpEntries = selectedBuiltinMcpEntries;
   const threadGoalTools = (await input.threadGoal.runtimeToolsFor(
     false,
     input.sessionId,

@@ -554,8 +554,6 @@ export interface AgentCapabilityCeiling {
   readonly skills?: readonly AgentBuiltinSkillId[];
   readonly features: Readonly<{
     mavis: boolean;
-    delegation: boolean;
-    webSearch: boolean;
   }>;
 }
 

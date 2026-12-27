@@ -3,6 +3,9 @@ export const AGENT_BUILTIN_TOOL_IDS = [
   'write',
   'edit',
   'bash',
+  // The delegation entry points; selecting them enables delegation.
+  'task',
+  'task_append',
   'task_query',
   'task_output',
   'task_stop',
@@ -22,10 +25,11 @@ export type AgentBuiltinToolId = (typeof AGENT_BUILTIN_TOOL_IDS)[number];
 
 /**
  * Standalone Builtin Matrix MCP tools that may be selected independently.
- * `web_search` is feature-owned because its Tool and Prompt are gated together
- * through `features.webSearch`.
+ * `web_search` is a standalone Builtin Matrix tool, selectable through
+ * `builtinTools` like every other entry here.
  */
 export const AGENT_BUILTIN_MCP_TOOL_IDS = [
+  'web_search',
   'images_understand',
   'image_synthesize',
   'images_search_and_download',
@@ -106,8 +110,6 @@ export interface AgentCapabilityConfig {
   skills?: AgentBuiltinSkillId[];
   features?: {
     mavis?: boolean;
-    delegation?: boolean;
-    webSearch?: boolean;
   };
 }
 
@@ -127,8 +129,6 @@ export interface ResolvedAgentCapabilities {
   skills: AgentBuiltinSkillId[] | undefined;
   features: {
     mavis: boolean;
-    delegation: boolean;
-    webSearch: boolean;
   };
 }
 
@@ -141,7 +141,7 @@ const ROOT_KEYS = new Set([
   'features',
 ]);
 const PERSONA_KEYS = new Set(['enabled']);
-const FEATURE_KEYS = new Set(['mavis', 'delegation', 'webSearch']);
+const FEATURE_KEYS = new Set(['mavis']);
 const TOOL_IDS = new Set<string>(AGENT_BUILTIN_TOOL_IDS);
 const TASK_CONTROL_IDS: readonly AgentBuiltinToolId[] = ['task_query', 'task_output', 'task_stop'];
 const MCP_TOOL_IDS = new Set<string>(AGENT_BUILTIN_MCP_TOOL_IDS);
@@ -199,12 +199,6 @@ export function parseAgentCapabilityConfig(raw: unknown, path = 'agent'): AgentC
   if (obj.builtinTools !== undefined) {
     if (!Array.isArray(obj.builtinTools)) invalid(`${path}.builtinTools`, 'must be an array');
     result.builtinTools = obj.builtinTools.map((value, index) => {
-      if (value === 'web_search') {
-        invalid(
-          `${path}.builtinTools[${index}]`,
-          'web_search is feature-owned; use features.webSearch',
-        );
-      }
       if (typeof value !== 'string' || !MCP_TOOL_IDS.has(value)) {
         invalid(
           `${path}.builtinTools[${index}]`,
@@ -242,8 +236,6 @@ export function parseAgentCapabilityConfig(raw: unknown, path = 'agent'): AgentC
     }
     result.features = {
       ...(typeof features.mavis === 'boolean' ? { mavis: features.mavis } : {}),
-      ...(typeof features.delegation === 'boolean' ? { delegation: features.delegation } : {}),
-      ...(typeof features.webSearch === 'boolean' ? { webSearch: features.webSearch } : {}),
     };
   }
 
@@ -305,10 +297,45 @@ function parseTolerantAgentCapabilityConfig(
   const features = asRecord(obj.features);
   if (features) {
     const parsedFeatures: NonNullable<AgentCapabilityConfig['features']> = {};
-    for (const key of FEATURE_KEYS as Set<keyof typeof parsedFeatures>) {
-      if (typeof features[key] === 'boolean') parsedFeatures[key] = features[key];
-    }
+    if (typeof features.mavis === 'boolean') parsedFeatures.mavis = features.mavis;
     if (Object.keys(parsedFeatures).length > 0) result.features = parsedFeatures;
+    // Older user configs expressed delegation and web search as feature
+    // switches. The tools themselves now carry those capabilities, so migrate
+    // the switch onto the tool selection without widening an explicit list.
+    if (typeof features.delegation === 'boolean') {
+      if (features.delegation) {
+        if (result.tools !== undefined) {
+          const tools = [...result.tools];
+          if (!tools.includes('task')) tools.push('task');
+          if (!tools.includes('task_append')) tools.push('task_append');
+          result.tools = tools;
+        }
+      } else {
+        const tools =
+          result.tools === undefined
+            ? [...AGENT_BUILTIN_TOOL_IDS]
+            : [...result.tools];
+        result.tools = tools.filter(
+          (id) => id !== 'task' && id !== 'task_append',
+        );
+      }
+    }
+    if (typeof features.webSearch === 'boolean') {
+      if (features.webSearch) {
+        if (
+          result.builtinTools !== undefined &&
+          !result.builtinTools.includes('web_search')
+        ) {
+          result.builtinTools = [...result.builtinTools, 'web_search'];
+        }
+      } else {
+        const builtinTools =
+          result.builtinTools === undefined
+            ? [...AGENT_BUILTIN_MCP_TOOL_IDS]
+            : [...result.builtinTools];
+        result.builtinTools = builtinTools.filter((id) => id !== 'web_search');
+      }
+    }
   }
   return result;
 }
@@ -360,8 +387,6 @@ export function resolveAgentCapabilities(
     skills: cloneOptionalArray(override.skills ?? defaults.skills),
     features: {
       mavis: override.features?.mavis ?? defaults.features?.mavis ?? true,
-      delegation: override.features?.delegation ?? defaults.features?.delegation ?? true,
-      webSearch: override.features?.webSearch ?? defaults.features?.webSearch ?? true,
     },
   };
 }
@@ -385,6 +410,16 @@ export function isAgentBuiltinSkillEnabled(
   skillName: AgentBuiltinSkillId,
 ): boolean {
   return capabilities.skills === undefined || capabilities.skills.includes(skillName);
+}
+
+/** Delegation is selected by the `task` tool, not a separate feature switch. */
+export function isAgentDelegationEnabled(capabilities: ResolvedAgentCapabilities): boolean {
+  return isAgentBuiltinToolEnabled(capabilities, 'task');
+}
+
+/** Web search is selected by the `web_search` Builtin Matrix tool. */
+export function isAgentWebSearchEnabled(capabilities: ResolvedAgentCapabilities): boolean {
+  return isAgentBuiltinMcpToolEnabled(capabilities, 'web_search');
 }
 
 function cloneOptionalArray<T>(value: readonly T[] | undefined): T[] | undefined {

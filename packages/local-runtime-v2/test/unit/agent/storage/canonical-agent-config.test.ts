@@ -398,18 +398,16 @@ describe("managed Builtin Agent config", () => {
       config: {
         name: "explore",
         description: "Explore",
-        features: { mavis: false, delegation: false, webSearch: true },
+        features: { mavis: false },
         systemPrompt: "Builtin prompt",
       },
     });
 
-    expect(serialized).toContain(
-      "features:\n  mavis: false\n  delegation: false\n  webSearch: true",
-    );
+    expect(serialized).toContain("features:\n  mavis: false");
     expect(
       parseBuiltinCanonicalAgentMarkdown(serialized, "explore"),
     ).toMatchObject({
-      features: { mavis: false, delegation: false, webSearch: true },
+      features: { mavis: false },
     });
     const custom = parseCanonicalAgentMarkdown(serialized, "explore");
     expect(custom).not.toHaveProperty("features");
@@ -435,7 +433,7 @@ describe("managed Builtin Agent config", () => {
     ).toThrow(
       expect.objectContaining({
         code: "AGENT_CONFIG_INVALID",
-        field: "features.mavis",
+        field: "features",
       }),
     );
   });

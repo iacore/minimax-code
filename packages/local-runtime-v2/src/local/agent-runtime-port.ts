@@ -74,7 +74,7 @@ export function createV2AgentRuntimeManagementPort(input: {
       const tools = profile.capabilityCeiling.tools;
       return (
         profile.capabilityCeiling.features.mavis &&
-        profile.capabilityCeiling.features.delegation &&
+        (tools === undefined || tools.includes("task")) &&
         (tools === undefined || tools.includes("bash"))
       );
     },

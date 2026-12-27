@@ -2268,7 +2268,7 @@ describe("runtime services agent profile composition", () => {
           surfacePrompt: "surface",
           capabilityCeiling: {
             personaEnabled: true,
-            features: { mavis: false, delegation: false, webSearch: false },
+            features: { mavis: false },
           },
           provenance: {
             source: "legacy-read-through",
@@ -4330,7 +4330,7 @@ describe("runtime services primary family execution identity", () => {
       surfacePrompt: "surface",
       capabilityCeiling: {
         personaEnabled: true,
-        features: { mavis: true, delegation: true, webSearch: true },
+        features: { mavis: true },
       },
       provenance: {
         source: "builtin",

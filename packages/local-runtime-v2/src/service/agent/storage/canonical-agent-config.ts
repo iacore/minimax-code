@@ -66,8 +66,6 @@ export interface CanonicalAgentConfig {
 /** Runtime-owned policy written only into the rebuilt `.builtin` mirror. */
 interface BuiltinAgentFeaturePolicy {
   readonly mavis: boolean;
-  readonly delegation: boolean;
-  readonly webSearch: boolean;
 }
 
 /** A parsed `.builtin` file keeps its managed policy outside Custom config. */
@@ -145,7 +143,7 @@ const KNOWN_FIELDS = new Set([
   'x-mavis',
 ]);
 const BUILTIN_KNOWN_FIELDS = new Set([...KNOWN_FIELDS, 'features']);
-const BUILTIN_FEATURE_FIELDS = new Set(['mavis', 'delegation', 'webSearch']);
+const BUILTIN_FEATURE_FIELDS = new Set(['mavis']);
 const KNOWN_MAVIS_FIELDS = new Set([
   'displayName',
   'avatar',
@@ -481,8 +479,6 @@ function serializeAgentConfig(
   if (features) {
     frontmatter.features = {
       mavis: features.mavis,
-      delegation: features.delegation,
-      webSearch: features.webSearch,
     };
   }
   const xMavis = serializeMavis(config.xMavis);
@@ -1057,8 +1053,6 @@ function requiredBuiltinFeaturePolicy(source: Record<string, unknown>): BuiltinA
   }
   return Object.freeze({
     mavis: requiredBoolean(features, 'mavis'),
-    delegation: requiredBoolean(features, 'delegation'),
-    webSearch: requiredBoolean(features, 'webSearch'),
   });
 }
 

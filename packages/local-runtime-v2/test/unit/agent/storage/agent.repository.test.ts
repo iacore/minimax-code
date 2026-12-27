@@ -1016,7 +1016,8 @@ function registerBuiltinCanonicalPublicationTests(): void {
         appMode: "coding" as const,
         capabilities: {
           tools: [],
-          features: { mavis: false, delegation: false, webSearch: false },
+          builtinTools: [],
+          features: { mavis: false },
         },
         memoryEnabled: false,
         cronEnabled: false,
@@ -1166,15 +1167,9 @@ function registerBuiltinCanonicalPublicationTests(): void {
       ),
     );
     expect(rebuiltPolicies).toMatchObject({
-      explore: expect.stringContaining(
-        "features:\n  mavis: false\n  delegation: false\n  webSearch: true",
-      ),
-      worker: expect.stringContaining(
-        "features:\n  mavis: true\n  delegation: false\n  webSearch: true",
-      ),
-      verifier: expect.stringContaining(
-        "features:\n  mavis: false\n  delegation: false\n  webSearch: true",
-      ),
+      explore: expect.stringContaining("features:\n  mavis: false"),
+      worker: expect.stringContaining("features:\n  mavis: true"),
+      verifier: expect.stringContaining("features:\n  mavis: false"),
     });
     expect(resolveModelGroup).toHaveBeenCalledWith({
       previous: {
@@ -1471,7 +1466,7 @@ describe("DrizzleAgentRepository Desktop Agent directory safety", () => {
       repository.writeBuiltinCanonicalConfig("explore", {
         name: "explore",
         description: "Builtin",
-        features: { mavis: false, delegation: false, webSearch: true },
+        features: { mavis: false },
         systemPrompt: "Builtin prompt",
       }),
     ).resolves.toBe("published");

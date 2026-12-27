@@ -27,7 +27,7 @@ describe('BuiltinAgentFiles startup reload', () => {
   const bundled = {
     name: 'explore',
     description: 'Explore repositories',
-    features: { mavis: false, delegation: false, webSearch: true },
+    features: { mavis: false },
     systemPrompt: 'Current bundled body.',
   } as const;
 
@@ -117,7 +117,7 @@ describe('BuiltinAgentFiles corrupted Builtin repair', () => {
   const bundled = {
     name: 'mavis',
     description: 'Mavis',
-    features: { mavis: true, delegation: true, webSearch: true },
+    features: { mavis: true },
     systemPrompt: 'Bundled template.',
   };
 

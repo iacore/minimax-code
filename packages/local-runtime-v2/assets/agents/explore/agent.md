@@ -7,9 +7,8 @@ tools:
   - web_fetch
   - skill
   - save_run_code_script
-builtinTools: []
+builtinTools:
+  - web_search
 features:
   mavis: false
-  delegation: false
-  webSearch: true
 ---

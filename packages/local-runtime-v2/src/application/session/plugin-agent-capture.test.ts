@@ -466,7 +466,7 @@ function profile(
     configSelection: { ...definition.capabilities },
     capabilityCeiling: {
       personaEnabled: true,
-      features: { mavis: true, delegation: false, webSearch: true },
+      features: { mavis: true },
     },
     provenance: { source: 'custom', assetAgentName: exactOwnerName, locale: 'en-US' },
   };

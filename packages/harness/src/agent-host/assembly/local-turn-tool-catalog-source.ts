@@ -269,10 +269,7 @@ function hasValidCapabilityCeiling(
   features: Readonly<Record<string, unknown>>,
 ): boolean {
   return (
-    typeof ceiling.personaEnabled === 'boolean' &&
-    typeof features.mavis === 'boolean' &&
-    typeof features.delegation === 'boolean' &&
-    typeof features.webSearch === 'boolean'
+    typeof ceiling.personaEnabled === 'boolean' && typeof features.mavis === 'boolean'
   );
 }
 
@@ -318,8 +315,6 @@ function toCapabilityCeiling(
     ...(Array.isArray(ceiling.skills) ? { skills: ceiling.skills as never } : {}),
     features: {
       mavis: features.mavis as boolean,
-      delegation: features.delegation as boolean,
-      webSearch: features.webSearch as boolean,
     },
   };
 }

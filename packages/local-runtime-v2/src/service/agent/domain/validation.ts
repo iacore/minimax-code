@@ -2,7 +2,10 @@ import {
   isCanonicalSubagentRole,
   resolveCanonicalSubagentRole,
 } from '@mavis/agent-tools/desktop/subagent-roles';
-import type { ResolvedAgentCapabilities } from '@mavis/config';
+import {
+  AGENT_BUILTIN_TOOL_IDS,
+  type ResolvedAgentCapabilities,
+} from '@mavis/config';
 
 import type {
   AgentProfileRequest,
@@ -149,10 +152,17 @@ export function applyBuiltinSubagentTaskChildCeiling(input: {
   ) {
     return capabilities;
   }
-  if (!capabilities.features.mavis && !capabilities.features.delegation) return capabilities;
+  const hasDelegationTools =
+    capabilities.tools === undefined ||
+    capabilities.tools.includes('task') ||
+    capabilities.tools.includes('task_append');
+  if (!capabilities.features.mavis && !hasDelegationTools) return capabilities;
   return {
     ...capabilities,
-    features: { ...capabilities.features, mavis: false, delegation: false },
+    features: { ...capabilities.features, mavis: false },
+    tools: (capabilities.tools ?? AGENT_BUILTIN_TOOL_IDS).filter(
+      (id) => id !== 'task' && id !== 'task_append',
+    ),
   };
 }
 

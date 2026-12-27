@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-import { resolveAgentCapabilities } from '@mavis/config';
+import { AGENT_BUILTIN_TOOL_IDS, resolveAgentCapabilities } from '@mavis/config';
 import type { PromptReadSnapshot, PromptSnapshotSource } from '@mavis/agent-runtime';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -712,7 +712,7 @@ describe('BuiltinAgentCatalog composition', () => {
       appMode: 'work',
       locale: 'zh-CN',
       promptChannel: 'online',
-      capabilities: resolveAgentCapabilities({ features: { webSearch: true } }),
+      capabilities: resolveAgentCapabilities({ builtinTools: ['web_search'] }),
     });
 
     const citationSection = extractCitationSection(rendered.corePrompt);
@@ -765,7 +765,8 @@ describe('BuiltinAgentCatalog composition', () => {
       promptChannel: 'online' as const,
       capabilities: resolveAgentCapabilities({
         tools: ['bash'],
-        features: { mavis: false, delegation: false, webSearch: false },
+        builtinTools: [],
+        features: { mavis: false },
       }),
     };
 
@@ -826,7 +827,7 @@ describe('BuiltinAgentCatalog localized assets', () => {
     await writeFile(join(root, 'explore', 'system-prompt.md.hbs'), 'System {{features.mavis}}');
     await writeFile(
       join(root, 'explore', 'agent.md'),
-      '---\nfeatures:\n  mavis: true\n  delegation: true\n  webSearch: false\n---\n',
+      '---\nbuiltinTools: []\nfeatures:\n  mavis: true\n---\n',
     );
     await writeFile(
       join(root, 'explore', 'features', 'delegation.md.hbs'),
@@ -1001,7 +1002,8 @@ describe('BuiltinAgentCatalog validation and fallback rendering', () => {
         promptChannel: 'internal',
         capabilities: resolveAgentCapabilities({
           tools: [],
-          features: { mavis: false, delegation: false, webSearch: false },
+          builtinTools: [],
+          features: { mavis: false },
         }),
       }),
     ).resolves.toMatchObject({ corePrompt: 'online', persona: 'Mavis' });
@@ -1010,14 +1012,16 @@ describe('BuiltinAgentCatalog validation and fallback rendering', () => {
       {
         persona: { enabled: true },
         tools: ['read', 'write'] as never,
-        features: { mavis: true, delegation: true, webSearch: true },
+        builtinTools: ['web_search'] as never,
+        features: { mavis: true },
       },
-      { persona: { enabled: false }, features: { delegation: false } },
+      { persona: { enabled: false }, tools: ['read'] as never, builtinTools: [] as never },
     );
     expect(resolved).toMatchObject({
       persona: { enabled: false },
-      tools: ['read', 'write'],
-      features: { mavis: true, delegation: false, webSearch: true },
+      tools: ['read'],
+      builtinTools: [],
+      features: { mavis: true },
     });
     expect(resolveCanonicalCapabilities(undefined, { tools: ['read'] as never }).tools).toEqual([
       'read',
@@ -1153,7 +1157,7 @@ describe('BuiltinAgentCatalog session surfaces', () => {
   it('uses the complete coding template for CLI while preserving capability gates', async () => {
     const catalog = new BuiltinAgentCatalog();
     const capabilities = resolveAgentCapabilities({
-      features: { mavis: true, delegation: true, webSearch: true },
+      features: { mavis: true },
     });
     const common = {
       agentName: 'mavis',
@@ -1175,7 +1179,10 @@ describe('BuiltinAgentCatalog session surfaces', () => {
         surface: 'cli',
         locale: 'en',
         capabilities: resolveAgentCapabilities({
-          features: { mavis: true, delegation: false, webSearch: true },
+          tools: AGENT_BUILTIN_TOOL_IDS.filter(
+            (id) => id !== 'task' && id !== 'task_append',
+          ),
+          features: { mavis: true },
         }),
       }),
     ]);
@@ -1211,7 +1218,7 @@ describe('BuiltinAgentCatalog session surfaces', () => {
         locale: 'en',
         promptChannel: 'online',
         capabilities: resolveAgentCapabilities({
-          features: { mavis: true, delegation: true, webSearch: true },
+          features: { mavis: true },
         }),
         memoryEnabled: false,
         cronEnabled: true,
@@ -1665,11 +1672,11 @@ describe('BuiltinAgentCatalog citation surfaces', () => {
 
 describe('shipped canonical SubAgent definitions', () => {
   it.each(['explore', 'worker', 'verifier'])(
-    'declares WebSearch explicitly for shipped %s',
+    'declares web_search in builtinTools explicitly for shipped %s',
     async (name) => {
       const definition = await new BuiltinAgentCatalog().readDefinition(name);
 
-      expect(definition.capabilityOverride?.features?.webSearch).toBe(true);
+      expect(definition.capabilityOverride?.builtinTools).toContain('web_search');
     },
   );
 });

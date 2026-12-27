@@ -11,6 +11,7 @@ import { SPACE_SKILL_NAME, SPACE_TOOL_NAMES } from '@mavis/agent-tools/space';
 import {
   AGENT_BUILTIN_TOOL_IDS,
   isAgentBuiltinToolEnabled,
+  isAgentWebSearchEnabled,
   type ResolvedAgentCapabilities,
 } from '@mavis/config';
 
@@ -45,6 +46,7 @@ export function filterLocalBuiltinCapabilityTools(
   const capabilityFiltered = tools.filter(
     (tool) =>
       (!MAVIS_CAPABILITY_TOOL_NAMES.includes(tool.def.name) || capabilities.features.mavis) &&
+      (tool.def.name !== 'web_search' || isAgentWebSearchEnabled(capabilities)) &&
       (!configurableToolNames.has(tool.def.name) ||
         isAgentBuiltinToolEnabled(
           capabilities,

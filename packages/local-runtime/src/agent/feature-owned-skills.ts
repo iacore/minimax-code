@@ -1,6 +1,7 @@
 import {
   AGENT_BUILTIN_SKILL_IDS,
   isAgentBuiltinToolEnabled,
+  isAgentWebSearchEnabled,
   type AgentBuiltinSkillId,
   type ResolvedAgentCapabilities,
 } from '@mavis/config';
@@ -58,7 +59,7 @@ function isStandaloneSkillUsable(
     case 'deep-research':
       return (
         hasTools(capabilities, ['read', 'write', 'todowrite']) &&
-        (capabilities.features.webSearch ||
+        (isAgentWebSearchEnabled(capabilities) ||
           isAgentBuiltinToolEnabled(capabilities, 'web_fetch') ||
           isAgentBuiltinToolEnabled(capabilities, 'bash'))
       );
