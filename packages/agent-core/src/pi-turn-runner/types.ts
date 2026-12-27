@@ -312,18 +312,20 @@ export function isRunYieldAbort(reason: unknown): boolean {
 }
 
 /**
- * Boundary classification the runner reports on every steering poll.
- * `mid-turn`: further steps already follow (tool calls or queued follow-ups),
- * so returned messages ride along before the next LLM hop. `exit`: the last
- * step produced no further work and the runner attempts
+ * Interruption point: the point at which a steer can be inserted into a live
+ * Turn. `mid-turn`: further steps already follow (tool calls or queued
+ * follow-ups), so returned messages ride along before the next LLM hop.
+ * `exit`: the last step produced no further work and the runner attempts
  * {@link RunTurnInput.tryBeginClose} as soon as the poll returns nothing —
  * hosts may withhold messages here so the close hands them back to the
  * session instead of extending a finished answer.
  */
+export type InterruptionPoint = 'mid-turn' | 'exit';
+
 export interface SteeringPollContext {
   /** All messages from this poll will be sent together after interrupting a generation. */
   readonly resendBatch?: boolean;
-  readonly boundary: 'mid-turn' | 'exit';
+  readonly interruptionPoint: InterruptionPoint;
   /**
    * The host closed this Turn's ordinary work: the poll must not wait for
    * more work to arrive, and user steering stays for the session.

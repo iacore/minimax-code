@@ -3321,7 +3321,7 @@ describe('LocalRuntimeTurnExecutor exit-boundary steering', () => {
         session: { ...base.session, parentSessionId: child ? 'parent' : undefined },
         assembly: { ...base.assembly, tools: hasTool ? [ptcChildTool('send_to_user')] : [] },
       });
-      const text = JSON.stringify(await captured?.getSteeringMessages?.({ boundary: 'mid-turn' }));
+      const text = JSON.stringify(await captured?.getSteeringMessages?.({ interruptionPoint: 'mid-turn' }));
       if (useSendToUser) expect(text).toContain('<system-reminder>First use send_to_user');
       else expect(text).not.toContain('<system-reminder>');
     },
@@ -3337,7 +3337,7 @@ describe('LocalRuntimeTurnExecutor exit-boundary steering', () => {
       ...base,
       assembly: { ...base.assembly, tools: [ptcChildTool('send_to_user')] },
     });
-    const text = JSON.stringify(await captured?.getSteeringMessages?.({ boundary: 'mid-turn' }));
+    const text = JSON.stringify(await captured?.getSteeringMessages?.({ interruptionPoint: 'mid-turn' }));
     expect(text.match(/<system-reminder>First use send_to_user/g)).toHaveLength(1);
   });
 
@@ -3351,7 +3351,7 @@ describe('LocalRuntimeTurnExecutor exit-boundary steering', () => {
       last,
     ]);
 
-    await expect(captured?.getSteeringMessages?.({ boundary: 'exit' })).resolves.toEqual([
+    await expect(captured?.getSteeringMessages?.({ interruptionPoint: 'exit' })).resolves.toEqual([
       expect.objectContaining({
         role: 'user',
         content: [{ type: 'text', text: 'machine delivery' }],
@@ -3372,7 +3372,7 @@ describe('LocalRuntimeTurnExecutor exit-boundary steering', () => {
       last,
     ]);
 
-    await expect(captured?.getSteeringMessages?.({ boundary: 'exit' })).resolves.toEqual([]);
+    await expect(captured?.getSteeringMessages?.({ interruptionPoint: 'exit' })).resolves.toEqual([]);
     expect(restoreSteering).toHaveBeenCalledWith([first, last]);
     expect(ackSteering).not.toHaveBeenCalled();
     expect(onSteeringConsumed).not.toHaveBeenCalled();
@@ -3383,7 +3383,7 @@ describe('LocalRuntimeTurnExecutor exit-boundary steering', () => {
     const last = machineSteer('c1', 'machine delivery');
     const { captured, onSteeringConsumed, restoreSteering } = await runWithSteering([first, last]);
 
-    await expect(captured?.getSteeringMessages?.({ boundary: 'mid-turn' })).resolves.toEqual([
+    await expect(captured?.getSteeringMessages?.({ interruptionPoint: 'mid-turn' })).resolves.toEqual([
       expect.objectContaining({
         content: [
           {
@@ -3595,7 +3595,7 @@ describe('LocalRuntimeTurnExecutor live message recovery', () => {
         },
       }),
     );
-    const result = await captured?.getSteeringMessages?.({ boundary: 'mid-turn' });
+    const result = await captured?.getSteeringMessages?.({ interruptionPoint: 'mid-turn' });
     expect(result).toHaveLength(3);
     // Outside Bunny's main conversation a steered message stays a plain user message.
     expect(JSON.stringify(result)).not.toContain('<system-reminder>');
@@ -3642,7 +3642,7 @@ describe('LocalRuntimeTurnExecutor live message recovery', () => {
         },
       }),
     );
-    await expect(captured?.getSteeringMessages?.({ boundary: 'mid-turn' })).rejects.toThrow(
+    await expect(captured?.getSteeringMessages?.({ interruptionPoint: 'mid-turn' })).rejects.toThrow(
       'B failed',
     );
     expect(ackSteering).not.toHaveBeenCalled();
@@ -6726,9 +6726,9 @@ describe('child Bash continuation ownership', () => {
     const createChildBashLifecycle = vi.fn(() => ({ poll, close, hasPending: async () => true }));
     const started = vi.fn();
     const config = options(async (run) => {
-      expect(await run.getSteeringMessages?.({ boundary: 'mid-turn' })).toEqual([]);
+      expect(await run.getSteeringMessages?.({ interruptionPoint: 'mid-turn' })).toEqual([]);
       started();
-      const messages = await run.getSteeringMessages?.({ boundary: 'exit' });
+      const messages = await run.getSteeringMessages?.({ interruptionPoint: 'exit' });
       expect(JSON.stringify(messages)).toContain('bash finished');
       expect(run.turnId).toBe(input.lease.turnId);
       await run.eventWriter.pushRuntime(terminalEvent(RuntimeEventStatus.COMPLETED));
@@ -6784,7 +6784,7 @@ describe('child Bash continuation ownership', () => {
     const createChildBashLifecycle = vi.fn();
     await new LocalRuntimeTurnExecutor({
       ...options(async (run) => {
-        await run.getSteeringMessages?.({ boundary: 'exit' });
+        await run.getSteeringMessages?.({ interruptionPoint: 'exit' });
         await run.eventWriter.pushRuntime(terminalEvent(RuntimeEventStatus.COMPLETED));
       }),
       createChildBashLifecycle,

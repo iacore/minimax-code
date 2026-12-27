@@ -207,6 +207,7 @@ export type {
   RunTurnStartMode,
   RunTurnWake,
   RuntimeEvent,
+  InterruptionPoint,
   SteeringPollContext,
   TurnEventReporter,
   TurnVisibleTextMark,

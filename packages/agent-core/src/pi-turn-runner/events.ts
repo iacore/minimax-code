@@ -590,18 +590,20 @@ export function subscribeEvents(
         // A preempted step produced nothing, so it finished no answer: the
         // user steering that caused it must join the resend, not wait for a
         // next Turn. Closed work or a stopping prompt falls through to a close.
-        const boundary =
+        const interruptionPoint =
           !workClosed && (resending || hasToolCalls || agent.hasQueuedMessages())
             ? 'mid-turn'
             : 'exit';
         const steering = [
           ...((await turn.input.getSteeringMessages?.(
-            workClosed ? { boundary, workClosed } : { boundary, resendBatch: resending },
+            workClosed
+              ? { interruptionPoint, workClosed }
+              : { interruptionPoint, resendBatch: resending },
           )) ?? []),
         ];
         if (
           resending &&
-          boundary === 'mid-turn' &&
+          interruptionPoint === 'mid-turn' &&
           (await turn.input.shouldStopAfterSteering?.()) !== true
         ) {
           try {
@@ -693,10 +695,10 @@ export function subscribeEvents(
           continuationsClosed = true;
           return;
         }
-        const boundary = !workClosed && agent.hasQueuedMessages() ? 'mid-turn' : 'exit';
+        const interruptionPoint = !workClosed && agent.hasQueuedMessages() ? 'mid-turn' : 'exit';
         const steering = [
           ...((await turn.input.getSteeringMessages?.(
-            workClosed ? { boundary, workClosed } : { boundary },
+            workClosed ? { interruptionPoint, workClosed } : { interruptionPoint },
           )) ?? []),
         ];
         if (steering.length > 0) {

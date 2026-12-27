@@ -36,7 +36,7 @@ export function waitsForChildBash(
   continuation: Pick<LocalRuntimeTurnRunnerInput, 'shouldStopAfterSteering'>,
 ): boolean {
   return (
-    context?.boundary === 'exit' &&
+    context?.interruptionPoint === 'exit' &&
     context.workClosed !== true &&
     messageCount === 0 &&
     !continuation.shouldStopAfterSteering?.()
@@ -90,7 +90,7 @@ export function createContinuationControl(
       // steering never extends a finished answer. It stays unconsumed so the
       // close that follows an empty poll requeues it as a fresh query, while
       // non-user producers keep injecting into the current turn.
-      const deferUserProducers = context?.boundary === 'exit';
+      const deferUserProducers = context?.interruptionPoint === 'exit';
       const prepared: PiAgentMessage[] = [];
       const replyTargets: ReturnType<typeof toPiUserMessage>[] = [];
       let batched = context?.resendBatch === true;
@@ -595,8 +595,8 @@ export async function resolveChildBashSteeringContext(
   context: SteeringPollContext | undefined,
   childBash: { hasPending(): Promise<boolean> } | undefined,
 ): Promise<SteeringPollContext | undefined> {
-  if (context?.boundary === 'exit' && !context.workClosed && (await childBash?.hasPending())) {
-    return { boundary: 'mid-turn' };
+  if (context?.interruptionPoint === 'exit' && !context.workClosed && (await childBash?.hasPending())) {
+    return { interruptionPoint: 'mid-turn' };
   }
   return context;
 }
