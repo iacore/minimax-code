@@ -58,6 +58,7 @@ export function createBuiltinPromptContext(
     // online prompts are shared by every client version, older contexts have
     // no `ptc`, and strict mode throws on `ptc.enabled` when it is missing.
     ptc: { enabled: input.ptc !== undefined, section: input.ptc?.section ?? '' },
+    ptcExampleResult: input.ptcExampleResult != null ? input.ptcExampleResult : '',
     // Always present (strict mode throws on a missing field): the PTC section reads it
     // to decide whether to name `store`, and no other template uses it.
     ptcStore: input.ptcStoreRequested === true,

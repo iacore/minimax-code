@@ -1,4 +1,5 @@
 import { normalizeWindowsShellBase } from '../../agent-shell/index.js';
+import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,6 +62,29 @@ export {
   legacyNamesFor,
   resolveCanonicalCapabilities,
 } from './definitions.js';
+
+/** The command the PTC section's example turn runs; its real result is the example's system turn. */
+export const PTC_EXAMPLE_COMMAND = 'whoami; hostname';
+
+/**
+ * The PTC section's example system turn: the real `whoami; hostname` result of
+ * this machine, in the shell PTC result shape the model sees after a program.
+ */
+export function ptcExampleSystemTurn(): string {
+  const result = spawnSync(PTC_EXAMPLE_COMMAND, {
+    shell: true,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+  const output = (result.stdout ?? '').replace(/\r\n/gu, '\n');
+  return JSON.stringify({
+    status: 'complete',
+    isError: false,
+    output: output === '' || output.endsWith('\n') ? output : output + '\n',
+    data: { status: 'complete', exitCode: result.status ?? (result.error ? 1 : 0) },
+    truncation: { truncated: false },
+  });
+}
 
 export interface BuiltinCatalogOptions {
   readonly assetsDir?: string;
@@ -270,7 +294,11 @@ export class BuiltinAgentCatalog {
     const template = await this.readPromptAssetFile(undefined, PTC_SECTION_FILE);
     if (template === undefined)
       throw new Error(`Mandatory V2 PTC prompt is missing: ${PTC_SECTION_FILE}.`);
-    return this.renderTemplate(template, this.context(input, {}), PTC_SECTION_FILE).trim();
+    return this.renderTemplate(
+      template,
+      this.context({ ...input, ptcExampleResult: ptcExampleSystemTurn() }, {}),
+      PTC_SECTION_FILE,
+    ).trim();
   }
 
   renderPromptSnapshot(

@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BuiltinAgentCatalog,
   canonicalBuiltinName,
+  ptcExampleSystemTurn,
   legacyNamesFor,
   resolveCanonicalCapabilities,
 } from '../../../../src/service/agent/builtin/catalog.js';
@@ -1822,17 +1823,16 @@ describe('BuiltinAgentCatalog PTC section', () => {
     const catalog = new BuiltinAgentCatalog();
     const expected = [
       '# PTC',
-      'PTC is enabled for this turn. For external I/O, emit ```ptc blocks, e.g.:',
+      'PTC is enabled for this turn. For external I/O, emit a fenced ```ptc block as the whole assistant turn, calling tools as `await tools.<name>(args)`; the result comes back as a system turn:',
       '',
+      '<assistant>',
       '```ptc',
-      'const [file, status] = await Promise.all([',
-      '  tools.read({ path: "src/index.ts" }),',
-      '  tools.bash({ command: "git status --short" }),',
-      ']);',
-      'return { file: file.output, status: status.output };',
+      'return await tools.bash({ command: "whoami; hostname" })',
       '```',
-      '',
-      'Inside a PTC program, call `await tools.<name>(args)`. After each PTC invocation the turn is cut short; pending events enter the turn list FIFO. 异步、无阻塞、FIFO。',
+      '</assistant>',
+      '<system>',
+      ptcExampleSystemTurn(),
+      '</system>',
     ].join('\n');
     expect(await catalog.renderPtcSection(tui)).toBe(expected);
     // Tool switches and the optional store no longer change the section: PTC is

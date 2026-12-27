@@ -45,6 +45,8 @@ export interface BuiltinRenderInput {
   readonly ptc?: BuiltinPtcRender;
   /** `beta.ptcStore`: the PTC section's store line is rendered only when true. */
   readonly ptcStoreRequested?: boolean;
+  /** The PTC section example's system turn; renderPtcSection fills the live result. */
+  readonly ptcExampleResult?: string;
 }
 
 /** One built-in Agent's own prompt parts, before the shared base layers are appended. */

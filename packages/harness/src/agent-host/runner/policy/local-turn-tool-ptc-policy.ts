@@ -89,8 +89,8 @@ export function isPtcDirectTool(tool: RuntimeTool): boolean {
  * quoting advice, and "shell commands" in PROMISE_ALL_SCHEDULING
  * (runner/ptc/run-code-tool.ts, runCodeDescription). A model may follow them,
  * call tools.bash, get it rejected and spend one more step; nothing breaks.
- * The PTC section (_v2/PTC_TOOL_CALLS.md.hbs) is PTC-only and names no
- * individual tool; the run_code description does not filter bash either.
+ * The PTC section (_v2/PTC_TOOL_CALLS.md.hbs) is PTC-only; its example
+ * names only `tools.bash` as illustration, never this Turn's catalog.
  *
  * Not handled because it only appears for a Custom Agent without bash in a
  * direct conversation; the built-in Agents (mavis, worker, verifier,

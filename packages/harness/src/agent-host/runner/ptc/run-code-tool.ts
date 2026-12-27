@@ -749,7 +749,6 @@ function hostStatusSummary(
   for (const fact of result.details.retained_facts) {
     summaries.push(...factSummary(fact, { toolNames, failures }));
   }
-  summaries.push(...returnValueSummary(result));
   return summaries;
 }
 
@@ -871,26 +870,6 @@ function childFailureSummary(
   if (message === undefined) return `${child}.`;
   const excerpt = Array.from(message).slice(0, FAILURE_EXCERPT_CHARS).join('');
   return `${child}; tool message: ${JSON.stringify(excerpt)}.`;
-}
-
-/** Paths are guest-built strings; keep each one short and on one line. */
-const MAX_DROPPED_PATH_CHARS = 200;
-
-function returnValueSummary(
-  result: Awaited<ReturnType<typeof executePtcGuest>>,
-): readonly string[] {
-  if (result.status !== 'completed' || !result.droppedUndefinedCount) return [];
-  const paths = (result.droppedUndefinedPaths ?? []).slice(0, 5).map((path) =>
-    Array.from(path)
-      .slice(0, MAX_DROPPED_PATH_CHARS)
-      .join('')
-      .replace(/[\u0000-\u001f\u2028\u2029]/g, (character) =>
-        JSON.stringify(character).slice(1, -1),
-      ),
-  );
-  return paths.length > 0
-    ? [`PTC return value dropped undefined fields: ${paths.join(', ')} (up to 5 listed).`]
-    : [];
 }
 
 function supplementalFactSummary(
