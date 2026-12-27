@@ -5,8 +5,9 @@ import {
   resetMockEnvironment,
 } from "../../packages/shared/src/effect-environment.js";
 
-installMockEnvironment();
-
-afterAll(() => {
-  resetMockEnvironment();
-});
+if (process.env.MCODE_VIRTUAL_TEST_ENV === "1") {
+  installMockEnvironment();
+  afterAll(() => {
+    resetMockEnvironment();
+  });
+}
