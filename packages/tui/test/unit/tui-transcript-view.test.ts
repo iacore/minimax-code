@@ -2267,6 +2267,37 @@ describe('TranscriptView', () => {
     expect(plain().join('\n')).toContain('42 earlier steps folded');
   });
 
+  it('finalizes the last execution step once the turn settles', () => {
+    const cells = [
+      createTranscriptCell({
+        id: 'user-1',
+        turnId: 'turn-1',
+        kind: 'user',
+        status: 'succeeded',
+        content: 'Run the command',
+        createdAtMs: 1,
+      }),
+      createTranscriptCell({
+        id: 'tool-1',
+        turnId: 'turn-1',
+        kind: 'tool',
+        status: 'succeeded',
+        title: 'bash',
+        content: 'done',
+        createdAtMs: 2,
+      }),
+    ];
+    let settled = false;
+    const view = new TranscriptView(() => cells, { turnSettled: () => settled });
+
+    const live = view.render(80);
+    expect(view.getStableRowCount()).toBeLessThan(live.length);
+
+    settled = true;
+    const final = view.render(80);
+    expect(view.getStableRowCount()).toBe(final.length);
+  });
+
   it('renders Todo progress as a compact read-only checklist', () => {
     const view = new TranscriptView(() => [
       createTranscriptCell({

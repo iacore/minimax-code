@@ -92,10 +92,12 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     createTuiChatControllerComposition(options);
   const transcript = new TranscriptStore();
   const transcriptVisibility = new TranscriptVisibilityProjection(transcript);
+  let activeTurnIdForTranscript = (): string | undefined => undefined;
   const transcriptView = new TranscriptView(transcriptVisibility, {
     displayModes: new TranscriptPresentationController(),
     workspaceDir: options.workspaceDir,
     appendOnly: () => renderer.mode === 'regular',
+    turnSettled: () => activeTurnIdForTranscript() === undefined,
     // Trailing frame for a streaming reply whose presentation is being paced.
     requestRender: () => (started && !stopped ? tui.requestRender() : undefined),
   });
@@ -185,6 +187,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     prepareCreatedSession: (session): Promise<void> =>
       featureFlow.applyDefaultAdvisor(session.sessionId),
   });
+  activeTurnIdForTranscript = () => controller.snapshot().activeTurnId;
   controller.subscribe(() => {
     const snapshot = controller.snapshot();
     if (stopped) return;

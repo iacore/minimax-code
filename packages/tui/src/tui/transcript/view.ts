@@ -82,6 +82,7 @@ export class TranscriptView implements Component {
         sourceRevision?: number;
         presentationRevision: number;
         appendOnly: boolean;
+        turnSettled: boolean;
         stableRows: number;
       }
     | undefined;
@@ -105,6 +106,7 @@ export class TranscriptView implements Component {
   private readonly displayModes: TranscriptDisplayModeResolver;
   private readonly workspaceDir: string;
   private readonly appendOnly: () => boolean;
+  private readonly turnSettled: () => boolean;
   private readonly retainedRows: { readonly high: number; readonly low: number };
   private stableRows = 0;
   /** First cell kept after trimming final rows in append-only mode. */
@@ -141,6 +143,8 @@ export class TranscriptView implements Component {
        * cannot be edited. Its projection must only grow at the end.
        */
       appendOnly?: () => boolean;
+      /** Whether no turn is active, so the last execution step's connector is final. */
+      turnSettled?: () => boolean;
       /** Final-row bounds for trimming append-only output; defaults suit a terminal session. */
       retainedRows?: { readonly high: number; readonly low: number };
       /**
@@ -157,6 +161,7 @@ export class TranscriptView implements Component {
       ? new StreamingPresentationPacer(options.requestRender, options.streamingPresentationClock)
       : undefined;
     this.appendOnly = options.appendOnly ?? (() => false);
+    this.turnSettled = options.turnSettled ?? (() => false);
     this.retainedRows = options.retainedRows ?? APPEND_ONLY_RETAINED_ROWS;
     this.displayModes = options.displayModes ?? new TranscriptPresentationController();
     this.workspaceDir = options.workspaceDir ?? process.cwd();
@@ -222,6 +227,7 @@ export class TranscriptView implements Component {
     }
     const presentationRevision = this.displayModes.revision;
     const appendOnly = this.appendOnly();
+    const turnSettled = this.turnSettled();
     const canTrimPreviouslyRendered =
       appendOnly &&
       this.previousAppendOnly &&
@@ -236,6 +242,7 @@ export class TranscriptView implements Component {
       this.frameCache.sourceRevision === sourceRevision &&
       this.frameCache.presentationRevision === presentationRevision &&
       this.frameCache.appendOnly === appendOnly &&
+      this.frameCache.turnSettled === turnSettled &&
       this.frameCache.width === normalizedWidth &&
       !canTrimPreviouslyRendered
     ) {
@@ -261,8 +268,8 @@ export class TranscriptView implements Component {
     const frameSignature = `${presentationRevision}\u001C${
       projection.hiddenTurns
     }\u001C${appendOnly ? 'append' : 'window'}\u001C${
-      this.trimmedBeforeCellId ?? ''
-    }\u001C${unitSignatures.join('\u001F')}`;
+      turnSettled ? 'settled' : 'live'
+    }\u001C${this.trimmedBeforeCellId ?? ''}\u001C${unitSignatures.join('\u001F')}`;
     if (
       this.frameCache?.width === normalizedWidth &&
       this.frameCache.signature === frameSignature &&
@@ -302,7 +309,7 @@ export class TranscriptView implements Component {
       unitRowStarts.push(rowsStart);
       lines.push(...rendered);
       if (frontierOpen) {
-        const finalRows = this.finalRowCount(unit, next, rendered.length);
+        const finalRows = this.finalRowCount(unit, next, rendered.length, turnSettled);
         if (finalRows >= rendered.length) {
           stableRows = lines.length;
           stableUnits.push({ key, signature: unitFrameSignature });
@@ -381,6 +388,7 @@ export class TranscriptView implements Component {
           sourceRevision,
           presentationRevision,
           appendOnly,
+          turnSettled,
           stableRows,
         };
     this.previousStableUnits = appendOnly ? renderedStableUnits : [];
@@ -429,6 +437,7 @@ export class TranscriptView implements Component {
     unit: TranscriptRenderUnit,
     next: TranscriptRenderUnit | undefined,
     renderedRows: number,
+    turnSettled: boolean,
   ): number {
     if (isPendingSteerUnit(unit)) return 0;
     // A PTC child left running under a settled program renders as interrupted,
@@ -447,8 +456,9 @@ export class TranscriptView implements Component {
       }
       return 0;
     }
-    // The last execution step's connector and rail change when the next step arrives.
-    if (!next && cells.some(isExecutionCell)) return 0;
+    // The last execution step's connector and rail change when the next step arrives,
+    // unless the turn has settled and no next step can arrive.
+    if (!next && cells.some(isExecutionCell)) return turnSettled ? renderedRows : 0;
     return renderedRows;
   }
 
