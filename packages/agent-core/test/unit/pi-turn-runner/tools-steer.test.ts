@@ -54,6 +54,36 @@ describe('interruptOnSteer tool wrapper', () => {
     finish({ tool_name: 'run_code', text: 'late', content: [] });
   });
 
+  it('interrupts a running tool when steering replaces the wake signal during subscription', async () => {
+    let pending = false;
+    let wake = new AbortController();
+    let admitted = false;
+    const steering = {
+      pending: () => pending,
+      changed: () => {
+        if (!admitted) {
+          // Admit the steer exactly while the race is reading the wake signal:
+          // the old controller aborts and a fresh one replaces it.
+          admitted = true;
+          pending = true;
+          const old = wake;
+          wake = new AbortController();
+          old.abort();
+          return wake.signal;
+        }
+        return wake.signal;
+      },
+    };
+    const work = new Promise(() => {});
+    const execute = vi.fn(() => work);
+    const tool = newRuntimeTool(
+      boundTool('run_code', execute),
+      { sessionId: 's1', turnId: 't1', userSteering: steering },
+    );
+    const result = await tool.execute('tc1', {}, undefined);
+    expect(textOf(result)).toContain('interrupted');
+  });
+
   it('returns the tool result normally without steering', async () => {
     const wake = new AbortController();
     const execute = vi.fn(async () => ({

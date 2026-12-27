@@ -58,10 +58,23 @@ export function raceToolAgainstSteering<T>(
     };
     const watch = () => {
       if (settled) return;
+      // Read the current wake signal before checking: a steer admitted in
+      // between replaces the controller and aborts the old one, so a listener
+      // attached to the new signal would never see that wake.
       const signal = steering.changed();
-      if (!signal || signal.aborted) return;
       watched = signal;
+      if (check()) {
+        watched = undefined;
+        return;
+      }
+      if (!signal || signal.aborted) return;
       signal.addEventListener('abort', onWake, { once: true });
+      // A steer admitted between the check and the subscription already
+      // aborted/replaced the signal; check again so it cannot be missed.
+      if (check()) {
+        signal.removeEventListener('abort', onWake);
+        watched = undefined;
+      }
     };
     if (!check()) watch();
     work.then(finish, fail);

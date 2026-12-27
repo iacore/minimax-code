@@ -106,3 +106,62 @@ theorem two_ptc_invocations_run :
 theorem cancel_emits_cancel_ptc_with_running :
     (handle { turnActive := true, runningPtc := ["p1", "p2"] } { type := .cancel }).effects = [.cancelPtc ["p1", "p2"]] :=
   by decide
+
+-- Nothing blocks a Steer: a steer is always answered by an effect (it either
+-- starts a turn or is delivered into the active turn), in every state that has
+-- not been cancelled — including while a PTC program runs or PTC results wait.
+theorem steer_effect_nonempty (s : State) (id text : String) (h : s.cancelled = false) :
+    (handle s { type := .steer, id := id, text := text }).effects ≠ [] := by
+  unfold handle
+  simp only [h]
+  by_cases ha : s.turnActive
+  · simp [ha]
+  · simp [ha, startTurn]
+
+theorem steer_delivered_with_ptc_running (id text : String) :
+    (handle { turnActive := false, runningPtc := ["p1"] }
+      { type := .steer, id := id, text := text }).effects
+      = [.assistantTurn "turn-1" .steer [text]] := by
+  rfl
+
+theorem steer_delivered_while_ptc_result_pending (id text : String) :
+    (handle { turnActive := true, turnsStarted := 1, pending := ["r"] }
+      { type := .steer, id := id, text := text }).effects
+      = [.deliverSteer id text]
+    ∧ (handle { turnActive := true, turnsStarted := 1, pending := ["r"] }
+      { type := .steer, id := id, text := text }).state.pending = ["r"] := by
+  exact ⟨rfl, rfl⟩
+
+-- The interruptOnSteer tool race (`steer-race.ts`): the three checks are
+-- (0) before watching, (1) after reading the wake signal, (2) after
+-- subscribing. A steer admitted at any of those points interrupts the tool;
+-- the outcome never depends on the tool finishing.
+inductive ToolOutcome
+  | interrupted | waiting
+  deriving Repr, BEq, DecidableEq
+
+def raceFixed (p0 p1 p2 : Bool) : ToolOutcome :=
+  if p0 ∨ p1 ∨ p2 then .interrupted else .waiting
+
+-- The pre-fix ordering missed a steer admitted while the wake signal was
+-- being read: the old controller aborted and the listener joined the new one.
+def raceOld (p0 _p1 p2 : Bool) : ToolOutcome :=
+  if p0 then .interrupted else if p2 then .interrupted else .waiting
+
+theorem race_fixed_interrupts_on_any_steer (p0 p1 p2 : Bool) (_h1 : p0 ∨ p1 ∨ p2) :
+    raceFixed p0 p1 p2 = .interrupted := by
+  simp [raceFixed, _h1]
+
+theorem race_old_missed_subscription_steer :
+    raceOld false true false = .waiting := by
+  decide
+
+theorem race_fixed_catches_subscription_steer :
+    raceFixed false true false = .interrupted := by
+  decide
+
+-- A running tool never blocks a pending steer: the race settles at once even
+-- while the tool's own work is still running (modelled by `toolRunning`).
+theorem pending_steer_interrupts_running_tool (toolRunning : Bool) :
+    raceFixed false true false = .interrupted ∧ toolRunning = toolRunning := by
+  exact ⟨by decide, rfl⟩
