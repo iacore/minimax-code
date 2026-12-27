@@ -1,5 +1,5 @@
 import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 
 // Single definition of the full verification pipeline. GitHub CI runs `bun run verify`
@@ -45,19 +45,32 @@ const steps = [
   // Compiler inputs are identical across the matrix. One Linux job runs this;
   // all platforms still build and validate native artifacts on their own platform.
   { name: "typecheck", script: "typecheck", fullOnly: true },
-  { name: "build", script: "build", windows: true },
-  { name: "check:standalone", script: "check:standalone", windows: true },
-  { name: "test:artifact", script: "test:artifact", windows: true },
+  {
+    name: "build",
+    script: "build",
+    windows: true,
+    // Preserve fail-fast: lint and type errors stop before compilation.
+    dependsOn: [
+      "check:source",
+      "check:tsconfig",
+      "export source preview",
+      "test:release-tools",
+      "lint:tui",
+      "typecheck",
+    ],
+  },
+  { name: "check:standalone", script: "check:standalone", windows: true, dependsOn: ["build"] },
+  { name: "test:artifact", script: "test:artifact", windows: true, dependsOn: ["build"] },
   { name: "test:capabilities", script: "test:capabilities" },
   // The SDK is outside the CLI compiler graph; its type check is small enough to
   // run in every Linux/macOS profile.
   { name: "typecheck:code-sdk", script: "typecheck:code-sdk" },
   // The SDK cancels `mcode` with POSIX signals; Windows only supports a hard kill.
   { name: "test:code-sdk", script: "test:code-sdk", platforms: ["darwin", "linux"] },
-  { name: "test:windows", script: "test:windows", platforms: ["win32"], windows: true },
+  { name: "test:windows", script: "test:windows", platforms: ["win32"], windows: true, dependsOn: ["build"] },
   { name: "test:status-contract", script: "test:status-contract" },
-  { name: "test:smoke", script: "test:smoke" },
-  { name: "test:byok", script: "test:byok" },
+  { name: "test:smoke", script: "test:smoke", dependsOn: ["build"] },
+  { name: "test:byok", script: "test:byok", dependsOn: ["build"] },
   // The permission facade uses POSIX process and filesystem semantics.
   {
     name: "test:policy",
@@ -94,38 +107,55 @@ if (listOnly) {
   process.exit(0);
 }
 
-function spawn(command, options = {}) {
+function commandFor(step) {
+  if (!step.script) return [process.execPath, ...step.command];
+  const execPath = Bun.env.npm_execpath;
+  if (execPath && /\.[cm]?js$/u.test(execPath))
+    return [process.execPath, execPath, "run", step.script];
+  return [process.execPath, "run", step.script];
+}
+
+async function execute(step) {
+  const startedAt = performance.now();
   try {
-    const result = Bun.spawnSync(command, {
+    const child = Bun.spawn(commandFor(step), {
       cwd: root,
-      stdin: options.inherit ? "inherit" : undefined,
-      stdout: options.inherit ? "inherit" : "pipe",
-      stderr: options.inherit ? "inherit" : "pipe",
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
     });
-    return { status: result.exitCode, signal: result.signalCode ?? null, error: undefined };
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    return {
+      status: exitCode,
+      signal: child.signalCode ?? null,
+      error: undefined,
+      stdout,
+      stderr,
+      durationMs: Math.round(performance.now() - startedAt),
+    };
   } catch (error) {
-    return { status: null, signal: null, error };
+    return {
+      status: null,
+      signal: null,
+      error,
+      stdout: "",
+      stderr: "",
+      durationMs: Math.round(performance.now() - startedAt),
+    };
   }
 }
 
-function runScript(name) {
-  const execPath = Bun.env.npm_execpath;
-  if (execPath && /\.[cm]?js$/u.test(execPath))
-    return spawn([process.execPath, execPath, "run", name], { inherit: true });
-  return spawn([process.execPath, "run", name], { inherit: true });
-}
-
-function run(step) {
+function printGateOutput(step, result) {
   const group = Boolean(Bun.env.GITHUB_ACTIONS);
   if (group) console.log(`::group::${step.name}`);
   else console.log(`\n=== ${step.name} ===`);
-  try {
-    return step.script
-      ? runScript(step.script)
-      : spawn([process.execPath, ...step.command], { inherit: true });
-  } finally {
-    if (group) console.log("::endgroup::");
-  }
+  if (result.stdout) process.stdout.write(result.stdout);
+  if (result.stderr) process.stderr.write(result.stderr);
+  if (group) console.log("::endgroup::");
 }
 
 const started = performance.now();
@@ -162,14 +192,21 @@ const report = {
   })),
 };
 const reportDir = Bun.env.MCODE_VERIFY_REPORT_DIR;
-async function saveReport() {
+let saveCounter = 0;
+let saveChain = Promise.resolve();
+function saveReport() {
   report.durationMs = Math.round(performance.now() - started);
-  if (!reportDir) return;
-  mkdirSync(reportDir, { recursive: true });
-  const target = path.join(reportDir, "verification.json");
-  // Keep the last complete JSON readable even if the runner is interrupted.
-  await Bun.write(`${target}.tmp`, `${JSON.stringify(report, null, 2)}\n`);
-  renameSync(`${target}.tmp`, target);
+  if (!reportDir) return Promise.resolve();
+  const snapshot = `${JSON.stringify(report, null, 2)}\n`;
+  saveChain = saveChain.then(async () => {
+    mkdirSync(reportDir, { recursive: true });
+    const target = path.join(reportDir, "verification.json");
+    // Keep the last complete JSON readable even if the runner is interrupted.
+    const temp = `${target}.${process.pid}.${++saveCounter}.tmp`;
+    await Bun.write(temp, snapshot);
+    renameSync(temp, target);
+  });
+  return saveChain;
 }
 function summary() {
   return [
@@ -202,25 +239,71 @@ function summary() {
 let failed;
 try {
   await saveReport();
-  for (const step of planned) {
-    const gate = report.gates.find((entry) => entry.name === step.name);
-    gate.status = "RUNNING";
-    await saveReport();
-    const gateStarted = performance.now();
-    const result = run(step);
-    gate.durationMs = Math.round(performance.now() - gateStarted);
-    gate.exitCode = result.status;
-    gate.signal = result.signal;
-    gate.errorCode = result.error ? (result.error.code ?? "SPAWN_ERROR") : null;
-    gate.status = result.status === 0 && !result.error ? "PASS" : "FAIL";
-    console.log(
-      `${step.name}: ${gate.status} (${(gate.durationMs / 1000).toFixed(1)}s)`,
-    );
-    await saveReport();
-    if (gate.status === "FAIL") {
-      failed = step.name;
-      break;
+  const plannedNames = new Set(planned.map((step) => step.name));
+  const gateByName = new Map(report.gates.map((gate) => [gate.name, gate]));
+  const dependencies = new Map(
+    planned.map((step) => [
+      step.name,
+      (step.dependsOn ?? []).filter((name) => plannedNames.has(name)),
+    ]),
+  );
+  const concurrency = Math.max(
+    1,
+    Number.parseInt(Bun.env.MCODE_VERIFY_JOBS ?? "", 10) ||
+      availableParallelism() ||
+      4,
+  );
+  const startedNames = new Set();
+  const finishedNames = new Set();
+  const running = new Map();
+
+  const launch = (step) => {
+    const gate = gateByName.get(step.name);
+    const task = (async () => {
+      const result = await execute(step);
+      gate.durationMs = result.durationMs;
+      gate.exitCode = result.status;
+      gate.signal = result.signal;
+      gate.errorCode = result.error ? (result.error.code ?? "SPAWN_ERROR") : null;
+      gate.status = result.status === 0 && !result.error ? "PASS" : "FAIL";
+      printGateOutput(step, result);
+      console.log(
+        `${step.name}: ${gate.status} (${(gate.durationMs / 1000).toFixed(1)}s)`,
+      );
+      finishedNames.add(step.name);
+      if (gate.status === "FAIL" && failed === undefined) failed = step.name;
+      await saveReport();
+    })();
+    const tracked = task.finally(() => {
+      running.delete(step.name);
+    });
+    running.set(step.name, tracked);
+  };
+
+  while (finishedNames.size < planned.length) {
+    if (failed === undefined && running.size < concurrency) {
+      const ready = planned.filter((step) => {
+        if (startedNames.has(step.name)) return false;
+        return dependencies
+          .get(step.name)
+          .every(
+            (name) =>
+              finishedNames.has(name) && gateByName.get(name)?.status === "PASS",
+          );
+      });
+      const batch = ready.slice(0, concurrency - running.size);
+      if (batch.length > 0) {
+        for (const step of batch) {
+          startedNames.add(step.name);
+          gateByName.get(step.name).status = "RUNNING";
+        }
+        await saveReport();
+        for (const step of batch) launch(step);
+        continue;
+      }
     }
+    if (running.size === 0) break;
+    await Promise.race(running.values());
   }
   report.status = failed ? "FAIL" : "PASS";
 } finally {
