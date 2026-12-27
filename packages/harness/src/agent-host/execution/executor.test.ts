@@ -6801,10 +6801,11 @@ describe('child Bash continuation ownership', () => {
 // executor -> LocalAgentTurnRunner/Pi -> automatic compaction hook ->
 // AutomaticContextCompactor. Only the Provider stream is scripted.
 const PTC_COMPACTION_MODEL = { ...modelConfig().model, contextWindow: 100_000, maxTokens: 32_000 };
-// 'filler ' estimates at one token. This model compacts above 71_250 input
-// tokens with an 81_568 input limit, so 74_000 filler tokens push a request
-// over the trigger while the checkpoint request still fits.
-const PTC_FILLER = 'filler '.repeat(74_000);
+// 'filler ' estimates at one token. This model compacts above 80_000 input
+// tokens (80% of its 100K window) with an 81_568 input limit, so 80_200 filler
+// tokens push a request over the trigger while the checkpoint request still
+// fits (the compactor trims candidates to the limit).
+const PTC_FILLER = 'filler '.repeat(80_200);
 const PTC_CHECKPOINT_TEXT = [
   '## Goal',
   'Continue the task.',

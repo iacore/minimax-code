@@ -109,6 +109,7 @@ import { toolSearchContextHooks } from './model-hooks/tool-search-context.js';
 import { createRequestOnlyReminderHook } from './model-hooks/request-only-reminders.js';
 import { createProductRequestHooks } from './model-hooks/product-request-hooks.js';
 import { prepareTurnReminders } from './model-hooks/execution-reminders.js';
+import { steerFileReadTurns } from './steer-file-reads.js';
 import {
   createTurnPromptSuggestionCapture,
   PromptSuggestionCommitRelay,
@@ -782,6 +783,13 @@ export class LocalRuntimeTurnExecutor<
         ...reminders.beforeUserMessages,
         // Right before the Turn's first user or event message (spec 9.1).
         ...deltaBlocks,
+        // A steer carrying `@<path>` inserts hidden PTC read turns before its
+        // user turn, as one transaction.
+        ...steerFileReadTurns({
+          text: preparedExecution.promptText ?? input.canonicalUserInput.text,
+          workspaceDir: input.session.workspaceDir,
+          timestamp: Date.now(),
+        }),
         ...beforeBatchMessages,
       ],
       tools,

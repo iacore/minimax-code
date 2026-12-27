@@ -1,3 +1,5 @@
+import { Effect } from 'effect';
+
 import type { ToolResult, ToolUserSteering } from './types.js';
 
 /** Tool result returned when user steering interrupts an interruptOnSteer tool. */
@@ -26,57 +28,52 @@ export function raceToolAgainstSteering<T>(
   onInterrupted: () => T,
 ): Promise<T> {
   if (!steering) return work;
-  return new Promise<T>((resolve, reject) => {
-    let settled = false;
+  const workEffect = Effect.tryPromise({
+    try: () => work,
+    catch: (error) => error,
+  });
+  const steerEffect = Effect.callback<T>((resume, signal) => {
     let watched: AbortSignal | undefined;
     const cleanup = () => {
-      watched?.removeEventListener('abort', onWake);
+      watched?.removeEventListener('abort', onAbort);
       watched = undefined;
     };
     const finish = (value: T) => {
-      if (settled) return;
-      settled = true;
       cleanup();
-      resolve(value);
-    };
-    const fail = (error: unknown) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      reject(error);
+      signal.removeEventListener('abort', cleanup);
+      resume(Effect.succeed(value));
     };
     const check = (): boolean => {
       if (!steering.pending()) return false;
       finish(onInterrupted());
       return true;
     };
-    const onWake = () => {
+    const onAbort = () => {
       watched = undefined;
-      if (settled) return;
+      if (signal.aborted) return;
       if (check()) return;
       watch();
     };
     const watch = () => {
-      if (settled) return;
+      if (signal.aborted) return;
       // Read the current wake signal before checking: a steer admitted in
       // between replaces the controller and aborts the old one, so a listener
       // attached to the new signal would never see that wake.
-      const signal = steering.changed();
-      watched = signal;
-      if (check()) {
-        watched = undefined;
-        return;
-      }
-      if (!signal || signal.aborted) return;
-      signal.addEventListener('abort', onWake, { once: true });
+      const wake = steering.changed();
+      watched = wake;
+      if (check()) return;
+      if (!wake || wake.aborted) return;
+      wake.addEventListener('abort', onAbort, { once: true });
       // A steer admitted between the check and the subscription already
       // aborted/replaced the signal; check again so it cannot be missed.
-      if (check()) {
-        signal.removeEventListener('abort', onWake);
-        watched = undefined;
-      }
+      if (check()) return;
     };
-    if (!check()) watch();
-    work.then(finish, fail);
+    signal.addEventListener('abort', cleanup, { once: true });
+    watch();
+    return Effect.sync(() => {
+      cleanup();
+      signal.removeEventListener('abort', cleanup);
+    });
   });
+  return Effect.runPromise(Effect.raceFirst(workEffect, steerEffect));
 }

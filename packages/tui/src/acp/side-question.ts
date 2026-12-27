@@ -109,7 +109,7 @@ export async function executeTuiAcpSideQuestion(
   options.registerEphemeralSideSession(sideSession.sessionId, agentName);
   const coordinator = new TuiRunCoordinator(runtime);
   const onAbort = () => {
-    void coordinator.abort();
+    void coordinator.abort('user_stop');
   };
   signal?.addEventListener('abort', onAbort, { once: true });
   let mcpConfigured = false;

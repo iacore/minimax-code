@@ -1166,7 +1166,7 @@ export function createTuiAcpAgent(options: CreateTuiAcpAgentOptions): acp.AgentA
     if (active) {
       active.attachmentController.abort(new Error('ACP Session attachment closed.'));
       active.activePrompt?.controller.abort(new Error('ACP session closed.'));
-      void active.coordinator.abort().catch(() => false);
+      void active.coordinator.abort('user_stop').catch(() => false);
       if (sessions.get(params.sessionId) === active) sessions.delete(params.sessionId);
     }
     clearDetachedClientState(params.sessionId, client, active);
@@ -1479,7 +1479,7 @@ export function createTuiAcpAgent(options: CreateTuiAcpAgentOptions): acp.AgentA
       let modeIntentAccepted = false;
       const cancel = () => {
         promptController.abort(context.signal.reason);
-        void active.coordinator.abort();
+        void active.coordinator.abort('user_stop');
       };
       context.signal.addEventListener('abort', cancel, { once: true });
       if (context.signal.aborted) cancel();
@@ -1675,7 +1675,7 @@ export function createTuiAcpAgent(options: CreateTuiAcpAgentOptions): acp.AgentA
       return;
     }
     active.activePrompt.controller.abort(new Error('ACP session cancelled.'));
-    await active.coordinator.abort();
+    await active.coordinator.abort('user_stop');
   });
 
   return app;

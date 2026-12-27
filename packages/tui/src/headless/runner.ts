@@ -167,7 +167,7 @@ export async function runTuiExec(
     cancelled = true;
     // Shutdown can legitimately take a while; only bound the final output wait.
     if (finalOutputStarted) stopOutput.start();
-    void coordinator.abort();
+    void coordinator.abort('user_stop');
   };
   const assertNotCancelled = () => {
     if (cancelled) throw new TuiExecError('cancelled', 'Execution was cancelled.');
@@ -296,7 +296,7 @@ export async function runTuiExec(
           await encoder.event(projectHeadlessReviewStreamEvent(event, reviewOutcome));
         } catch (error) {
           streamOutputFailure ??= error;
-          void coordinator.abort();
+          void coordinator.abort('user_stop');
           throw error;
         }
       },

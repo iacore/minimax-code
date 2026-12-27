@@ -85,6 +85,8 @@
       "packages/harness/src/agent-host/compaction/context-compaction.test.ts",
       "packages/harness/src/agent-host/contracts.test.ts",
       "packages/harness/src/agent-host/execution/executor.test.ts",
+      "packages/harness/src/agent-host/execution/steer-file-reads.test.ts",
+      "packages/harness/src/agent-host/execution/user-input-control.test.ts",
       "packages/harness/src/agent-host/runner/observability/ptc-admission-observability.test.ts",
       "packages/harness/src/agent-host/runner/observability/ptc-prefix-fingerprint.test.ts",
       "packages/harness/src/agent-host/runner/prompt-suggestion/prompt-suggestion-policy.test.ts",

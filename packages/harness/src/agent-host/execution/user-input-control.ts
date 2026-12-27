@@ -22,6 +22,7 @@ import type {
   PreparedSteeringUserMessage,
 } from './contracts.js';
 import { joinUserPrompt } from './prompt.js';
+import { steerFileReadTurns } from './steer-file-reads.js';
 
 type PiAgentMessage = NonNullable<RunTurnInput['history']>[number];
 const MAX_PLUGIN_STOP_CONTINUATIONS = 8;
@@ -149,6 +150,17 @@ export function createContinuationControl(
         consumed.add(index);
         const fromUser = !result.hookDenied && isUserSteer(message);
         prepared.push(...wakeLines.before(message, fromUser));
+        if (fromUser) {
+          // A steer carrying `@<path>` inserts hidden PTC read turns before its
+          // user turn, as one transaction.
+          prepared.push(
+            ...steerFileReadTurns({
+              text: message.genuineUserQueryText,
+              workspaceDir: input.session.workspaceDir,
+              timestamp: message.createdAt ?? Date.now(),
+            }),
+          );
+        }
         let memberBatchId: string | undefined;
         if (result.userBatchMember) {
           memberBatchId = batchId;
@@ -616,7 +628,8 @@ function notifyReplyInput(
 export function userSteeringToolContext(
   control: LocalTurnExecutionInput['control'],
 ): Pick<ToolExecutionContext, 'userSteering'> {
-  const { hasPendingUserSteering, steeringSignal } = control;
+  const { steeringSignal } = control;
+  const hasPendingUserSteering = control.hasPreemptingUserSteering ?? control.hasPendingUserSteering;
   if (!hasPendingUserSteering) return {};
   return {
     userSteering: {

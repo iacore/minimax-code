@@ -774,7 +774,7 @@ describe('AutomaticContextCompactor checkpoint transport', () => {
     const messages: AgentMessage[] = [
       {
         role: 'user',
-        content: [{ type: 'text', text: wrapInternalContext('goal', 'past '.repeat(80_000)) }],
+        content: [{ type: 'text', text: wrapInternalContext('goal', 'past '.repeat(160_000)) }],
         timestamp: 1,
       },
       {
@@ -961,7 +961,7 @@ describe('AutomaticContextCompactor shared-prefix checkpoint', () => {
     const messages: AgentMessage[] = [
       {
         role: 'user',
-        content: [{ type: 'text', text: 'past '.repeat(80_000) }],
+        content: [{ type: 'text', text: 'past '.repeat(160_000) }],
         timestamp: 1,
       },
       {
@@ -1195,7 +1195,7 @@ describe('AutomaticContextCompactor request boundaries', () => {
 
   it('starts Spark compaction before one large tool round can strand checkpoint generation', async () => {
     const messages: AgentMessage[] = [
-      { role: 'user', content: [{ type: 'text', text: 'x'.repeat(100_000) }], timestamp: 1 },
+      { role: 'user', content: [{ type: 'text', text: 'x'.repeat(106_000) }], timestamp: 1 },
     ];
     const model: Model<'openai-codex-responses'> = {
       id: 'gpt-5.3-codex-spark',
@@ -1218,7 +1218,7 @@ describe('AutomaticContextCompactor request boundaries', () => {
     };
     const footprint = createLocalContextFootprintMeasurer({ model }).measure(messages);
 
-    expect(footprint.inputTokens).toBeGreaterThan(91_200);
+    expect(footprint.inputTokens).toBeGreaterThan(102_400);
     expect(footprint.inputTokens).toBeLessThan(109_568);
     expect(automaticCompactor().probeBeforeLlm(input).shouldStart).toBe(true);
 

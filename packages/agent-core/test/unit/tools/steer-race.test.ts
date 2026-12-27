@@ -36,6 +36,17 @@ describe('steer race defense', () => {
     await expect(raced).resolves.toBe('done');
   });
 
+  it('propagates the tool failure when work fails first', async () => {
+    const work = deferred<string>();
+    const raced = raceToolAgainstSteering(
+      work.promise,
+      { pending: () => false, changed: () => new AbortController().signal },
+      () => 'interrupted',
+    );
+    work.reject(new Error('boom'));
+    await expect(raced).rejects.toThrow('boom');
+  });
+
   it('13. interrupts on a steering wake even if the tool ignores its abort signal', async () => {
     const wake = new AbortController();
     let pending = false;

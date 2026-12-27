@@ -282,6 +282,7 @@ describe("buildThreadGoalRuntimeTools", () => {
     );
     expect(tools.map((tool) => tool.def.name).sort()).toEqual([
       "get_goal",
+      "pause_goal",
       "update_goal",
     ]);
   });
