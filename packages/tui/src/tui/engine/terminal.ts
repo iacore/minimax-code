@@ -5,6 +5,7 @@ import { setKittyProtocolActive } from "./keys.js";
 import { isNativeModifierPressed } from "./native-modifiers.js";
 import { getNativeModuleCandidates } from "./native-module-path.js";
 import { StdinBuffer } from "./stdin-buffer.js";
+import type { TerminalRope } from "./terminal-rope.js";
 
 const cjsRequire = createRequire(import.meta.url);
 
@@ -74,6 +75,8 @@ export interface Terminal {
 
 	// Write output to terminal
 	write(data: string): void;
+	/** Blit a rope of chunks with one writev(2) when the terminal supports it. */
+	writeRope?(rope: TerminalRope): void;
 	/** True while ordered asynchronous terminal output is still in flight. */
 	readonly outputPending?: boolean;
 	/** Finish terminal output before handing its descriptor to another process. */
@@ -182,7 +185,7 @@ export class ProcessTerminal implements Terminal {
 	}
 	// POSIX TTY stdout writes are synchronous in Node. Use the fs worker pool so
 	// SSH backpressure cannot block input, cancellation or runtime event handling.
-	private outputQueue: Buffer[] = [];
+	private outputQueue: (Buffer | TerminalRope)[] = [];
 	private outputOffset = 0;
 	private outputError: Error | undefined;
 	private outputWaiters: { resolve: () => void; reject: (error: Error) => void }[] = [];
@@ -195,6 +198,17 @@ export class ProcessTerminal implements Terminal {
 		if (this.outputError) return Promise.reject(this.outputError);
 		if (!this.outputPending) return Promise.resolve();
 		return new Promise((resolve, reject) => this.outputWaiters.push({ resolve, reject }));
+	}
+
+	writeRope(rope: TerminalRope): void {
+		if (this.outputError) return;
+		if (process.platform === "win32" || !process.stdout.isTTY || typeof fs.writev !== "function") {
+			this.writeOutput(rope.toString());
+			return;
+		}
+		if (rope.empty) return;
+		this.outputQueue.push(rope);
+		if (this.outputQueue.length === 1) this.writeNextOutput();
 	}
 
 	private writeOutput(data: string): void {
@@ -219,11 +233,16 @@ export class ProcessTerminal implements Terminal {
 	}
 
 	private writeNextOutput(): void {
-		const buffer = this.outputQueue[0];
-		if (!buffer) {
+		const item = this.outputQueue[0];
+		if (!item) {
 			for (const waiter of this.outputWaiters.splice(0)) waiter.resolve();
 			return;
 		}
+		if (!Buffer.isBuffer(item)) {
+			this.writeNextRope(item);
+			return;
+		}
+		const buffer = item;
 		const length = Math.min(64 * 1024, buffer.length - this.outputOffset);
 		try {
 			fs.write(process.stdout.fd, buffer, this.outputOffset, length, null, (error, written) => {
@@ -244,6 +263,36 @@ export class ProcessTerminal implements Terminal {
 					this.outputQueue.shift();
 					this.outputOffset = 0;
 				}
+				this.writeNextOutput();
+			});
+		} catch (error) {
+			this.failOutput(error instanceof Error ? error : new Error(String(error)));
+		}
+	}
+
+	/** One writev(2) for the rope: its live iovec array is the syscall's iov. */
+	private writeNextRope(rope: TerminalRope): void {
+		if (rope.empty) {
+			this.outputQueue.shift();
+			this.writeNextOutput();
+			return;
+		}
+		try {
+			fs.writev(process.stdout.fd, rope.iovecs(), (error: NodeJS.ErrnoException | null, written: number) => {
+				if (error) {
+					if (error.code === "EINTR" || error.code === "EAGAIN") {
+						setTimeout(() => this.writeNextOutput(), 10);
+						return;
+					}
+					this.failOutput(error);
+					return;
+				}
+				if (written <= 0) {
+					this.failOutput(Object.assign(new Error("Terminal output made no progress"), { code: "EIO" }));
+					return;
+				}
+				rope.consume(written);
+				if (rope.empty) this.outputQueue.shift();
 				this.writeNextOutput();
 			});
 		} catch (error) {

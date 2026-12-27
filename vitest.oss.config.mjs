@@ -92,6 +92,7 @@ const virtualFsAliases = [
   { find: /^fs$/, replacement: path.join(root, "packages/shared/src/effect-fs-node.ts") },
   { find: /^node:fs\/promises$/, replacement: path.join(root, "packages/shared/src/effect-fs-promises.ts") },
   { find: /^fs\/promises$/, replacement: path.join(root, "packages/shared/src/effect-fs-promises.ts") },
+  { find: /^bun:sqlite$/, replacement: path.join(root, "packages/shared/src/effect-sqlite.ts") },
 ];
 
 export default defineConfig(async () => ({

@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { deleteKittyImage, isImageLine } from "./terminal-image.js";
 import { type Component, type TUI, TuiBase, type TuiStopOptions } from "./tui.js";
 import { stripTerminalSequences, visibleWidth } from "./utils.js";
+import { TerminalLineCache, TerminalRope } from "./terminal-rope.js";
 
 const KITTY_SEQUENCE_PREFIX = "\x1b_G";
 const MAX_RENDER_WRITE_CHARS = 1024 * 1024;
@@ -77,6 +78,48 @@ class BoundedTerminalWriter {
 	}
 }
 
+/** Minimal writer interface shared by the chunked string writer and the rope writer. */
+interface RenderWriter {
+	append(value: string): void;
+}
+
+/**
+ * Writes a render frame as a rope of cached row Buffers and blits it through one
+ * writev(2) (`terminal.writeRope`). Falls back to the string writer when the
+ * terminal has no rope support.
+ */
+class RopeTerminalWriter implements RenderWriter {
+	private readonly rope: TerminalRope;
+	private readonly fallback?: BoundedTerminalWriter;
+
+	constructor(private readonly terminal: TUI["terminal"], lines: TerminalLineCache) {
+		this.rope = new TerminalRope(lines);
+		if (!terminal.writeRope) this.fallback = new BoundedTerminalWriter((data) => terminal.write(data));
+	}
+
+	append(value: string): void {
+		if (this.fallback) this.fallback.append(value);
+		else this.rope.append(value);
+	}
+
+	appendRow(line: string, first: boolean): void {
+		if (this.fallback) {
+			if (!first) this.fallback.append("\r\n");
+			this.fallback.append(line);
+			return;
+		}
+		this.rope.appendRow(line, first);
+	}
+
+	flush(): void {
+		if (this.fallback) {
+			this.fallback.flush();
+			return;
+		}
+		this.terminal.writeRope?.(this.rope);
+	}
+}
+
 interface KittyImageHeader {
 	ids: number[];
 	rows: number;
@@ -145,6 +188,7 @@ const USER_INPUT_FOLLOW_WINDOW_MS = 1000;
 
 /** TUI implementation that renders into the terminal's main screen and scrollback. */
 export class TuiMainScreen extends TuiBase implements TUI {
+	private readonly ropeLines = new TerminalLineCache();
 	readonly mode = "regular" as const;
 	private previousLines: string[] = [];
 	private previousKittyImageIds = new Set<number>();
@@ -465,7 +509,7 @@ export class TuiMainScreen extends TuiBase implements TUI {
 					: prevViewportTop
 				: 0;
 			this.fullRedrawCount += 1;
-			const output = new BoundedTerminalWriter((data) => this.terminal.write(data));
+			const output = new RopeTerminalWriter(this.terminal, this.ropeLines);
 			output.append(BEGIN_RENDER_FRAME); // Begin synchronized output
 			if (clear) {
 				output.append(this.deleteKittyImages(this.previousKittyImageIds));
@@ -482,12 +526,13 @@ export class TuiMainScreen extends TuiBase implements TUI {
 					output.append("\x1b[2J\x1b[H\x1b[3J");
 				}
 			}
+			let firstRow = true;
 			for (let i = start; i < newLines.length; i++) {
-				if (i > start) output.append("\r\n");
 				const line = newLines[i]!;
 				const isImage = isImageLine(line);
 				const imageReservedRows = isImage ? this.getKittyImageReservedRows(newLines, i) : 1;
 				if (imageReservedRows > 1 && imageReservedRows <= height) {
+					if (!firstRow) output.append("\r\n");
 					for (let row = 1; row < imageReservedRows; row++) {
 						output.append("\r\n");
 					}
@@ -495,9 +540,11 @@ export class TuiMainScreen extends TuiBase implements TUI {
 					output.append(line);
 					output.append(`\x1b[${imageReservedRows - 1}B`);
 					i += imageReservedRows - 1;
+					firstRow = false;
 					continue;
 				}
-				output.append(line);
+				output.appendRow(line, firstRow);
+				firstRow = false;
 			}
 			this.cursorRow = Math.max(0, newLines.length - 1);
 			this.hardwareCursorRow = this.cursorRow;
@@ -889,7 +936,7 @@ export class TuiMainScreen extends TuiBase implements TUI {
 	private positionHardwareCursor(
 		cursorPos: { row: number; col: number } | null,
 		totalLines: number,
-		output?: BoundedTerminalWriter,
+		output?: RenderWriter,
 	): void {
 		if (!cursorPos || totalLines <= 0) {
 			if (output) output.append("\x1b[?25l");

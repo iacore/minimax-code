@@ -55,7 +55,11 @@ export function loadBunSqliteDatabaseConstructor(): unknown {
   // createRequire keeps `bun:sqlite` a runtime resolve: a bare `require` would
   // be hoisted into a static ESM import, which breaks loading the bundle under
   // Node (`Received protocol 'bun:'`).
-  const { Database } = createRequire(import.meta.url)('bun:sqlite') as {
+  const virtualDatabase = (globalThis as { __mavisSqliteDatabase?: unknown })
+    .__mavisSqliteDatabase;
+  const { Database } = (virtualDatabase === undefined
+    ? createRequire(import.meta.url)('bun:sqlite')
+    : { Database: virtualDatabase }) as {
     Database: new (filename: string, options?: Record<string, unknown>) => BunDatabase;
   };
 
