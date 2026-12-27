@@ -62,7 +62,15 @@ export class TuiLiveTurnProjection {
       return;
     }
     if (message.thinking) {
-      this.setThinking(turnId, message.thinking, timestamp, message.id, message.thinkingDurationMs);
+      const ptcBlock = message.toolCalls?.some(isPtcBlockToolCall) ?? false;
+      this.setThinking(
+        turnId,
+        message.thinking,
+        timestamp,
+        message.id,
+        message.thinkingDurationMs,
+        ptcBlock,
+      );
     }
     const review = projectTuiReviewMessage(message);
     if (review) {
@@ -108,6 +116,7 @@ export class TuiLiveTurnProjection {
     const timestamp = this.now();
     const projection = this.getTurn(turnId);
     this.finishThinking(projection, timestamp, status);
+    this.finishPausedThinking(projection, timestamp, status);
     const turnCells = this.transcript.snapshot().filter((cell) => cell.turnId === turnId);
     for (const cell of turnCells) {
       if (cell.status !== 'pending' && cell.status !== 'running') continue;
@@ -140,6 +149,7 @@ export class TuiLiveTurnProjection {
     const timestamp = this.now();
     const projection = this.getTurn(turnId);
     this.finishThinking(projection, timestamp, 'failed');
+    this.finishPausedThinking(projection, timestamp, 'failed');
     const turnCells = this.transcript.snapshot().filter((cell) => cell.turnId === turnId);
     for (const cell of turnCells) {
       if (cell.status !== 'pending' && cell.status !== 'running') continue;
@@ -187,6 +197,7 @@ export class TuiLiveTurnProjection {
       this.transcript.remove(cell.id);
       changed = true;
       projection.streamStartedAtMs.delete(cell.id);
+      projection.pausedThinkingIds.delete(cell.id);
       if (cell.id === projection.activeThinkingId) {
         projection.activeThinkingId = undefined;
         projection.activeKind = undefined;
@@ -212,6 +223,7 @@ export class TuiLiveTurnProjection {
     const projection = this.getTurn(turnId);
     releaseActiveMessageBindings(projection);
     this.finishThinking(projection, timestamp, 'succeeded');
+    this.finishPausedThinking(projection, timestamp, 'succeeded');
     this.finishAssistantAsPreamble(projection, timestamp);
   }
 
@@ -241,7 +253,11 @@ export class TuiLiveTurnProjection {
     if (messageId) {
       const mappedId = projection.thinkingByMessageId.get(messageId);
       const mapped = mappedId ? this.transcript.get(mappedId) : undefined;
-      if (mapped && mapped.status !== 'running' && mapped.status !== 'pending') {
+      if (
+        mapped &&
+        (projection.pausedThinkingIds.has(mapped.id) ||
+          (mapped.status !== 'running' && mapped.status !== 'pending'))
+      ) {
         projection.thinkingByMessageId.delete(messageId);
         if (projection.activeThinkingId === mappedId) {
           projection.activeThinkingId = undefined;
@@ -260,6 +276,7 @@ export class TuiLiveTurnProjection {
     timestamp: number,
     messageId?: string,
     durationMs?: number,
+    holdOpen = false,
   ): void {
     if (!content.trim()) return;
     const projection = this.getTurn(turnId);
@@ -292,7 +309,7 @@ export class TuiLiveTurnProjection {
         id,
         kind: 'thinking',
         ...(messageId ? { sourceMessageId: messageId } : {}),
-        status: 'succeeded',
+        status: holdOpen ? 'running' : 'succeeded',
         content,
         turnId,
         createdAtMs: timestamp,
@@ -324,7 +341,7 @@ export class TuiLiveTurnProjection {
       content.endsWith(streamedContent);
     this.transcript.upsert({
       id,
-      status: 'succeeded',
+      status: holdOpen ? 'running' : 'succeeded',
       content: keepsStreamedSegment ? streamedContent : content,
       ...effectiveThinkingDuration(durationMs, observedDurationMs),
       updatedAtMs: timestamp,
@@ -336,8 +353,9 @@ export class TuiLiveTurnProjection {
     toolCalls: readonly TuiToolCall[],
     timestamp: number,
   ): void {
+    const ptcActivity = toolCalls.some(isPtcToolActivity);
     this.toolProjection.applyLive(turnId, toolCalls, timestamp, () =>
-      this.beginToolActivity(turnId, timestamp),
+      this.beginToolActivity(turnId, timestamp, ptcActivity),
     );
   }
 
@@ -404,6 +422,7 @@ export class TuiLiveTurnProjection {
     messageId?: string,
   ): void {
     const projection = this.getTurn(turnId);
+    this.finishPausedThinking(projection, timestamp, 'succeeded');
     const mappedId = messageId ? projection.assistantByMessageId.get(messageId) : undefined;
     if (mappedId && mappedId !== projection.activeAssistantId) {
       this.transcript.upsert({
@@ -493,14 +512,56 @@ export class TuiLiveTurnProjection {
     if (question && timestamp < question.createdAtMs) this.transcript.moveBefore(id, question.id);
   }
 
-  private beginToolActivity(turnId: string, timestamp: number): void {
+  private beginToolActivity(turnId: string, timestamp: number, ptcActivity = false): void {
     const projection = this.getTurn(turnId);
-    this.finishThinking(projection, timestamp, 'succeeded');
+    if (ptcActivity) {
+      this.pauseThinking(projection, timestamp);
+    } else {
+      this.finishThinking(projection, timestamp, 'succeeded');
+      this.finishPausedThinking(projection, timestamp, 'succeeded');
+    }
     this.finishAssistantAsPreamble(projection, timestamp);
     projection.activeKind = 'tool';
     projection.activeAssistantId = undefined;
     projection.activeAssistantMessageId = undefined;
     projection.activeAssistantFinalized = false;
+  }
+
+  private pauseThinking(projection: TurnStreamProjection, timestamp: number): void {
+    const id = projection.activeThinkingId;
+    projection.pendingThinkingStartedAtMs = undefined;
+    if (!id) return;
+    const thinking = this.transcript.get(id);
+    if (thinking && !thinking.content.trim()) {
+      this.transcript.remove(id);
+      for (const [messageId, thinkingId] of projection.thinkingByMessageId) {
+        if (thinkingId === id) projection.thinkingByMessageId.delete(messageId);
+      }
+    } else if (thinking) {
+      projection.pausedThinkingIds.add(id);
+      this.transcript.upsert({ id, status: 'running', updatedAtMs: timestamp });
+    }
+    projection.activeThinkingId = undefined;
+    if (projection.activeKind === 'thinking') projection.activeKind = undefined;
+  }
+
+  private finishPausedThinking(
+    projection: TurnStreamProjection,
+    timestamp: number,
+    status: TranscriptCellStatus,
+  ): void {
+    for (const id of [...projection.pausedThinkingIds]) {
+      projection.pausedThinkingIds.delete(id);
+      const thinking = this.transcript.get(id);
+      if (!thinking || (thinking.status !== 'running' && thinking.status !== 'pending')) continue;
+      const startedAtMs = projection.streamStartedAtMs.get(id) ?? thinking.createdAtMs;
+      this.transcript.upsert({
+        id,
+        status,
+        durationMs: thinking.durationMs ?? Math.max(0, timestamp - startedAtMs),
+        updatedAtMs: timestamp,
+      });
+    }
   }
 
   private finishThinking(
@@ -511,6 +572,7 @@ export class TuiLiveTurnProjection {
     const id = projection.activeThinkingId;
     projection.pendingThinkingStartedAtMs = undefined;
     if (!id) return;
+    projection.pausedThinkingIds.delete(id);
     const thinking = this.transcript.get(id);
     if (thinking && !thinking.content.trim()) {
       this.transcript.remove(id);
@@ -552,4 +614,12 @@ export class TuiLiveTurnProjection {
     this.turns.set(turnId, projection);
     return projection;
   }
+}
+
+function isPtcBlockToolCall(toolCall: TuiToolCall): boolean {
+  return toolCall.name === 'run_code' && toolCall.parentToolCallId === undefined;
+}
+
+function isPtcToolActivity(toolCall: TuiToolCall): boolean {
+  return toolCall.name === 'run_code' || toolCall.parentToolCallId !== undefined;
 }

@@ -1823,11 +1823,11 @@ describe('BuiltinAgentCatalog PTC section', () => {
     const catalog = new BuiltinAgentCatalog();
     const expected = [
       '# PTC',
-      'PTC is enabled for this turn. For external I/O, emit a fenced ```ptc block as the whole assistant turn, calling tools as `await tools.<name>(args)`; the result comes back as a system turn:',
+      'PTC is enabled for this turn. For external I/O, emit a fenced ```ptc block as the whole assistant turn, calling tools as `await tools.<name>(args)`; the result comes back as a system turn. Each block SHOULD include a `title="..."` on the fence line, for example `title="Query host name & current user"`: the UI shows the title on the block and leaves it blank when the block has no title.',
       '',
       '<assistant>',
-      '```ptc',
-      'return await tools.bash({ command: "id; hostname" })',
+      '```ptc title="Query host name & current user"',
+      'return await tools.bash({ command: "hostname; id" })',
       '```',
       '</assistant>',
       '<system>',

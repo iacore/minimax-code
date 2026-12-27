@@ -1,0 +1,33 @@
+import { sequentialId } from '@mavis/shared/sequential-id'
+
+/**
+ * A fenced ```ptc block in reasoning or response text is a PTC program the
+ * model emitted without API tool definitions: run it like a native call so the
+ * model still sees its result. A `title="..."` attribute on the fence line
+ * labels the block in the UI; a block without one keeps an empty title.
+ */
+export function thinkPtcToolCalls(message)
+  const calls = []
+  for block of message.content
+    const source = block.type === 'thinking' ? block.thinking : block.type === 'text' ? block.text : undefined
+    if source === undefined then continue
+    for match of source.matchAll(/(?:timeout_ms=(\d+)[^\n]*\r?\n)?[ \t]*```ptc([^\n\r]*)\r?\n([\s\S]*?)```/g)
+      const timeoutMs = match[1] === undefined ? undefined : Number(match[1])
+      const title = readPtcBlockTitle(match[2])
+      calls.push({
+        type: 'toolCall',
+        id: `ptc-think-${sequentialId()}`,
+        name: 'run_code',
+        arguments: {
+          code: match[3],
+          ...(title === undefined ? {} : { description: title }),
+          ...(timeoutMs === undefined ? {} : { timeout_ms: timeoutMs }),
+        },
+      })
+  return calls
+
+function readPtcBlockTitle(attributes)
+  const match = /(?:^|\s)title\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(attributes)
+  if !match then return undefined
+  const title = (match[1] ?? match[2] ?? '').trim()
+  return title === '' ? undefined : title

@@ -1413,6 +1413,89 @@ describe('TuiChatController', () => {
     );
   });
 
+  it('keeps Thinking open while a PTC block runs instead of settling it to Thought', async () => {
+    let releaseAfterToolStart: (() => void) | undefined;
+    let releaseAfterInspect: (() => void) | undefined;
+    const toolStarted = new Promise<void>((resolve) => {
+      releaseAfterToolStart = resolve;
+    });
+    const inspectDone = new Promise<void>((resolve) => {
+      releaseAfterInspect = resolve;
+    });
+    const runtime = {
+      createSession: vi.fn(async () => ({ sessionId: 'session-ptc-hold' })),
+      sendMessage: vi.fn(async function* sendMessage(): AsyncGenerator<TuiStreamEvent> {
+        yield { type: 'delta', turnId: 'turn-ptc-hold', messageId: 'm1', thinking: 'Plan the program' };
+        yield {
+          type: 'delta',
+          turnId: 'turn-ptc-hold',
+          messageId: 'm1',
+          toolCalls: [
+            {
+              id: 'ptc-think-1',
+              name: 'run_code',
+              status: 'running',
+              input: { code: 'return 1' },
+            },
+          ],
+        };
+        releaseAfterToolStart?.();
+        await inspectDone;
+        yield {
+          type: 'delta',
+          turnId: 'turn-ptc-hold',
+          messageId: 'm1',
+          toolCalls: [
+            {
+              id: 'ptc-think-1',
+              name: 'run_code',
+              status: 'completed',
+              input: { code: 'return 1' },
+              output: '1',
+            },
+          ],
+        };
+        yield {
+          type: 'delta',
+          turnId: 'turn-ptc-hold',
+          messageId: 'm1',
+          thinking: 'Interpret the result',
+        };
+        yield { type: 'done', turnId: 'turn-ptc-hold' };
+      }),
+      abortSession: vi.fn(async () => true),
+    };
+    const transcript = new TranscriptStore();
+    const controller = new TuiChatController({
+      runtime,
+      transcript,
+      workspaceDir: '/workspace',
+      createTurnId: () => 'turn-ptc-hold',
+      now: () => 100,
+    });
+
+    const submission = controller.submit('Inspect');
+    await toolStarted;
+
+    expect(transcript.get('thinking:turn-ptc-hold')).toMatchObject({
+      status: 'running',
+      content: 'Plan the program',
+    });
+    expect(transcript.get('thinking:turn-ptc-hold')?.durationMs).toBeUndefined();
+
+    releaseAfterInspect?.();
+    await submission;
+
+    expect(transcript.get('thinking:turn-ptc-hold')).toMatchObject({
+      status: 'succeeded',
+      content: 'Plan the program',
+    });
+    expect(transcript.get('thinking:turn-ptc-hold:2')).toMatchObject({
+      status: 'succeeded',
+      content: 'Interpret the result',
+    });
+  });
+
   it('keeps a PTC continuation thinking segment when the completed message aggregates both segments', async () => {
     const runtime = {
       createSession: vi.fn(async () => ({ sessionId: 'session-ptc-aggregate' })),
@@ -2316,7 +2399,7 @@ describe('TuiChatController', () => {
     expect(runtime.abortSession).toHaveBeenCalledWith({
       id: 'session-3',
       turnId: 'turn-3',
-      reason: 'user_stop',
+      reason: 'user_interrupt',
     });
     expect(transcript.get('assistant:turn-3')).toMatchObject({ status: 'cancelled' });
     expect(controller.snapshot().status).toBe('idle');

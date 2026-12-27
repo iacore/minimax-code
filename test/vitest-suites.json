@@ -12,6 +12,7 @@
       "packages/agent-core/test/unit/pi-turn-runner/event-machine.test.ts",
       "packages/agent-core/test/unit/pi-turn-runner/llm-retry.test.ts",
       "packages/agent-core/test/unit/pi-turn-runner/llm-stream-timeout.test.ts",
+      "packages/agent-core/test/unit/pi-turn-runner/ptc-blocks.test.ts",
       "packages/agent-core/test/unit/pi-turn-runner/ptc-only-request.test.ts",
       "packages/agent-core/test/unit/pi-turn-runner/request-image-limit.test.ts",
       "packages/agent-core/test/unit/pi-turn-runner/tools-steer.test.ts",

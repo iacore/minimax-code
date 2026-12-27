@@ -15,6 +15,7 @@ import {
 } from './video-sampling-guard.js'
 import { newRuntimeTool } from './tools.js'
 import { isEmptyTurnMessage } from './turn-emptiness.js'
+import { thinkPtcToolCalls } from './ptc-blocks.js'
 
 export function toPiUserMessage(input)
   const canonicalTextRange = input.canonicalTextRange
@@ -164,30 +165,6 @@ export function newAgent(turn)
     ...(turn.llm.payloadTransform ? { onPayload: turn.llm.payloadTransform } : {}),
     ...(turn.llm.responseObserver ? { onResponse: turn.llm.responseObserver } : {}),
   })
-
-/**
- * A fenced ```ptc block in reasoning or response text is a PTC program the
- * model emitted without API tool definitions: run it like a native call so the
- * model still sees its result.
- */
-function thinkPtcToolCalls(message)
-  const calls = []
-  for block of message.content
-    const source = block.type === 'thinking' ? block.thinking : block.type === 'text' ? block.text : undefined
-    if source === undefined then continue
-    for match of source.matchAll(/(?:timeout_ms=(\d+)[^\n]*\r?\n)?[ \t]*```ptc[ \t]*\r?\n([\s\S]*?)```/g)
-      const timeoutMs = match[1] === undefined ? undefined : Number(match[1])
-      calls.push({
-        type: 'toolCall',
-        id: `ptc-think-${sequentialId()}`,
-        name: 'run_code',
-        arguments: {
-          code: match[2],
-          description: block.type === 'thinking' ? 'PTC block emitted inside the reasoning trace' : 'PTC block emitted in the response',
-          ...(timeoutMs === undefined ? {} : { timeout_ms: timeoutMs }),
-        },
-      })
-  return calls
 
 /**
  * A direct call the host resolves outside this turn's catalog gets the same Pi wrapper as a

@@ -14,6 +14,7 @@ export interface TurnStreamProjection {
   assistantCount: number;
   assistantByMessageId: Map<string, string>;
   thinkingByMessageId: Map<string, string>;
+  pausedThinkingIds: Set<string>;
   streamStartedAtMs: Map<string, number>;
 }
 
@@ -25,6 +26,7 @@ export function createTurnStreamProjection(): TurnStreamProjection {
     assistantCount: 0,
     assistantByMessageId: new Map(),
     thinkingByMessageId: new Map(),
+    pausedThinkingIds: new Set(),
     streamStartedAtMs: new Map(),
   };
 }
