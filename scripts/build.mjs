@@ -1,4 +1,5 @@
-import { chmodSync, cpSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { copyLocalRuntimeAssets } from "./lib/local-runtime-assets.mjs";
@@ -156,6 +157,131 @@ function reportLogs(result, label) {
   if (!result.success) throw new Error(`${label} build failed`);
 }
 
+const piRequire = createRequire(
+  path.join(root, "third_party/pi-mono/packages/coding-agent/package.json"),
+);
+
+// The standalone payload: the dist tree a lone AOT executable materializes
+// into its cache directory. The AOT build embeds every file below into its
+// bunfs through generated asset imports.
+const payloadStaging = path.join(root, ".standalone-staging");
+const payloadDist = path.join(payloadStaging, "dist");
+rmSync(payloadStaging, { recursive: true, force: true });
+mkdirSync(payloadDist, { recursive: true });
+for (const entrypoint of [
+  path.join(root, "packages/harness/src/agent-host/runner/ptc/bun-worker.ts"),
+  path.join(root, "packages/local-runtime-v2/src/service/browser-use/program/browser-program-worker.ts"),
+  path.join(root, "packages/tui/src/host/image-preview-worker.ts"),
+  path.join(root, "packages/tui/src/cli/mcode-tools-entry.ts"),
+  path.join(root, "packages/agent-tools/src/desktop/matrix-mcp-stdio.ts"),
+]) {
+  const payloadResult = await Bun.build({
+    entrypoints: [entrypoint],
+    outdir: payloadDist,
+    target: "bun",
+    format: "esm",
+    splitting: false,
+    minify: true,
+    define: commonDefine,
+    plugins: [sourcePlugin],
+    external,
+  });
+  reportLogs(payloadResult, "Standalone payload bundle");
+}
+renameSync(path.join(payloadDist, "mcode-tools-entry.js"), path.join(payloadDist, "mcode-tools.js"));
+copyLocalRuntimeAssets({
+  repositoryRoot: root,
+  outputDir: payloadDist,
+  filter: shouldCopyTuiRuntimeResource,
+  excludedBuiltinSkillNames: TUI_DISABLED_BUILTIN_SKILL_NAMES,
+});
+cpSync(path.join(root, "packages/tui/configs"), path.join(payloadDist, "configs"), { recursive: true });
+if (process.platform === "darwin" || process.platform === "win32") {
+  cpSync(
+    path.join(root, "packages/tui/native", process.platform),
+    path.join(payloadDist, "native", process.platform),
+    { recursive: true },
+  );
+}
+const vendorSource = path.join(root, "third_party/sandbox-runtime/vendor");
+cpSync(
+  path.join(vendorSource, "java-proxy-agent"),
+  path.join(payloadDist, "vendor/java-proxy-agent"),
+  { recursive: true },
+);
+if (process.platform === "linux") {
+  cpSync(
+    path.join(vendorSource, "seccomp", process.arch),
+    path.join(payloadDist, "vendor/seccomp", process.arch),
+    { recursive: true },
+  );
+} else if (process.platform === "win32") {
+  cpSync(
+    path.join(vendorSource, "srt-win", process.arch),
+    path.join(payloadDist, "vendor/srt-win", process.arch),
+    { recursive: true },
+  );
+}
+cpSync(
+  piRequire.resolve("@silvia-odwyer/photon-node/photon_rs_bg.wasm"),
+  path.join(payloadDist, "photon_rs_bg.wasm"),
+);
+await copyMcodeToolsArtifact(root, payloadDist);
+cpSync(
+  path.join(root, "packages/tui/src/cli/mcode-tools-launchers"),
+  path.join(payloadDist, "internal-bin"),
+  { recursive: true },
+);
+chmodSync(path.join(payloadDist, "internal-bin/mcode-tools"), 0o755);
+const rgBinary = Bun.which("rg");
+if (rgBinary) {
+  mkdirSync(path.join(payloadDist, "bin"), { recursive: true });
+  cpSync(rgBinary, path.join(payloadDist, "bin/rg"));
+  chmodSync(path.join(payloadDist, "bin/rg"), 0o755);
+}
+const payloadFiles = [];
+const collectPayload = (directory, relative) => {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const entryRelative = relative === "" ? entry.name : `${relative}/${entry.name}`;
+    const absolute = path.join(directory, entry.name);
+    if (entry.isDirectory()) collectPayload(absolute, entryRelative);
+    else if (entry.isFile())
+      payloadFiles.push({
+        path: entryRelative,
+        sha256: createHash("sha256").update(readFileSync(absolute)).digest("hex"),
+        mode: statSync(absolute).mode & 0o777,
+      });
+  }
+};
+collectPayload(payloadDist, "");
+payloadFiles.sort((a, b) => a.path.localeCompare(b.path));
+const payloadModule = [
+  ...payloadFiles.map(
+    (entry, index) =>
+      `import f${index} from ${JSON.stringify(path.join(payloadDist, entry.path))} with { type: "file" };`,
+  ),
+  `export const standaloneFiles = [`,
+  ...payloadFiles.map(
+    (entry, index) =>
+      `  { path: ${JSON.stringify(entry.path)}, sha256: ${JSON.stringify(entry.sha256)}, mode: ${entry.mode}, file: f${index} },`,
+  ),
+  `];`,
+].join("\n");
+
+const standalonePayloadPlugin = (contents) => ({
+  name: "standalone-payload",
+  setup(build) {
+    build.onResolve({ filter: /^standalone:payload$/ }, () => ({
+      path: "standalone:payload",
+      namespace: "standalone-payload",
+    }));
+    build.onLoad({ filter: /.*/, namespace: "standalone-payload" }, () => ({
+      contents,
+      loader: "ts",
+    }));
+  },
+});
+
 const metafile = { inputs: {}, outputs: {} };
 function normalizeInput(input) {
   const clean = input.startsWith("\0") ? input.slice(1) : input;
@@ -182,7 +308,7 @@ function mergeMetafile(result, outputRenames = {}) {
 }
 
 const aotResult = await Bun.build({
-  entrypoints: [path.join(root, "packages/tui/src/index.ts")],
+  entrypoints: [path.join(root, "packages/tui/src/standalone-entry.ts")],
   tsconfig: path.join(root, "tsconfig.standalone.json"),
   target: "bun",
   format: "esm",
@@ -192,8 +318,11 @@ const aotResult = await Bun.build({
     "import.meta.url": "globalThis.__mavis_tuiPackageEntryUrl",
     __dirname: "globalThis.__mavis_tuiDirname",
   },
-  plugins: [sourcePlugin],
-  external,
+  plugins: [sourcePlugin, standalonePayloadPlugin(payloadModule)],
+  // A lone executable embeds the npm modules an installation resolves from
+  // node_modules; @vscode/ripgrep stays external because its JS bakes the
+  // build machine's module path into rgPath (the embedded bin/rg wins).
+  external: ["bun:sqlite", "@vscode/ripgrep"],
   metafile: true,
   compile: {
     aot: true,
@@ -286,9 +415,6 @@ await Bun.write(
   ) + "\n",
 );
 
-const piRequire = createRequire(
-  path.join(root, "third_party/pi-mono/packages/coding-agent/package.json"),
-);
 cpSync(
   piRequire.resolve("@silvia-odwyer/photon-node/photon_rs_bg.wasm"),
   path.join(outdir, "photon_rs_bg.wasm"),

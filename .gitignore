@@ -12,3 +12,4 @@ bin/
 .DS_Store
 /.dist-staging/
 /.dist-attic/
+/.standalone-staging/

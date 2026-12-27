@@ -54,14 +54,29 @@ export function createBunSandboxSpawnError(message: string, detail?: string): Er
   error.detail = detail
   return error
 
+/** The command that runs the guest entry: a standalone executable runs the
+ * guest itself through --run-module (no Bun installation beside it); anything
+ * else runs a Bun runtime. */
+interface GuestRunner
+  command: string
+  preArgs: string[]
+
+function guestRunner(): GuestRunner
+  if process.env.PTC_BUN_BIN then return { command: process.env.PTC_BUN_BIN, preArgs: [] }
+  const globalScope: { __mavisStandaloneExecutable?: unknown } = globalThis
+  const standalone = globalScope.__mavisStandaloneExecutable
+  if typeof standalone === 'string' && standalone.length > 0
+    return { command: standalone, preArgs: ['--run-module'] }
+  return { command: resolveBunPath(), preArgs: [] }
+
 function sandboxArgv(options: BunSandboxSpawnOptions<unknown, unknown>): string[]
   const entryPath = options.entryUrl.pathname
-  const bunPath = resolveBunPath()
+  const runner = guestRunner()
   const binds: string[] = [...(options.bindDirectories ?? [])]
-  // The runtime binary must be visible inside the sandbox even when no script
-  // root covers its install directory.
-  const bunDir = dirname(bunPath)
-  if bunPath.startsWith('/') && !binds.includes(bunDir) then binds.push(bunDir)
+  // The guest's runtime binary must be visible inside the sandbox even when no
+  // script root covers its install directory.
+  const runnerDir = dirname(runner.command)
+  if runner.command.startsWith('/') && !binds.includes(runnerDir) then binds.push(runnerDir)
   const sourceRoot = sourceRootOf(entryPath)
   if sourceRoot !== undefined && !binds.includes(sourceRoot) then binds.push(sourceRoot)
   const entryDir = dirname(entryPath)
@@ -74,7 +89,7 @@ function sandboxArgv(options: BunSandboxSpawnOptions<unknown, unknown>): string[
     '--ro-bind-try', '/lib', '/lib', '--ro-bind-try', '/lib64', '/lib64',
     ...bindArguments,
     '--clearenv', '--setenv', 'TMPDIR', '/tmp', '--setenv', 'HOME', '/tmp',
-    '--', bunPath, entryPath,
+    '--', runner.command, ...runner.preArgs, entryPath,
   ]
 
 function writeLine(child: ChildProcess, message: unknown): void

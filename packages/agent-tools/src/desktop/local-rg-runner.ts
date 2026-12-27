@@ -68,7 +68,14 @@ let cachedRgBinary: string | undefined;
 
 function getRgBinary(): string {
   if (cachedRgBinary === undefined) {
-    cachedRgBinary = resolveRgBinaryPath(readBundledRgPath, existsSync);
+    // A standalone executable materializes an embedded rg beside its dist
+    // tree; without the override the packaged binary is unreachable (there is
+    // no node_modules beside a lone executable).
+    const standalone = (globalThis as { __mavisRgBinaryPath?: unknown }).__mavisRgBinaryPath;
+    cachedRgBinary =
+      typeof standalone === 'string' && standalone.length > 0 && existsSync(standalone)
+        ? standalone
+        : resolveRgBinaryPath(readBundledRgPath, existsSync);
   }
   return cachedRgBinary;
 }
