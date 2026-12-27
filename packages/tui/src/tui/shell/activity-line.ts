@@ -166,7 +166,7 @@ export class TuiActivityLine implements Component {
       this.animate && timed
         ? (ACTIVITY_SPINNER_FRAMES[this.frameIndex] ?? ACTIVITY_SPINNER_FRAMES[0])
         : phase.icon;
-    const primary = `${this.chalk.hex(colors.dim)('  ')}${this.chalk.bold.hex(phase.color)(
+    const primary = `${this.chalk.bold.hex(phase.color)(
       glyph,
     )} ${this.chalk.bold.hex(phase.color)(phase.label)}`;
 

@@ -95,6 +95,8 @@ export interface Terminal {
 		mimeTypes: readonly string[],
 		options?: { readonly password?: string; readonly primary?: boolean },
 	): Promise<readonly KittyClipboardReadResult[]>;
+	/** Deliver pasted text to the focused component as a bracketed paste. */
+	simulatePaste?(text: string): void;
 	/** Undefined until the terminal reports focus; unsupported terminals remain unknown. */
 	readonly focused?: boolean;
 
@@ -622,6 +624,10 @@ export class ProcessTerminal implements Terminal {
 
 	setKittyClipboardPasteHandler(handler: (event: KittyClipboardPasteEvent) => void): void {
 		this.kittyClipboardPasteHandler = handler;
+	}
+
+	simulatePaste(text: string): void {
+		this.inputHandler?.("\x1b[200~" + text + "\x1b[201~");
 	}
 
 	readKittyClipboard(

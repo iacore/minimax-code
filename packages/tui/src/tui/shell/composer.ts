@@ -91,9 +91,9 @@ export class TuiComposer implements Component {
       ? []
       : [
           truncateToWidth(
-            `${chalk.hex(colors.dim)('  ')}${renderComposerHeaderWithTip(
+            `${renderComposerHeaderWithTip(
               this.state,
-              innerWidth,
+              safeWidth,
               this.options.supportsShiftEnter?.() === true,
               this.options.showTips !== false,
               this.options.now?.() ?? Date.now(),
@@ -110,20 +110,29 @@ export class TuiComposer implements Component {
     const renderedBody = body.map((line) => {
       const border = isEditorBorder(line);
       if (border) insideEditor = !insideEditor;
-      let content = border
-        ? chalk.hex(resolveTuiComposerBorderColor(this.state))(stripAnsi(line))
-        : line;
+      if (border) {
+        // The box border runs two columns further left than the prompt row.
+        const plain = stripAnsi(line);
+        const extended =
+          visibleWidth(plain) < safeWidth
+            ? plain + '─'.repeat(safeWidth - visibleWidth(plain))
+            : plain;
+        return truncateToWidth(
+          chalk.hex(resolveTuiComposerBorderColor(this.state))(extended),
+          safeWidth,
+          chalk.hex(colors.dim)('…'),
+        );
+      }
+      let content = line;
       if (insideEditor && !border && !highlightedToken) {
         const decorated = highlightComposerInputToken(content, this.state);
         content = decorated.line;
         highlightedToken = decorated.highlighted;
       }
-      const prefix = border
-        ? chalk.hex(colors.dim)('  ')
-        : !renderedPrompt
-          ? chalk.bold.hex(resolveTuiComposerColor(this.state))('› ')
-          : chalk.hex(colors.dim)('  ');
-      if (!border) renderedPrompt = true;
+      const prefix = !renderedPrompt
+        ? chalk.bold.hex(resolveTuiComposerColor(this.state))('› ')
+        : chalk.hex(colors.dim)('  ');
+      renderedPrompt = true;
       return truncateToWidth(`${prefix}${content}`, safeWidth, chalk.hex(colors.dim)('…'));
     });
     const contextLabel = this.state.contextLabel?.trim();
@@ -134,7 +143,7 @@ export class TuiComposer implements Component {
       ...(contextLabel
         ? [
             truncateToWidth(
-              `${chalk.hex(colors.dim)('  ')}${chalk.bold.hex(colors.signal)(
+              `${chalk.bold.hex(colors.signal)(
                 sanitizeTerminalText(contextLabel),
               )}`,
               safeWidth,

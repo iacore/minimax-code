@@ -96,21 +96,22 @@ export class TuiChatLayout implements Component {
         this.fullscreenBodyMouseRange = undefined;
       },
     };
-    const goalSection = this.createFullscreenFooterSection(0);
-    const followUpSection = this.createFullscreenFooterSection(1);
+    // Trigger order, top to bottom: Steer (transcript), Remind (follow-up), Goal.
+    const followUpSection = this.createFullscreenFooterSection(0);
+    const goalSection = this.createFullscreenFooterSection(1);
     const tasksSection = this.createFullscreenFooterSection(2);
     const activitySection = this.createFullscreenFooterSection(3);
     const composerSection = this.createFullscreenFooterSection(4);
     const statusSection = this.createFullscreenFooterSection(5);
     const footerLayout = new VStack([
       {
-        component: goalSection,
+        component: followUpSection,
         basis: 'auto',
         shrink: 1,
         minSize: 0,
       },
       {
-        component: followUpSection,
+        component: goalSection,
         basis: 'auto',
         shrink: 1,
         minSize: 0,
@@ -274,13 +275,13 @@ export class TuiChatLayout implements Component {
         return this.fitDocumentFrame(
           this.viewport() === 'fixed'
             ? [interaction, activity, composer, status]
-            : [interaction, goal, followUp, tasks, activity, composer, status],
+            : [interaction, followUp, goal, tasks, activity, composer, status],
         );
       }
       const tailEntries = [
         ...(notice.length > 0 ? [notice] : []),
-        goal,
         followUp,
+        goal,
         tasks,
         activity,
         composer,
@@ -302,8 +303,8 @@ export class TuiChatLayout implements Component {
     if (this.viewport() === 'document') {
       return this.renderDocumentConversation(frame, viewportLayout, [
         interaction,
-        goal,
         followUp,
+        goal,
         tasks,
         activity,
         composer,
@@ -315,8 +316,8 @@ export class TuiChatLayout implements Component {
         ? [interaction, activity, composer, status]
         : [
             interaction,
-            goal,
             followUp,
+            goal,
             tasks,
             // The activity line carries the composer's draft label while a run is live, so it sits
             // directly above the editor it describes rather than above the waiting list.
@@ -540,7 +541,7 @@ export class TuiChatLayout implements Component {
         : renderPart(this.parts.welcome);
       return {
         body: [...welcome, ...notice],
-        footerSections: [goal, followUp, tasks, activity, composer, status],
+        footerSections: [followUp, goal, tasks, activity, composer, status],
         horizontalPadding: frame.horizontalPadding,
       };
     }
@@ -552,7 +553,7 @@ export class TuiChatLayout implements Component {
         ...joinWelcomeAndTranscript(welcome, transcript),
         ...(transcript.length > 0 ? [''] : []),
       ],
-      footerSections: [goal, followUp, tasks, activity, composer, status],
+      footerSections: [followUp, goal, tasks, activity, composer, status],
       horizontalPadding: frame.horizontalPadding,
     };
   }

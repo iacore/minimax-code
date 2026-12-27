@@ -4,6 +4,7 @@ import { createObservedTerminal } from '../../src/tui/platform/observed-terminal
 import { detectTerminalCapabilities } from '../../src/tui/platform/terminal-capabilities.js';
 import {
   buildTuiTerminalNotificationSequences,
+  shouldNotifyMcodeTurnComplete,
   TuiTerminalNotifications,
 } from '../../src/tui/platform/terminal-notifications.js';
 import { formatTuiTerminalTitle, TuiTerminalTitle } from '../../src/tui/platform/terminal-title.js';
@@ -187,6 +188,15 @@ describe('OSC 7501 program status', () => {
 });
 
 describe('terminal notification policy and transport', () => {
+  it('stays silent while a Remind is pending', () => {
+    expect(shouldNotifyMcodeTurnComplete({ queuedCount: 0, hasActiveRun: false })).toBe(true);
+    expect(
+      shouldNotifyMcodeTurnComplete({ queuedCount: 0, pendingReminders: 1, hasActiveRun: false }),
+    ).toBe(false);
+    expect(
+      shouldNotifyMcodeTurnComplete({ queuedCount: 0, pendingReminders: 0, hasActiveRun: false }),
+    ).toBe(true);
+  });
   it('preserves live focus through the production wrapper and suppresses each foreground event once', () => {
     const base = { focused: true, write: vi.fn() };
     const terminal = createObservedTerminal(base as unknown as Terminal, vi.fn());
@@ -299,7 +309,7 @@ describe('terminal notification policy and transport', () => {
     });
     notifications.setActive(true);
     notifications.notifyOnce('turn-complete', 'done', "User's session");
-    expect(executeFile.mock.calls[0]?.[1][2]).toContain("User''s session: Response complete");
+    expect(executeFile.mock.calls[0]?.[1][2]).toContain("User''s session: Quiescence reached");
     notifications.setActive(false);
     notifications.setActive(true);
     callback?.(new Error('timeout'));
