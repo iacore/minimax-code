@@ -57,7 +57,6 @@
     "clean:build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "build": "pnpm run clean:build && tsc --build --force",
     "typecheck": "tsc --noEmit -p tsconfig.check.json",
-    "test": "node ../../scripts/run-vitest-suite.mjs code-sdk",
     "release:check": "node scripts/release-check.mjs",
     "prepublishOnly": "node scripts/release-tools.mjs"
   },
