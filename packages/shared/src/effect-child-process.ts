@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import {
   currentFileSystem,
   isMockEnvironmentActive,
+  isVirtualDeleted,
   mirroredRealRoots,
   mirroredVirtualPaths,
   realFileSystem,
@@ -185,6 +186,8 @@ function copyRealEntryToVirtual(vfs: Fs, rpath: string, vpath: string): void {
 
 function syncEntryFromReal(vfs: Fs, vpath: string, rpath: string): void {
   if (path.basename(vpath).endsWith(".lock")) return;
+  // A host-side deletion outranks the real mirror: do not resurrect it.
+  if (isVirtualDeleted(vpath)) return;
   const vExists = existsIn(vfs, vpath);
   const rExists = existsIn(realFs, rpath);
   if (!vExists && !rExists) return;

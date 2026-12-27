@@ -4,6 +4,9 @@ import { fileURLToPath } from "node:url";
 import {
   currentFileSystem,
   isMockEnvironmentActive,
+  isVirtualDeleted,
+  markVirtualDeleted,
+  markVirtualWritten,
   realFileSystem,
   resolveVirtualRealpath,
 } from "./effect-environment.js";
@@ -56,6 +59,8 @@ function realFallbackPath(file: unknown, allowTemp = false): string | undefined 
   if (!isMockEnvironmentActive()) return undefined;
   const target = toFsPath(file);
   if (!target) return undefined;
+  // The host deleted this virtual path; a real mirror copy of it is stale.
+  if (isVirtualDeleted(target)) return undefined;
   try {
     const resolved = resolveVirtualRealpath(target);
     if (
@@ -135,9 +140,12 @@ const writeDelegate = (method: keyof FsPromises) =>
   (async (...args: unknown[]) => {
     assertNameLength(args[0]);
     try {
-      return await ((currentFileSystem().promises as unknown as Record<string, (...a: unknown[]) => unknown>)[
+      const result = await ((currentFileSystem().promises as unknown as Record<string, (...a: unknown[]) => unknown>)[
         String(method)
       ])(...args);
+      const written = toFsPath(args[0]);
+      if (written !== undefined) markVirtualWritten(written);
+      return result;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException)?.code;
       const file = toFsPath(args[0]);
@@ -245,10 +253,13 @@ export const realpath: FsPromises["realpath"] = (async (file: unknown) => {
 export const rm: FsPromises["rm"] = (async (file: unknown, options?: unknown) => {
   assertNameLength(file);
   try {
-    return await (currentFileSystem().promises.rm as unknown as (...a: unknown[]) => Promise<void>)(
+    const result = await (currentFileSystem().promises.rm as unknown as (...a: unknown[]) => Promise<void>)(
       file,
       options,
     );
+    const removed = toFsPath(file);
+    if (removed !== undefined) markVirtualDeleted(removed);
+    return result;
   } catch (error) {
     const code = (error as NodeJS.ErrnoException)?.code;
     if ((code === "EISDIR" || code === "ERR_FS_EISDIR") && isMockEnvironmentActive()) {

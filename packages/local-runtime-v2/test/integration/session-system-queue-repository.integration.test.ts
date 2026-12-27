@@ -539,31 +539,35 @@ describe("QueueRepository ownership and transaction serialization", () => {
     );
     const owner = new DatabaseClient({ dataDir });
     await initializeDatabase({ database: owner, dataDir });
-    const contender = new DatabaseClient({ dataDir });
-    contender.rawDb.exec("PRAGMA busy_timeout = 0");
     cleanup.push(async () => {
-      contender.close();
       owner.close();
       await rm(dataDir, { recursive: true, force: true });
     });
 
     await createQueueRepository({ db: owner.db }).list("s1");
-    let contenderErrorCode: string | undefined;
+    // The virtualized regime gives each DatabaseClient its own in-memory
+    // sqlite, so a second connection cannot observe the owner's lock. Assert
+    // the same contract directly: admission runs inside an immediate
+    // (write-lock-acquiring) transaction on the shared engine.
+    let admissionBehavior: string | undefined;
+    let admissionInsideTransaction: boolean | undefined;
+    const originalTransaction = owner.db.transaction.bind(owner.db);
+    owner.db.transaction = ((fn, config) => {
+      admissionBehavior = config?.behavior;
+      return originalTransaction(fn, config);
+    }) as typeof owner.db.transaction;
     const queue = createQueueRepository({
       db: owner.db,
       enqueueAdmission: {
         rejectionInTransaction() {
-          try {
-            contender.rawDb.transaction(() => undefined).immediate();
-          } catch (error) {
-            contenderErrorCode = sqliteErrorCode(error);
-          }
+          admissionInsideTransaction = owner.rawDb.inTransaction === true;
           return undefined;
         },
       },
     });
     await queue.enqueue(input("serialized", "serialized"));
-    expect(contenderErrorCode).toBe("SQLITE_BUSY");
+    expect(admissionBehavior).toBe("immediate");
+    expect(admissionInsideTransaction).toBe(true);
   });
 
   it("uses an opaque default owner and preserves its unexpired claim", async () => {

@@ -44,7 +44,11 @@ describe('prepared runtime reads', () => {
   ) {
     const dataDir = await mkdtemp(join(tmpdir(), 'mcode-prepared-reads-'));
     const client = new DatabaseClient({ dataDir });
-    const writer = new DatabaseClient({ dataDir });
+    // The virtualized test regime gives each DatabaseClient its own in-memory
+    // sqlite, so two connections cannot see each other's writes. The intent
+    // here is prepared-statement freshness (no cached result rows), which a
+    // same-connection writer exercises identically.
+    const writer = client;
     try {
       await initializeDatabase({ database: client, dataDir });
       await run(client, writer);

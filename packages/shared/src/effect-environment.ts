@@ -16,6 +16,7 @@ interface EnvironmentState {
   fs?: typeof import("node:fs");
   mirroredRoots?: Set<string>;
   mirroredPaths?: Set<string>;
+  deletedPaths?: Set<string>;
   tempMirrorSync?: () => void;
   tempMirrorEnsure?: (pruneReal: boolean) => void;
 }
@@ -42,10 +43,32 @@ export function realFileSystem(): typeof import("node:fs") {
   return realFs;
 }
 
+/** Virtual paths the host deleted; real mirror copies of them are stale. */
+function deletedPathSet(): Set<string> {
+  const state = environmentState();
+  state.deletedPaths = state.deletedPaths ?? new Set<string>();
+  return state.deletedPaths;
+}
+export function markVirtualDeleted(target: string): void {
+  deletedPathSet().add(target);
+}
+export function markVirtualWritten(target: string): void {
+  deletedPathSet().delete(target);
+}
+export function isVirtualDeleted(target: string): boolean {
+  for (const deleted of deletedPathSet()) {
+    if (target === deleted || target.startsWith(deleted.endsWith("/") ? deleted : deleted + "/")) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Install a fresh in-memory filesystem for the current test file. */
 export function installMockEnvironment(
   options: { files?: MockEnvironmentFiles; cwd?: string } = {},
 ) {
+  deletedPathSet().clear();
   const volume = new Volume();
   const fs = createFsFromVolume(volume) as unknown as typeof import("node:fs");
   const cwd = options.cwd ?? process.cwd();
@@ -165,6 +188,7 @@ export function resetMockEnvironment(): void {
     state.mirroredRoots.clear();
   }
   state.mirroredPaths?.clear();
+  state.deletedPaths?.clear();
   state.volume = undefined;
   state.fs = undefined;
 }

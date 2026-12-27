@@ -103,6 +103,10 @@ const virtualFsAliases = [
 export default defineConfig(async () => ({
   plugins: [workspaceExports, await civetVite()],
   resolve: { alias: virtualFsAliases },
+  // Keep the MCP SDK inside the transform pipeline: its CJS require of
+  // `cross-spawn` must resolve through the virtualized spawn shim, otherwise
+  // spawned stdio servers see the real filesystem instead of the test volume.
+  ssr: { noExternal: ["@modelcontextprotocol/sdk"] },
   test: {
     environment: "node",
     setupFiles: [path.join(root, "test/setup/effect-environment.ts")],
