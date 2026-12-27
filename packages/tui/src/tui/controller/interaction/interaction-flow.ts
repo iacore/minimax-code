@@ -251,14 +251,20 @@ export class TuiInteractionFlow {
     if (previous && previous.request.id !== request.id) {
       this.clearPlanReviewBody(previous.request.id);
     }
+    const stateSnapshot = this.options.stateStore.snapshot();
+    const sessionView = targetSessionId
+      ? selectSessionView(stateSnapshot, targetSessionId)
+      : undefined;
     const projected =
-      targetSessionId === this.options.stateStore.snapshot().activeSessionId
+      targetSessionId === stateSnapshot.activeSessionId
         ? this.questionnaire()
-        : targetSessionId
-          ? selectSessionView(this.options.stateStore.snapshot(), targetSessionId)?.interactions
-              .questionnaire
-          : undefined;
-    if (projected?.request.id !== request.id) return;
+        : sessionView?.interactions.questionnaire;
+    // A newer questionnaire replaced this one in the state: bail. But a
+    // question for a Session the TUI has not loaded (no view at all) still
+    // projects — the state coordinator accepted it, the frozen plan belongs
+    // in the transcript.
+    if (projected !== undefined && projected.request.id !== request.id) return;
+    if (projected === undefined && sessionView !== undefined) return;
     this.projectQuestionnaire(projected, previous?.request.id !== request.id);
   }
 
@@ -274,6 +280,7 @@ export class TuiInteractionFlow {
     // It deliberately does NOT share the `question:<id>` id, which the durable
     // questionnaire-response projection owns and would otherwise overwrite.
     this.projectPlanReviewBody(state, now);
+    console.error('PROJECT Q', state.request.id, 'planBody', state.request.modePayload?.planReview !== undefined, 'len', this.options.transcript.length, 'store', this.options.transcript === undefined ? 'undef' : this.options.transcript.constructor.name);
     this.options.transcript.upsert({
       id: `question:${state.request.id}`,
       kind: 'question',
