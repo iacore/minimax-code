@@ -207,9 +207,10 @@ export class TuiModelState {
   async select(
     model: TuiModelSelectionInput,
     sessionId = this.options.currentSessionId(),
+    options: { readonly immediate?: boolean } = {},
   ): Promise<TuiModelSelectionResult> {
     if (!this.isCurrent(sessionId, this.generation)) return { status: 'stale' };
-    if (this.options.isLiveRun?.() === true) {
+    if (options.immediate !== true && this.options.isLiveRun?.() === true) {
       const verdict = this.latch.request(model);
       if (verdict === 'noop') return { status: 'unchanged' };
       return { status: 'latched' };

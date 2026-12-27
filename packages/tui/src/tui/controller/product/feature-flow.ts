@@ -322,6 +322,7 @@ export class TuiFeatureFlow {
     const result = await this.modelState.select(
       { ...pending.model, thinking: { effort: pending.effort } },
       sessionId,
+      { immediate: true },
     );
     if (result.status !== 'selected') {
       throw new Error(

@@ -953,29 +953,14 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     planModeFlow,
     composerDraft,
     liveRunId,
-    hasWaitingMessage: () =>
-      runProjection.snapshot().queuedCount > 0 || activeRunFlow.hasRestorablePendingSteer(),
+    hasWaitingMessage: () => runProjection.snapshot().queuedCount > 0,
     restoreWaitingMessage: async () => {
-      // Alt+Up always pops the last WhenIdle queue prompt first, then the last Steer.
+      // Alt+Up retracts only a queued message: a steer that was sent is a
+      // materialized turn and cannot be retracted.
       const submission = await queueFlow.restoreLatest();
       if (submission) {
         editor.restoreSubmittedDraft(submission.editor);
         surfaceHost.setChatFocus(editor);
-        return true;
-      }
-      const steer = await activeRunFlow.restoreLatestPendingSteer();
-      if (steer.status === 'restored') {
-        commandFlow.restoreSubmission(steer.submission);
-        return true;
-      }
-      if (steer.status === 'in-flight') {
-        chromeFlow?.setHint('That steer is already being applied.');
-        updateChromeAndRequestRender();
-        return true;
-      }
-      if (steer.status === 'unsupported') {
-        chromeFlow?.setHint('This Runtime cannot retract a pending steer.');
-        updateChromeAndRequestRender();
         return true;
       }
       return false;
