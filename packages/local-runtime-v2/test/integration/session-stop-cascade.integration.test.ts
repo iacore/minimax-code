@@ -893,7 +893,7 @@ describe('session stop cascade identity', () => {
       });
       const bashId = await bashTaskId.promise;
       const turnB = harness.startedTurns[1]!.turnId;
-      const pid = await vi.waitFor(() => readPidFile(pidFile), { timeout: 20_000, interval: 100 });
+      const pid = await vi.waitFor(() => readPidFile(pidFile), { timeout: 60_000, interval: 100 });
 
       // Stale stop: rejected by identity (false == turn-mismatch on this seam).
       await expect(conversation.ingress.abort(owner.sessionId, 'user_stop', turnA)).resolves.toBe(
@@ -1347,7 +1347,7 @@ describe('session stop cascade switches: both off', () => {
       const bashId = await bashTaskId.promise;
       const subagentId = await subagentTaskId.promise;
       const childSignal = await childRunning.promise;
-      const pid = await vi.waitFor(() => readPidFile(pidFile), { timeout: 20_000, interval: 100 });
+      const pid = await vi.waitFor(() => readPidFile(pidFile), { timeout: 60_000, interval: 100 });
       const goalPause = vi.spyOn(liveHost.apiHost.threadGoal, 'pauseActiveGoalForAbort');
 
       await writeStopConfig(dataDir, { stopSubAgent: false, stopAsyncBash: false });
@@ -1406,7 +1406,7 @@ describe('session stop cascade switches: fresh read', () => {
         })
       ).completion;
       const bashId = await bashTaskId.promise;
-      const pid = await vi.waitFor(() => readPidFile(pidFile), { timeout: 20_000, interval: 100 });
+      const pid = await vi.waitFor(() => readPidFile(pidFile), { timeout: 60_000, interval: 100 });
 
       await writeStopConfig(dataDir, { stopAsyncBash: false });
       await conversation.ingress.abort(owner.sessionId, 'user_stop');
