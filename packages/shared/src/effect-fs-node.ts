@@ -1,42 +1,114 @@
 import { createRequire } from "node:module";
-import { currentFileSystem, isMockEnvironmentActive, realFileSystem } from "./effect-environment.js";
+import { Writable } from "node:stream";
+import { fileURLToPath } from "node:url";
+import {
+  currentFileSystem,
+  isMockEnvironmentActive,
+  realFileSystem,
+  resolveVirtualRealpath,
+} from "./effect-environment.js";
 import promises from "./effect-fs-promises.js";
 
 type Fs = typeof import("node:fs");
 const require = createRequire(import.meta.url);
 const realFs = require("node:fs") as Fs;
-const repoRoot = process.cwd();
-const underRepo = (file: unknown) =>
-  typeof file === "string" && (file === repoRoot || file.startsWith(repoRoot + "/"));
+const NAME_MAX_BYTES = 255;
+function toFsPath(file: unknown): string | undefined {
+  if (typeof file === "string") return file;
+  if (file instanceof URL) {
+    try {
+      return fileURLToPath(file);
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+function assertNameLength(file: unknown): void {
+  const target = toFsPath(file);
+  if (!target) return;
+  for (const segment of target.split("/")) {
+    if (Buffer.byteLength(segment) > NAME_MAX_BYTES) {
+      const error = new Error(`ENAMETOOLONG: name too long, ${target}`) as NodeJS.ErrnoException;
+      error.code = "ENAMETOOLONG";
+      error.path = target;
+      throw error;
+    }
+  }
+}
+const isTempMirrorPath = (target: string): boolean =>
+  target === "/tmp" ||
+  target.startsWith("/tmp/") ||
+  target === "/var/tmp" ||
+  target.startsWith("/var/tmp/");
 const realExists = (file: unknown): boolean => {
   try {
-    return typeof file === "string" && realFileSystem().existsSync(file);
+    const target = toFsPath(file);
+    return (
+      target !== undefined &&
+      !isTempMirrorPath(target) &&
+      realFileSystem().existsSync(target)
+    );
   } catch {
     return false;
   }
 };
+function realFallbackPath(file: unknown, allowTemp = false): string | undefined {
+  if (!isMockEnvironmentActive()) return undefined;
+  const target = toFsPath(file);
+  if (!target) return undefined;
+  try {
+    const resolved = resolveVirtualRealpath(target);
+    if (
+      (allowTemp || !isTempMirrorPath(resolved)) &&
+      realFileSystem().existsSync(resolved)
+    ) {
+      return resolved;
+    }
+  } catch {
+    /* fall through */
+  }
+  if (allowTemp && target && realFileSystem().existsSync(target)) return target;
+  return realExists(target) ? target : undefined;
+}
 const delegate = (method: string) =>
-  (...args: unknown[]) =>
-    ((currentFileSystem() as unknown as Record<string, (...a: unknown[]) => unknown>)[method])(...args);
+  (...args: unknown[]) => {
+    assertNameLength(args[0]);
+    return ((currentFileSystem() as unknown as Record<string, (...a: unknown[]) => unknown>)[method])(...args);
+  };
 const readDelegate = (method: string) =>
   (...args: unknown[]) => {
+    assertNameLength(args[0]);
     try {
       return ((currentFileSystem() as unknown as Record<string, (...a: unknown[]) => unknown>)[method])(...args);
     } catch (error) {
       if (
         isMockEnvironmentActive() &&
-        (error as NodeJS.ErrnoException)?.code === "ENOENT" &&
-        realExists(args[0])
+        (error as NodeJS.ErrnoException)?.code === "ENOENT"
       ) {
-        return ((realFileSystem() as unknown as Record<string, (...a: unknown[]) => unknown>)[method])(...args);
+        const fallback = realFallbackPath(args[0], true);
+        if (fallback) {
+          const realArgs = [fallback, ...args.slice(1)];
+          return ((realFileSystem() as unknown as Record<string, (...a: unknown[]) => unknown>)[method])(...realArgs);
+        }
       }
       throw error;
     }
   };
 
-export const existsSync: Fs["existsSync"] = ((file: unknown) =>
-  currentFileSystem().existsSync(file as never) ||
-  (isMockEnvironmentActive() && realExists(file) && realFileSystem().existsSync(file as never))) as Fs["existsSync"];
+export const existsSync: Fs["existsSync"] = ((file: unknown) => {
+  const target = toFsPath(file);
+  if (!target) return false;
+  try {
+    assertNameLength(target);
+  } catch {
+    return false;
+  }
+  if (currentFileSystem().existsSync(target as never)) return true;
+  if (!isMockEnvironmentActive()) return false;
+  const fallback = realFallbackPath(target);
+  return fallback !== undefined && realFileSystem().existsSync(fallback);
+}) as Fs["existsSync"];
 export const readFileSync: Fs["readFileSync"] = readDelegate("readFileSync") as Fs["readFileSync"];
 export const writeFileSync: Fs["writeFileSync"] = ((file: unknown, data: unknown, options?: unknown) => {
   const fs = currentFileSystem();
@@ -55,9 +127,31 @@ export const readdirSync: Fs["readdirSync"] = readDelegate("readdirSync") as Fs[
 export const statSync: Fs["statSync"] = readDelegate("statSync") as Fs["statSync"];
 export const lstatSync: Fs["lstatSync"] = readDelegate("lstatSync") as Fs["lstatSync"];
 export const fstatSync: Fs["fstatSync"] = readDelegate("fstatSync") as Fs["fstatSync"];
-export const realpathSync: Fs["realpathSync"] = readDelegate("realpathSync") as Fs["realpathSync"];
+export const realpathSync: Fs["realpathSync"] = ((file: unknown) => {
+  if (isMockEnvironmentActive()) return resolveVirtualRealpath(toFsPath(file) ?? String(file));
+  return realFs.realpathSync(file as never);
+}) as Fs["realpathSync"];
 export const unlinkSync: Fs["unlinkSync"] = delegate("unlinkSync") as Fs["unlinkSync"];
-export const rmSync: Fs["rmSync"] = delegate("rmSync") as Fs["rmSync"];
+export const rmSync: Fs["rmSync"] = ((file: unknown, options?: unknown) => {
+  assertNameLength(file);
+  try {
+    return (currentFileSystem().rmSync as unknown as (...a: unknown[]) => void)(file, options);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code;
+    if ((code === "EISDIR" || code === "ERR_FS_EISDIR") && isMockEnvironmentActive()) {
+      try {
+        const info = currentFileSystem().lstatSync(file as never);
+        if (info.isSymbolicLink()) {
+          currentFileSystem().unlinkSync(file as never);
+          return;
+        }
+      } catch {
+        /* fall through to the original error */
+      }
+    }
+    throw error;
+  }
+}) as Fs["rmSync"];
 export const rmdirSync: Fs["rmdirSync"] = delegate("rmdirSync") as Fs["rmdirSync"];
 export const renameSync: Fs["renameSync"] = delegate("renameSync") as Fs["renameSync"];
 function copyRealPathSync(source: string, destination: string, recursive: boolean): void {
@@ -85,7 +179,7 @@ export const copyFileSync: Fs["copyFileSync"] = ((source: unknown, destination: 
     (currentFileSystem().copyFileSync as unknown as (...a: unknown[]) => void)(source, destination, mode);
   } catch (error) {
     if (isMockEnvironmentActive() && (error as NodeJS.ErrnoException)?.code === "ENOENT" && realExists(source)) {
-      copyRealPathSync(String(source), String(destination), false);
+      copyRealPathSync(toFsPath(source) ?? String(source), toFsPath(destination) ?? String(destination), false);
       return;
     }
     throw error;
@@ -97,7 +191,7 @@ export const cpSync: Fs["cpSync"] = ((source: unknown, destination: unknown, opt
   } catch (error) {
     if (isMockEnvironmentActive() && (error as NodeJS.ErrnoException)?.code === "ENOENT" && realExists(source)) {
       const recursive = Boolean(options && typeof options === "object" && (options as { recursive?: boolean }).recursive);
-      copyRealPathSync(String(source), String(destination), recursive);
+      copyRealPathSync(toFsPath(source) ?? String(source), toFsPath(destination) ?? String(destination), recursive);
       return;
     }
     throw error;
@@ -124,7 +218,66 @@ export const watch: Fs["watch"] = delegate("watch") as Fs["watch"];
 export const watchFile: Fs["watchFile"] = delegate("watchFile") as Fs["watchFile"];
 export const unwatchFile: Fs["unwatchFile"] = delegate("unwatchFile") as Fs["unwatchFile"];
 export const createReadStream: Fs["createReadStream"] = readDelegate("createReadStream") as Fs["createReadStream"];
-export const createWriteStream: Fs["createWriteStream"] = delegate("createWriteStream") as Fs["createWriteStream"];
+export const createWriteStream: Fs["createWriteStream"] = ((file: unknown, options?: unknown) => {
+  if (!isMockEnvironmentActive()) return realFs.createWriteStream(file as never, options as never);
+  const target = toFsPath(file) ?? String(file);
+  const flags =
+    typeof options === "string"
+      ? options
+      : options && typeof options === "object" && typeof (options as { flags?: unknown }).flags === "string"
+        ? ((options as { flags: string }).flags)
+        : "w";
+  const fs = currentFileSystem();
+  let fd: number | undefined;
+  const ensureOpen = (): number => {
+    if (fd === undefined) fd = fs.openSync(target, flags);
+    return fd;
+  };
+  const stream = new Writable({
+    write(chunk: unknown, _encoding, callback) {
+      try {
+        const openFd = ensureOpen();
+        const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+        let offset = 0;
+        while (offset < buffer.length) {
+          offset += fs.writeSync(openFd, buffer, offset, buffer.length - offset);
+        }
+        callback();
+      } catch (error) {
+        callback(error as Error);
+      }
+    },
+    final(callback) {
+      try {
+        if (fd !== undefined) {
+          fs.closeSync(fd);
+          fd = undefined;
+        }
+        callback();
+      } catch (error) {
+        callback(error as Error);
+      }
+    },
+    destroy(error, callback) {
+      try {
+        if (fd !== undefined) {
+          fs.closeSync(fd);
+          fd = undefined;
+        }
+      } catch {
+        /* ignore close failures on destroy */
+      }
+      callback(error);
+    },
+  });
+  // Create the file eagerly like Node's write stream does on open.
+  try {
+    ensureOpen();
+  } catch (error) {
+    stream.destroy(error as Error);
+  }
+  return stream as unknown as ReturnType<Fs["createWriteStream"]>;
+}) as Fs["createWriteStream"];
 export const constants = realFs.constants;
 export const Stats = realFs.Stats;
 export const Dirent = realFs.Dirent;

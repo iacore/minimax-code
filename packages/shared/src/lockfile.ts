@@ -1,5 +1,11 @@
 import { mkdirSync, realpathSync, rmdirSync, statSync, utimesSync } from 'node:fs';
 import path from 'node:path';
+import {
+  isMockEnvironmentActive,
+  mirroredRealRoots,
+  realFileSystem,
+  syncTempMirrorToVirtual,
+} from './effect-environment.js';
 
 export interface RetryOptions {
   readonly retries?: number;
@@ -88,8 +94,29 @@ function removeLockDirectory(lockPath: string): void {
   }
 }
 
+function mirroredLockHeld(lockPath: string, options: NormalizedOptions): boolean {
+  if (!isMockEnvironmentActive()) return false;
+  const roots = mirroredRealRoots();
+  if (roots.size === 0) return false;
+  let mirrored = false;
+  for (const root of roots) {
+    if (lockPath === root || lockPath.startsWith(root + path.sep)) {
+      mirrored = true;
+      break;
+    }
+  }
+  if (!mirrored) return false;
+  try {
+    const stat = realFileSystem().statSync(lockPath);
+    return !isStale(stat, options);
+  } catch {
+    return false;
+  }
+}
+
 function acquireLock(file: string, options: NormalizedOptions): { lockPath: string; mtimeMs: number } {
   const lockPath = lockPathFor(file, options);
+  if (mirroredLockHeld(lockPath, options)) throw lockedError(file);
   try {
     mkdirSync(lockPath);
   } catch (error) {
@@ -194,6 +221,7 @@ export async function lock(file: string, optionsInput: LockOptions = {}): Promis
   for (;;) {
     try {
       const acquired = acquireLock(target, options);
+      if (isMockEnvironmentActive()) syncTempMirrorToVirtual();
       const heartbeat = startHeartbeat(acquired.lockPath, options, acquired.mtimeMs, () => undefined);
       return makeRelease(target, acquired.lockPath, heartbeat);
     } catch (error) {
@@ -211,6 +239,7 @@ export function lockSync(file: string, optionsInput: LockOptions = {}): Release 
   for (;;) {
     try {
       const acquired = acquireLock(target, options);
+      if (isMockEnvironmentActive()) syncTempMirrorToVirtual();
       const heartbeat = startHeartbeat(acquired.lockPath, options, acquired.mtimeMs, () => undefined);
       return makeRelease(target, acquired.lockPath, heartbeat);
     } catch (error) {

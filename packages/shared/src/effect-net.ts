@@ -109,14 +109,16 @@ class VirtualSocket extends Duplex {
 
 class VirtualServer extends EventEmitter {
   listening = false;
-  #handler: ((socket: VirtualSocket) => void) | undefined;
+  #handler: ((socket: any) => void) | undefined;
   #key: string | undefined;
   #address: { address: string; family: string; port: number } | string | null = null;
   #sockets = new Set<VirtualSocket>();
+  #realSockets = new Set<any>();
+  #realServer: any;
   maxConnections = Infinity;
   unref() { return this; }
   ref() { return this; }
-  constructor(handler?: (socket: VirtualSocket) => void) {
+  constructor(handler?: (socket: any) => void) {
     super();
     this.#handler = handler;
   }
@@ -125,22 +127,49 @@ class VirtualServer extends EventEmitter {
     const callback = typeof last === "function" ? (last as () => void) : undefined;
     const values = callback ? args.slice(0, -1) : args;
     const normalized = normalizeAddress(values);
-    this.#key = normalized.key;
     if (normalized.path) {
+      this.#key = normalized.key;
       this.#address = normalized.path;
-    } else {
-      this.#address = { address: normalized.host ?? "127.0.0.1", family: "IPv4", port: normalized.port ?? 0 };
+      if (isMockEnvironmentActive()) {
+        try {
+          const fs = currentFileSystem();
+          fs.mkdirSync(normalized.path.slice(0, normalized.path.lastIndexOf("/")) || "/", { recursive: true });
+          fs.writeFileSync(normalized.path, "");
+        } catch {}
+      }
+      servers.set(normalized.key, this);
+      this.listening = true;
+      process.nextTick(() => {
+        callback?.();
+        this.emit("listening");
+      });
+      return this;
     }
-    if (normalized.path && isMockEnvironmentActive()) {
-      try {
-        const fs = currentFileSystem();
-        fs.mkdirSync(normalized.path.slice(0, normalized.path.lastIndexOf("/")) || "/", { recursive: true });
-        fs.writeFileSync(normalized.path, "");
-      } catch {}
-    }
-    servers.set(normalized.key, this);
-    this.listening = true;
-    process.nextTick(() => {
+    const host = normalized.host ?? "127.0.0.1";
+    const realServer = realNet.createServer((socket) => {
+      this.#realSockets.add(socket);
+      socket.once("close", () => this.#realSockets.delete(socket));
+      if (this.#handler) this.#handler(socket);
+      this.emit("connection", socket);
+    });
+    this.#realServer = realServer;
+    realServer.on("error", (error: Error) => this.emit("error", error));
+    realServer.listen(normalized.port ?? 0, host, () => {
+      const address = realServer.address();
+      const port =
+        address && typeof address === "object" ? address.port : (normalized.port ?? 0);
+      const boundHost =
+        address && typeof address === "object" && address.address ? address.address : host;
+      this.#key = `tcp:${boundHost}:${port}`;
+      this.#address = {
+        address: boundHost,
+        family: boundHost.includes(":") ? "IPv6" : "IPv4",
+        port,
+      };
+      servers.set(this.#key, this);
+      // Keep the originally requested host spelling reachable as well.
+      if (normalized.key !== this.#key) servers.set(normalized.key, this);
+      this.listening = true;
       callback?.();
       this.emit("listening");
     });
@@ -158,6 +187,14 @@ class VirtualServer extends EventEmitter {
         currentFileSystem().rmSync(this.#key.slice(5), { force: true });
       } catch {}
     }
+    if (this.#realServer) {
+      try {
+        this.#realServer.close();
+      } catch {}
+      this.#realServer = undefined;
+    }
+    for (const socket of this.#realSockets) socket.destroy();
+    this.#realSockets.clear();
     for (const socket of this.#sockets) socket.destroy();
     this.#sockets.clear();
     process.nextTick(() => {
@@ -168,6 +205,8 @@ class VirtualServer extends EventEmitter {
     return this;
   }
   closeAllConnections(): void {
+    for (const socket of this.#realSockets) socket.destroy();
+    this.#realSockets.clear();
     for (const socket of this.#sockets) socket.destroy();
     this.#sockets.clear();
   }
@@ -196,16 +235,13 @@ export function createServer(
 export function createConnection(...args: unknown[]): unknown {
   if (!isMockEnvironmentActive()) return (realNet.createConnection as (...a: unknown[]) => unknown)(...args);
   const { key, cb } = normalizeConnect(args);
-  const client = new VirtualSocket();
   const server = servers.get(key);
   if (!server || !server.listening) {
-    process.nextTick(() => {
-      client.destroyed = true;
-      client.emit("error", Object.assign(new Error(`connect ENOENT ${key}`), { code: "ENOENT" }));
-      client.emit("close");
-    });
-    return client;
+    // Let external clients (undici, child processes) reach real loopback fixtures;
+    // an absent real server still fails with the OS connection error.
+    return (realNet.connect as (...a: unknown[]) => unknown)(...args);
   }
+  const client = new VirtualSocket();
   server.accept(client);
   process.nextTick(() => {
     cb?.();

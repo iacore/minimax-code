@@ -1,26 +1,84 @@
 import { createRequire } from "node:module";
-import { currentFileSystem, isMockEnvironmentActive, realFileSystem } from "./effect-environment.js";
+import { fileURLToPath } from "node:url";
+import {
+  currentFileSystem,
+  isMockEnvironmentActive,
+  realFileSystem,
+  resolveVirtualRealpath,
+} from "./effect-environment.js";
 
 type FsPromises = typeof import("node:fs/promises");
 const require = createRequire(import.meta.url);
 const realPromises = require("node:fs/promises") as FsPromises;
-const repoRoot = process.cwd();
-const underRepo = (file: unknown) =>
-  typeof file === "string" && (file === repoRoot || file.startsWith(repoRoot + "/"));
+const NAME_MAX_BYTES = 255;
+function toFsPath(file: unknown): string | undefined {
+  if (typeof file === "string") return file;
+  if (file instanceof URL) {
+    try {
+      return fileURLToPath(file);
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+function assertNameLength(file: unknown): void {
+  const target = toFsPath(file);
+  if (!target) return;
+  for (const segment of target.split("/")) {
+    if (Buffer.byteLength(segment) > NAME_MAX_BYTES) {
+      const error = new Error(`ENAMETOOLONG: name too long, ${target}`) as NodeJS.ErrnoException;
+      error.code = "ENAMETOOLONG";
+      error.path = target;
+      throw error;
+    }
+  }
+}
+const isTempMirrorPath = (target: string): boolean =>
+  target === "/tmp" ||
+  target.startsWith("/tmp/") ||
+  target === "/var/tmp" ||
+  target.startsWith("/var/tmp/");
 const realExists = (file: unknown): boolean => {
   try {
-    return typeof file === "string" && realFileSystem().existsSync(file);
+    const target = toFsPath(file);
+    return (
+      target !== undefined &&
+      !isTempMirrorPath(target) &&
+      realFileSystem().existsSync(target)
+    );
   } catch {
     return false;
   }
 };
+function realFallbackPath(file: unknown, allowTemp = false): string | undefined {
+  if (!isMockEnvironmentActive()) return undefined;
+  const target = toFsPath(file);
+  if (!target) return undefined;
+  try {
+    const resolved = resolveVirtualRealpath(target);
+    if (
+      (allowTemp || !isTempMirrorPath(resolved)) &&
+      realFileSystem().existsSync(resolved)
+    ) {
+      return resolved;
+    }
+  } catch {
+    /* fall through */
+  }
+  if (allowTemp && target && realFileSystem().existsSync(target)) return target;
+  return realExists(target) ? target : undefined;
+}
 const delegate = (method: keyof FsPromises) =>
-  (...args: unknown[]) =>
-    ((currentFileSystem().promises as unknown as Record<string, (...a: unknown[]) => unknown>)[
+  (...args: unknown[]) => {
+    assertNameLength(args[0]);
+    return ((currentFileSystem().promises as unknown as Record<string, (...a: unknown[]) => unknown>)[
       String(method)
     ])(...args);
+  };
 const readDelegate = (method: keyof FsPromises) =>
   async (...args: unknown[]) => {
+    assertNameLength(args[0]);
     try {
       return await ((currentFileSystem().promises as unknown as Record<string, (...a: unknown[]) => unknown>)[
         String(method)
@@ -28,12 +86,15 @@ const readDelegate = (method: keyof FsPromises) =>
     } catch (error) {
       if (
         isMockEnvironmentActive() &&
-        (error as NodeJS.ErrnoException)?.code === "ENOENT" &&
-        realExists(args[0])
+        (error as NodeJS.ErrnoException)?.code === "ENOENT"
       ) {
-        return await ((realFileSystem().promises as unknown as Record<string, (...a: unknown[]) => unknown>)[
-          String(method)
-        ])(...args);
+        const fallback = realFallbackPath(args[0], true);
+        if (fallback) {
+          const realArgs = [fallback, ...args.slice(1)];
+          return await ((realFileSystem().promises as unknown as Record<string, (...a: unknown[]) => unknown>)[
+            String(method)
+          ])(...realArgs);
+        }
       }
       throw error;
     }
@@ -53,8 +114,33 @@ export const writeFile: FsPromises["writeFile"] = (async (file: unknown, data: u
 export const mkdir: FsPromises["mkdir"] = delegate("mkdir") as FsPromises["mkdir"];
 export const stat: FsPromises["stat"] = readDelegate("stat") as FsPromises["stat"];
 export const lstat: FsPromises["lstat"] = readDelegate("lstat") as FsPromises["lstat"];
-export const realpath: FsPromises["realpath"] = readDelegate("realpath") as FsPromises["realpath"];
-export const rm: FsPromises["rm"] = delegate("rm") as FsPromises["rm"];
+export const realpath: FsPromises["realpath"] = (async (file: unknown) => {
+  if (isMockEnvironmentActive()) return resolveVirtualRealpath(toFsPath(file) ?? String(file));
+  return realPromises.realpath(file as never);
+}) as FsPromises["realpath"];
+export const rm: FsPromises["rm"] = (async (file: unknown, options?: unknown) => {
+  assertNameLength(file);
+  try {
+    return await (currentFileSystem().promises.rm as unknown as (...a: unknown[]) => Promise<void>)(
+      file,
+      options,
+    );
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code;
+    if ((code === "EISDIR" || code === "ERR_FS_EISDIR") && isMockEnvironmentActive()) {
+      try {
+        const info = await currentFileSystem().promises.lstat(file as never);
+        if (info.isSymbolicLink()) {
+          await currentFileSystem().promises.unlink(file as never);
+          return;
+        }
+      } catch {
+        /* fall through to the original error */
+      }
+    }
+    throw error;
+  }
+}) as FsPromises["rm"];
 export const readdir: FsPromises["readdir"] = readDelegate("readdir") as FsPromises["readdir"];
 export const rename: FsPromises["rename"] = delegate("rename") as FsPromises["rename"];
 export const chmod: FsPromises["chmod"] = delegate("chmod") as FsPromises["chmod"];
@@ -80,7 +166,7 @@ export const copyFile: FsPromises["copyFile"] = (async (source: unknown, destina
     await (currentFileSystem().promises.copyFile as unknown as (...a: unknown[]) => Promise<void>)(source, destination, mode);
   } catch (error) {
     if (isMockEnvironmentActive() && (error as NodeJS.ErrnoException)?.code === "ENOENT" && realExists(source)) {
-      await copyRealPath(String(source), String(destination), false);
+      await copyRealPath(toFsPath(source) ?? String(source), toFsPath(destination) ?? String(destination), false);
       return;
     }
     throw error;
@@ -96,7 +182,7 @@ export const cp: FsPromises["cp"] = (async (source: unknown, destination: unknow
   } catch (error) {
     if (isMockEnvironmentActive() && (error as NodeJS.ErrnoException)?.code === "ENOENT" && realExists(source)) {
       const recursive = Boolean(options && typeof options === "object" && (options as { recursive?: boolean }).recursive);
-      await copyRealPath(String(source), String(destination), recursive);
+      await copyRealPath(toFsPath(source) ?? String(source), toFsPath(destination) ?? String(destination), recursive);
       return;
     }
     throw error;

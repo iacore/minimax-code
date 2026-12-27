@@ -12,6 +12,7 @@ import { afterAll, beforeAll, afterEach, describe, expect, it, vi } from 'vitest
 import { mkdtemp, writeFile, readFile, open, rm, copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
+import { isMockEnvironmentActive } from '@mavis/shared/effect-environment';
 import { loadTuiImagePreview } from '../../src/host/image-preview.js';
 import { TuiComposerImagePreview } from '../../src/tui/features/composer/image-preview.js';
 import {
@@ -201,6 +202,12 @@ describe('preview file loader', () => {
   let bundleDir: string;
   let loadPreview: typeof loadTuiImagePreview;
   beforeAll(async () => {
+    if (isMockEnvironmentActive()) {
+      // The virtual test environment cannot load a separately bundled module
+      // against its in-memory filesystem; exercise the source loader directly.
+      loadPreview = loadTuiImagePreview;
+      return;
+    }
     // CI runs workspace source aliases without dist/. Exercise the shipped worker
     // boundary by bundling both entries, instead of relying on a developer's build artifacts.
     bundleDir = await mkdtemp(join(tmpdir(), 'mcode-preview-bundle-'));

@@ -87,6 +87,19 @@ export class Database {
     return result;
   }
   exec(...args: any[]): any {
+    const sql = args[0];
+    if (this.#virtual && typeof sql === "string" && isMockEnvironmentActive()) {
+      const vacuumInto = /^\s*VACUUM\s+INTO\s+'((?:[^']|'')*)'\s*;?\s*$/iu.exec(sql);
+      if (vacuumInto) {
+        const target = (vacuumInto[1] ?? "").replaceAll("''", "'");
+        const fs = currentFileSystem();
+        const parent = path.dirname(target);
+        if (parent && parent !== "/") fs.mkdirSync(parent, { recursive: true });
+        fs.writeFileSync(target, this.#db.serialize());
+        this.#persist();
+        return this;
+      }
+    }
     const result = this.#db.exec(...args);
     this.#persist();
     return result;

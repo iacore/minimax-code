@@ -95,6 +95,9 @@ const virtualFsAliases = [
   { find: /^bun:sqlite$/, replacement: path.join(root, "packages/shared/src/effect-sqlite.ts") },
   { find: /^node:net$/, replacement: path.join(root, "packages/shared/src/effect-net.ts") },
   { find: /^net$/, replacement: path.join(root, "packages/shared/src/effect-net.ts") },
+  { find: /^node:child_process$/, replacement: path.join(root, "packages/shared/src/effect-child-process.ts") },
+  { find: /^child_process$/, replacement: path.join(root, "packages/shared/src/effect-child-process.ts") },
+  { find: /^cross-spawn$/, replacement: path.join(root, "packages/shared/src/effect-cross-spawn.ts") },
 ];
 
 export default defineConfig(async () => ({
