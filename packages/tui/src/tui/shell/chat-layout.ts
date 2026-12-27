@@ -294,8 +294,13 @@ export class TuiChatLayout implements Component {
     const transientSections = TUI_FOOTER_SLOTS.map((slot) => transientEntries[slot]);
     // Activity/transcript updates may preserve host scrolling. Every transient
     // section participates here so new controls cannot silently leave blank rows.
+    // The composer's merged header row is background activity chrome, not a
+    // transient section: counting it would reconstruct (and erase native
+    // scrollback) on every run start that merges the header away.
+    const composerKeyLength =
+      composer.length - (isHeaderRowCountAware(this.parts.composer) ? this.parts.composer.headerRowCount() : 0);
     const viewportLayout = [
-      surface, interactionActive, interaction.length, composer.length, followUp.length,
+      surface, interactionActive, interaction.length, composerKeyLength, followUp.length,
       goal.length, notice.length, tasks.length, status.length,
     ];
     if (surface === 'welcome') {
@@ -657,6 +662,17 @@ interface FullscreenChatFrame {
 interface ChatFrameLayout {
   readonly contentWidth: number;
   readonly horizontalPadding: number;
+}
+
+interface HeaderRowCountAware {
+  headerRowCount(): number;
+}
+
+function isHeaderRowCountAware(component: unknown): component is HeaderRowCountAware {
+  return (
+    typeof component === 'object' && component !== null &&
+    'headerRowCount' in component && typeof component.headerRowCount === 'function'
+  );
 }
 
 function isHeightAwareComponent(component: Component): component is HeightAwareComponent {

@@ -688,6 +688,11 @@ function renderUnitSignature(
 }
 
 function isMutableCell(cell: TranscriptCell): boolean {
+  if (cell.kind === 'question' && cell.contentFormat === 'markdown' && cell.ephemeral === true) {
+    // The Plan Review body is a frozen snapshot: its rows are final while the
+    // review is pending, so they commit to history instead of being held.
+    return false;
+  }
   return cell.status === 'pending' || cell.status === 'running' || cell.status === 'blocked';
 }
 

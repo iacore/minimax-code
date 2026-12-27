@@ -66,6 +66,15 @@ export class TuiComposer implements Component {
     return this.state.promptSuggestion;
   }
 
+  /**
+   * Rows the last render spent on the composer header. While a run merges the
+   * header into the activity line, the layout key must not see a layout change:
+   * the merged row is background activity chrome, not a transient section.
+   */
+  headerRowCount(): number {
+    return this.state.headerHidden ? 0 : 1;
+  }
+
   invalidate(): void {
     this.editor.invalidate();
     this.options.imagePreview?.invalidate();
