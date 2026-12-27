@@ -859,7 +859,7 @@ describe('repairRuntimeToolInput', () => {
     expect(repaired.validation.valid).toBe(true);
   });
 
-  it('repairs wide unions old inputs fit the work budget with', () => {
+  it('repairs wide unions old inputs fit the work budget', () => {
     // Bounds for loaded CI runners: the regression this guards against took seconds to minutes.
     const keyed = {
       type: 'object',
@@ -895,7 +895,7 @@ describe('repairRuntimeToolInput', () => {
     });
     expect(performance.now() - started).toBeLessThan(10_000);
     expect(repaired.validation.valid).toBe(true);
-  });
+  }, 20_000);
 
   it('compiles only the definitions a union branch uses', () => {
     const $defs: Record<string, unknown> = {};
