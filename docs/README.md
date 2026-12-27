@@ -36,7 +36,7 @@
 | **Multi-Surface Runtime** | Interactive terminal TUI (`mcode`), headless CI runner (`mcode exec` & `exec review`), official [TypeScript](packages/code-sdk/README.md) & [Python](packages/code-sdk-python/README.md) SDKs, and [ACP](packages/code-acp/README.md) editor server. |
 | **Open Models, MCP & Sandbox** | MiniMax Token Plan or 4-protocol BYOK (OpenAI, Anthropic, Gemini), multimodal media budgeting, remote MCP OAuth + `tool_search`, Plugin V1 + Hooks, headless Chrome `run_script`, and OS sandboxing. |
 
-<p align="center"><a href="https://arxiv.org/abs/2612.13801">Read the Technical Report on arXiv →</a> · <a href="docs/architecture.md">Explore the runtime architecture →</a> · <a href="packages/tui/CHANGELOG.md">What's new in 0.8.5 →</a> · <a href="docs/demo.md">Watch recorded demos →</a></p>
+<p align="center"><a href="https://arxiv.org/abs/2612.13801">Read the Technical Report on arXiv →</a> · <a href="packages/tui/CHANGELOG.md">What's new in 0.8.5 →</a> · <a href="docs/demo.md">Watch recorded demos →</a></p>
 
 ## Technical Report
 
@@ -66,9 +66,9 @@ Agent harnesses are often dismissed as thin wrappers around a model, yet running
 - **MiniMax account or 4-protocol BYOK**: Sign in with a MiniMax account (`cn` or `global`), or connect third-party and self-hosted endpoints speaking `anthropic-messages`, `openai-completions`, `openai-responses`, or native `google-generative-ai` (Gemini), with multi-key rotation (`options.apiKeys`) and custom relay headers.
 - **Multimodal & media budgeting**: Process images, PDFs, audio, and video on models that declare support, backed by unified `requestMedia` encoding limits and automatic oversized-request (HTTP 413) fallback recovery, plus `mcode-tools` media and managed connectors.
 - **Remote MCP OAuth & progressive tool disclosure**: Authorize OAuth-protected MCP servers via `/mcp` or `mcode mcp login <name>` (including `--project` `.mcp.json` servers, local `--plugin` servers, and `--no-browser` URL paste-back over SSH). Catalogs exceeding 64 MCP tools load schemas on demand through `tool_search`.
-- **Plugin V1, Hooks & OS sandboxing**: Extend MCode with official Marketplace or local Plugins ([Plugin V1 specification](docs/plugins/package-format-v1.md), public JSON Schemas, and `pnpm check:plugin`), synchronous lifecycle [Hooks](docs/hooks.md), controlled-tab headless Chrome automation (`run_script`), recoverable trash-delete guardrails, and native OS sandboxing (`third_party/sandbox-runtime`).
+- **Plugin V1, Hooks & OS sandboxing**: Extend MCode with official Marketplace or local Plugins (public JSON Schemas and `pnpm check:plugin`), synchronous lifecycle Hooks, controlled-tab headless Chrome automation (`run_script`), recoverable trash-delete guardrails, and native OS sandboxing (`third_party/sandbox-runtime`).
 
-Account features, updates, feedback, and bounded diagnostics are also included. Managed services require network access and account authorization; see [capabilities and service boundaries](docs/tui-capabilities.md).
+Account features, updates, feedback, and bounded diagnostics are also included. Managed services require network access and account authorization.
 
 ## Programmatic surfaces: CLI, SDKs, and ACP
 
@@ -323,7 +323,7 @@ The first build requires internet access to fetch public npm dependencies and th
 node /absolute/path/to/minimax-code/dist/cli.js
 ```
 
-This repository tracks **MiniMax Code 0.8.5** (`package.json` and `packages/tui/package.json`). Installing the published npm package and building from source are separate paths; matching version strings do not prove identical build provenance. See [source status and evidence baseline](docs/open-source-status.md#version-and-evidence-baseline) and [architecture boundaries](docs/architecture.md).
+This repository tracks **MiniMax Code 0.8.5** (`package.json` and `packages/tui/package.json`). Installing the published npm package and building from source are separate paths; matching version strings do not prove identical build provenance. See [source status and evidence baseline](docs/open-source-status.md#version-and-evidence-baseline).
 
 ## Uninstall
 
@@ -383,9 +383,8 @@ Named profiles use `~/.minimax-<profile>`, and `MINIMAX_DATA_DIR` / `MAVIS_DATA_
 ## Documentation and contributing
 
 - **Guides**: [Installation and updates](docs/installation.md) · [Examples](docs/examples.md) · [TUI changelog](packages/tui/CHANGELOG.md) · [TUI status line](packages/tui/docs/status-line-config.md)
-- **Extensibility**: [Authoring a Plugin](docs/plugins/README.md) · [Plugin V1 package format](docs/plugins/package-format-v1.md) · [Hook messages](docs/hooks.md)
 - **SDKs & ACP**: [TypeScript SDK](packages/code-sdk/README.md) · [Python SDK](packages/code-sdk-python/README.md) · [ACP launcher](packages/code-acp/README.md)
-- **Project & governance**: [Technical Report (arXiv)](https://arxiv.org/abs/2612.13801) ([PDF](docs/MiniMax_Code_Technical_Report.pdf)) · [All documentation](docs/README.md) · [Architecture](docs/architecture.md) · [Capabilities & privacy boundaries](docs/tui-capabilities.md) · [Contributor guide](CONTRIBUTING.md) · [Security policy](SECURITY.md)
+- **Project & governance**: [Technical Report (arXiv)](https://arxiv.org/abs/2612.13801) ([PDF](docs/MiniMax_Code_Technical_Report.pdf)) · [All documentation](docs/README.md) · [Contributor guide](CONTRIBUTING.md) · [Security policy](SECURITY.md)
 
 English is the primary documentation language. The [Simplified Chinese README](README_ZH.md) mirrors this page.
 

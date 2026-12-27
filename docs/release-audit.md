@@ -1,6 +1,6 @@
 # Private release audit
 
-This audit describes the historical TUI 0.3.11 baseline. The current source target is TUI 0.7.2; see [source status](open-source-status.md) and [current verification status](verification.md#current-source-verification-status). The earlier pass results are not current-release acceptance. The repository boundary is documented in [Publication scope](publication-authorization.md).
+This audit describes the historical TUI 0.3.11 baseline. The current source target is TUI 0.7.2; see [source status](open-source-status.md). The earlier pass results are not current-release acceptance. The repository boundary is documented in [Publication scope](publication-authorization.md).
 
 Date: 2026-09-11. Scope: standalone TUI 0.3.11 source, retained capabilities, dependency provenance, Git history, and local build artifacts. Review and CI were requested before publication. GitHub was private at the time; no release or npm package was published by this audit.
 
@@ -31,7 +31,7 @@ The user authorized the existing production login on this machine. Sessions used
 
 Browser login / logout was not repeated, to preserve the user's normal account state. Paid media generation, website deployment, diagnostic / feedback uploads, new third-party connector grants, and business writes were not performed. Not all bundled skills were tested on real tasks. Updates have test coverage, but the global installation on this machine was not replaced.
 
-Use the PR checks for the final commit and cross-platform CI results. Offline tests, live-service evidence, and untested areas are recorded separately in `docs/verification.md`. Release documentation, source synchronization, and export tools are versioned. This audit records technical evidence and does not define the current publication scope.
+Use the PR checks for the final commit and cross-platform CI results. Release documentation, source synchronization, and export tools are versioned. This audit records technical evidence and does not define the current publication scope.
 
 ## Follow-up: root license attribution, 2026-09-12
 

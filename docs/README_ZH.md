@@ -36,7 +36,7 @@
 | **多端统一运行时** | 交互式终端 TUI（`mcode`）、Headless CI 执行与代码审查（`mcode exec` / `exec review`）、官方 [TypeScript](packages/code-sdk/README.md) 与 [Python](packages/code-sdk-python/README.md) SDK 及 [ACP](packages/code-acp/README.md) 编辑器服务。 |
 | **开放模型、MCP 与沙盒** | 支持 MiniMax 账号 / Token Plan 与四协议 BYOK（OpenAI、Anthropic、Gemini）、多模态体积预算、远程 MCP OAuth + `tool_search` 按需披露、Plugin V1 + Hooks、无头浏览器 `run_script` 与原生系统沙盒。 |
 
-<p align="center"><a href="https://arxiv.org/abs/2612.13801">在 arXiv 阅读技术报告 →</a> · <a href="docs/MiniMax_Code_Technical_Report_ZH.pdf">中文版 PDF →</a> · <a href="docs/architecture.md">了解运行时架构边界 →</a> · <a href="packages/tui/CHANGELOG.zh-CN.md">查看 0.8.5 更新日志 →</a> · <a href="docs/demo.md">观看真实演示录像 →</a></p>
+<p align="center"><a href="https://arxiv.org/abs/2612.13801">在 arXiv 阅读技术报告 →</a> · <a href="docs/MiniMax_Code_Technical_Report_ZH.pdf">中文版 PDF →</a> · <a href="packages/tui/CHANGELOG.zh-CN.md">查看 0.8.5 更新日志 →</a> · <a href="docs/demo.md">观看真实演示录像 →</a></p>
 
 ## 技术报告
 
@@ -66,9 +66,9 @@ Agent Harness 常被视作模型外的一层薄封装；然而在 230 道任务�
 - **MiniMax 账号与四协议 BYOK**：支持 MiniMax 中国大陆或海外账号登录，也支持接入 `anthropic-messages`、`openai-completions`、`openai-responses` 及原生 `google-generative-ai`（Gemini）协议的自定义端点，支持多 Key 轮询（`options.apiKeys`）与自定义中转鉴权头。
 - **多模态与媒体体积预算**：在声明支持的模型上处理图像、PDF、音频与视频输入，内置统一的 `requestMedia` 编码预算与超限请求（HTTP 413）自动降级重试，并集成 `mcode-tools` 多模态工具与托管连接器。
 - **远程 MCP OAuth 与渐进式工具披露**：通过 `/mcp` 或 `mcode mcp login <name>` 完成远程 OAuth MCP 服务授权（覆盖用户配置、项目 `.mcp.json` `--project`、本地插件 `--plugin`，以及 SSH 下的 `--no-browser` 回调粘贴）；当 MCP 工具超过 64 个或 Schema 体积过大时，自动通过 `tool_search` 按需加载。
-- **Plugin V1、Hooks 与原生系统沙盒**：支持官方插件市场与本地插件扩展（已公开 [Plugin V1 包格式规范](docs/plugins/package-format-v1.md)、JSON Schema 与零依赖校验器 `pnpm check:plugin`）、同步生命周期 [Hooks](docs/hooks.md)、带 QuickJS `run_script` 的受控标签页无头浏览器、可恢复回收站删除保护及跨平台原生沙盒（`third_party/sandbox-runtime`）。
+- **Plugin V1、Hooks 与原生系统沙盒**：支持官方插件市场与本地插件扩展（公开 JSON Schema 与零依赖校验器 `pnpm check:plugin`）、同步生命周期 Hooks、带 QuickJS `run_script` 的受控标签页无头浏览器、可恢复回收站删除保护及跨平台原生沙盒（`third_party/sandbox-runtime`）。
 
-账号管理、自动更新、脱敏反馈与有界诊断能力均包含在内。托管工具与云端能力需要联网及相应账号授权，详细边界见[能力与服务边界](docs/tui-capabilities.md)。
+账号管理、自动更新、脱敏反馈与有界诊断能力均包含在内。托管工具与云端能力需要联网及相应账号授权。
 
 ## 多端接入与 SDK
 
@@ -322,7 +322,7 @@ pnpm mcode
 node /absolute/path/to/minimax-code/dist/cli.js
 ```
 
-本仓库当前源码版本为 **MiniMax Code 0.8.5**（`package.json` 与 `packages/tui/package.json`）。安装已发布的 npm 包与从本仓库构建是两条独立路径，版本号相同不代表构建产物溯源一致，详见[版本与证据基线](docs/open-source-status.md#version-and-evidence-baseline)与[源码边界说明](docs/architecture.md)。
+本仓库当前源码版本为 **MiniMax Code 0.8.5**（`package.json` 与 `packages/tui/package.json`）。安装已发布的 npm 包与从本仓库构建是两条独立路径，版本号相同不代表构建产物溯源一致，详见[版本与证据基线](docs/open-source-status.md#version-and-evidence-baseline)。
 
 ## 卸载
 
@@ -382,9 +382,8 @@ Remove-Item -LiteralPath "$env:USERPROFILE\.minimax" -Recurse -Force
 ## 文档与贡献
 
 - **使用指南**：[安装与更新](docs/installation.md) · [使用示例](docs/examples.md) · [TUI 更新日志（中文）](packages/tui/CHANGELOG.zh-CN.md) · [TUI 状态栏配置](packages/tui/docs/status-line-config.md)
-- **插件与扩展**：[开发一个 Plugin](docs/plugins/README.md) · [Plugin V1 包格式规范](docs/plugins/package-format-v1.md) · [Hook 消息机制](docs/hooks.md)
 - **SDK 与 ACP**：[TypeScript SDK](packages/code-sdk/README.md) · [Python SDK](packages/code-sdk-python/README.md) · [ACP 启动器](packages/code-acp/README.md)
-- **架构与治理**：[技术报告（arXiv）](https://arxiv.org/abs/2612.13801)（[中文 PDF](docs/MiniMax_Code_Technical_Report_ZH.pdf)） · [全部文档索引](docs/README.md) · [架构与源码边界](docs/architecture.md) · [能力覆盖与隐私边界](docs/tui-capabilities.md) · [贡献指南](CONTRIBUTING.md) · [安全报告策略](SECURITY.md)
+- **架构与治理**：[技术报告（arXiv）](https://arxiv.org/abs/2612.13801)（[中文 PDF](docs/MiniMax_Code_Technical_Report_ZH.pdf)） · [全部文档索引](docs/README.md) · [贡献指南](CONTRIBUTING.md) · [安全报告策略](SECURITY.md)
 
 项目文档以英文为主，本页为 [英文 README](README.md) 的简体中文镜像译文。
 

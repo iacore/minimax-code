@@ -44,7 +44,7 @@ Read `skill:bun` and prefer Bun-bundled technology (e.g. `bun test`).
 
 ## Layout and generated files
 
-See [docs/architecture.md](docs/architecture.md). Do not edit generated files by hand; regenerate `release/public-source.json` with `node scripts/source-inventory.mjs --write` and `tsconfig.standalone.json` paths with `pnpm gen:tsconfig` (see [package.json](package.json)). Content-only edits need no regeneration. Keep private material and temporary artifacts outside the repository: the inventory scans the working tree.
+Do not edit generated files by hand; regenerate `release/public-source.json` with `node scripts/source-inventory.mjs --write` and `tsconfig.standalone.json` paths with `pnpm gen:tsconfig` (see [package.json](package.json)). Content-only edits need no regeneration. Keep private material and temporary artifacts outside the repository: the inventory scans the working tree.
 
 ## PTC sandbox
 

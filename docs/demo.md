@@ -50,7 +50,7 @@ Full access was used only for this isolated synthetic project. Use `/permission`
 - `@xterm/headless` interpreted terminal cells, which were rendered as SVG / PNG. FFmpeg encoded the GIF and silent H.264 MP4. A border keeps the dark terminal frame visible on both light and dark GitHub backgrounds.
 - No private project, account page, or key was recorded, and no user test image was used. Raw recordings and runtime logs remain local and are not committed as release assets.
 
-This demonstrates one small code repair, not acceptance of every project, provider, or tool. See the [verification records](verification.md) for broader evidence.
+This demonstrates one small code repair, not acceptance of every project, provider, or tool.
 
 ## Brand assets
 
