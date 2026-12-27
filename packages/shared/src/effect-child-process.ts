@@ -146,6 +146,17 @@ function mirrorVirtualTree(pruneReal = true): void {
   }
 }
 
+/** chmod only when the mode differs: an unchanged chmod still emits a watch change. */
+function chmodVirtualIfChanged(vfs: Fs, vpath: string, mode: number): void {
+  try {
+    const current = vfs.lstatSync(vpath).mode & 0o7777;
+    if (current === mode) return;
+    vfs.chmodSync(vpath, mode);
+  } catch {
+    /* best effort */
+  }
+}
+
 function copyRealEntryToVirtual(vfs: Fs, rpath: string, vpath: string): void {
   const stat = realFs.lstatSync(rpath);
   if (stat.isSymbolicLink()) {
@@ -163,11 +174,7 @@ function copyRealEntryToVirtual(vfs: Fs, rpath: string, vpath: string): void {
     for (const child of realFs.readdirSync(rpath)) {
       copyRealEntryToVirtual(vfs, path.join(rpath, child), path.join(vpath, child));
     }
-    try {
-      vfs.chmodSync(vpath, stat.mode & 0o7777);
-    } catch {
-      /* best effort */
-    }
+    chmodVirtualIfChanged(vfs, vpath, stat.mode & 0o7777);
     return;
   }
   if (stat.isFile()) {
@@ -176,11 +183,7 @@ function copyRealEntryToVirtual(vfs: Fs, rpath: string, vpath: string): void {
     }
     vfs.mkdirSync(path.dirname(vpath), { recursive: true });
     vfs.writeFileSync(vpath, realFs.readFileSync(rpath));
-    try {
-      vfs.chmodSync(vpath, stat.mode & 0o7777);
-    } catch {
-      /* best effort */
-    }
+    chmodVirtualIfChanged(vfs, vpath, stat.mode & 0o7777);
   }
 }
 
@@ -224,11 +227,7 @@ function syncEntryFromReal(vfs: Fs, vpath: string, rpath: string): void {
         }
       }
     }
-    try {
-      vfs.chmodSync(vpath, rstat.mode & 0o7777);
-    } catch {
-      /* best effort */
-    }
+    chmodVirtualIfChanged(vfs, vpath, rstat.mode & 0o7777);
     return;
   }
   if (rstat.isSymbolicLink()) {
@@ -259,11 +258,7 @@ function syncEntryFromReal(vfs: Fs, vpath: string, rpath: string): void {
       vfs.mkdirSync(path.dirname(vpath), { recursive: true });
       vfs.writeFileSync(vpath, data);
     }
-    try {
-      vfs.chmodSync(vpath, rstat.mode & 0o7777);
-    } catch {
-      /* best effort */
-    }
+    chmodVirtualIfChanged(vfs, vpath, rstat.mode & 0o7777);
   }
 }
 
