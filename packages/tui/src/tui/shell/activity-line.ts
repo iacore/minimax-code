@@ -154,7 +154,7 @@ export class TuiActivityLine implements Component {
 
   render(width: number): string[] {
     const safeWidth = normalizeWidth(width);
-    if (safeWidth === 0 || this.state.phase === 'idle') return [];
+    if (safeWidth === 0) return [];
     // Avoid repeating a failure already shown in the transcript.
     if (this.state.phase === 'error' && this.state.errorSettled && !this.state.message?.trim()) {
       return [];
@@ -249,12 +249,11 @@ function renderPhase(state: TuiActivityLineState): {
   label: string;
   color: string;
 } {
+  if (state.phase === 'idle') {
+    return { icon: '◇', label: 'Idle', color: colors.muted };
+  }
   if (state.phase === 'loading') {
-    return {
-      icon: '◇',
-      label: state.loadingTarget === 'session' ? 'Loading session' : 'Loading',
-      color: colors.signal,
-    };
+    return { icon: '◇', label: 'Running', color: colors.orbit };
   }
   if (state.phase === 'running') {
     const label = state.label?.trim() ? oneLine(state.label) : 'Running';
@@ -263,26 +262,26 @@ function renderPhase(state: TuiActivityLineState): {
   if (state.phase === 'retrying') {
     return {
       icon: '◇',
-      label: state.message ? oneLine(state.message) : 'Retrying model request',
+      label: state.message ? oneLine(state.message) : 'Retrying',
       color: colors.orbit,
     };
   }
   if (state.phase === 'reconnecting') {
     return {
       icon: '◇',
-      label: state.message ? `Reconnecting · ${oneLine(state.message)}` : 'Reconnecting',
+      label: state.message ? 'Reconnecting · ' + oneLine(state.message) : 'Reconnecting',
       color: colors.signal,
     };
   }
   if (state.phase === 'compacting') {
-    return { icon: '◇', label: 'Compacting context', color: colors.orbit };
+    return { icon: '◇', label: 'Compacting', color: colors.orbit };
   }
   if (state.phase === 'stopping') {
-    return { icon: '!', label: 'Stopping response', color: colors.error };
+    return { icon: '!', label: 'Stopping', color: colors.error };
   }
   return {
     icon: '×',
-    label: state.message ? `Error · ${oneLine(state.message)}` : 'Runtime error',
+    label: state.message ? 'Error · ' + oneLine(state.message) : 'Runtime error',
     color: colors.error,
   };
 }

@@ -28,17 +28,17 @@ describe('TuiActivityLine', () => {
     ).toContain('Retrying model request · 2/5');
   });
 
-  it('stays out of the message stream while idle', () => {
-    expect(render({ phase: 'idle' })).toBe('');
+  it('renders the idle label while no run is active', () => {
+    expect(render({ phase: 'idle' })).toContain('Idle');
   });
 
   it.each([
-    [{ phase: 'loading', runId: 'turn-1', startedAtMs: 8_000 }, 'Loading'],
-    [{ phase: 'loading', loadingTarget: 'session', startedAtMs: 8_000 }, 'Loading session'],
+    [{ phase: 'loading', runId: 'turn-1', startedAtMs: 8_000 }, 'Running'],
+    [{ phase: 'loading', loadingTarget: 'session', startedAtMs: 8_000 }, 'Running'],
     [{ phase: 'running', runId: 'turn-1', startedAtMs: 8_000 }, 'Running'],
     [{ phase: 'reconnecting', runId: 'turn-1', startedAtMs: 8_000 }, 'Reconnecting'],
-    [{ phase: 'compacting', runId: 'turn-1', startedAtMs: 8_000 }, 'Compacting context'],
-    [{ phase: 'stopping', runId: 'turn-1', startedAtMs: 8_000 }, 'Stopping response'],
+    [{ phase: 'compacting', runId: 'turn-1', startedAtMs: 8_000 }, 'Compacting'],
+    [{ phase: 'stopping', runId: 'turn-1', startedAtMs: 8_000 }, 'Stopping'],
   ] satisfies Array<[TuiActivityLineState, string]>)(
     '%s renders one aggregate label',
     (state, label) => {
@@ -63,7 +63,7 @@ describe('TuiActivityLine', () => {
       startedAtMs: 10_000 - elapsedMs,
       controls: ['guide', 'details', 'interrupt'],
     };
-    expect(render(state, 120)).toContain(`Loading ${expected}`);
+    expect(render(state, 120)).toContain(`Running ${expected}`);
     for (const width of [16, 24, 40, 80]) {
       expect(visibleWidth(render(state, width))).toBeLessThanOrEqual(width);
     }
@@ -72,7 +72,7 @@ describe('TuiActivityLine', () => {
   it('makes a stopping response read as a danger state instead of running', () => {
     const output = render({ phase: 'stopping', runId: 'turn-1', startedAtMs: 8_000 });
 
-    expect(output).toContain('! Stopping response');
+    expect(output).toContain('! Stopping');
     expect(resolveTuiActivityColor({ phase: 'stopping' })).toBe(tuiColors.error);
     expect(resolveTuiActivityColor({ phase: 'running' })).toBe(tuiColors.orbit);
   });
@@ -197,10 +197,10 @@ describe('TuiActivityLine', () => {
     );
 
     now = 2_499;
-    expect(component.render(80).join('\n')).toContain('Loading');
+    expect(component.render(80).join('\n')).toContain('Running');
     expect(component.render(80).join('\n')).not.toContain('0s');
     now = 2_500;
-    expect(component.render(80).join('\n')).toContain('Loading 1s');
+    expect(component.render(80).join('\n')).toContain('Running 1s');
   });
 
   it('keeps one turn clock across loading, running, reconnecting, and stopping', () => {
@@ -229,7 +229,7 @@ describe('TuiActivityLine', () => {
 
     now = 5_000;
     component.setState({ phase: 'idle', runId: 'turn-1' });
-    expect(component.render(80)).toEqual([]);
+    expect(component.render(80).join('\n')).toContain('Idle');
     now = 9_000;
     component.setState({ phase: 'running', runId: 'turn-1' });
 
@@ -248,7 +248,7 @@ describe('TuiActivityLine', () => {
     expect(output).not.toContain('Running');
     expect(
       render({ phase: 'compacting', runId: 'turn-1', startedAtMs: 8_000, label: 'Other' }),
-    ).toContain('Compacting context');
+    ).toContain('Compacting');
   });
 
   it('reveals a note after the elapsed time once the clock reaches its threshold', () => {
