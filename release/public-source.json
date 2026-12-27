@@ -5248,6 +5248,7 @@
     "scripts/source-inventory.mjs",
     "scripts/verify-cli-release.mjs",
     "scripts/verify.mjs",
+    "scripts/wc.mjs",
     "test-vectors/plugins/content-digest-v1.expected.json",
     "test-vectors/plugins/content-digest-v1.source.json",
     "test/byok.test.mjs",

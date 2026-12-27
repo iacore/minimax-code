@@ -44,7 +44,8 @@
     "test:release-tools": "bun test test/source-sync.test.mjs",
     "lint": "bun run lint:tui",
     "lint:tui": "oxlint -c .oxlintrc.json --type-aware packages/tui/src packages/tui/test",
-    "lint:all": "oxlint -c .oxlintrc.json --type-aware ."
+    "lint:all": "oxlint -c .oxlintrc.json --type-aware .",
+    "wc": "bun scripts/wc.mjs"
   },
   "devDependencies": {
     "@types/node": "^20.19.0",
