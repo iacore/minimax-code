@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   currentFileSystem,
@@ -69,6 +70,73 @@ function realFallbackPath(file: unknown, allowTemp = false): string | undefined 
   if (allowTemp && target && realFileSystem().existsSync(target)) return target;
   return realExists(target) ? target : undefined;
 }
+// Write-path fallback: the virtual volume cannot resolve a write whose parent
+// chain crosses a symlink it holds into the real tree (memfs ENOTDIR), so a
+// write under a mirrored symlinked directory goes to the real filesystem at
+// the same path; the next mirror sync copies it back into the volume.
+const hasVirtualSymlinkAncestor = (file: string): boolean => {
+  const fs = currentFileSystem();
+  let current = path.dirname(file);
+  for (let depth = 0; depth < 40; depth += 1) {
+    // A symlink whose target is missing from the volume reads as ENOENT on
+    // lstat; the real mirror of the same path keeps the link, so check both.
+    for (const candidate of [
+      () => fs.lstatSync(current as never),
+      () => realFileSystem().lstatSync(current as never),
+    ]) {
+      try {
+        const info = candidate();
+        if (info?.isSymbolicLink()) return true;
+      } catch {
+        /* missing segment: keep walking up */
+      }
+    }
+    const parent = path.dirname(current);
+    if (parent === current) return false;
+    current = parent;
+  }
+  return false;
+};
+const writeDelegate = (method: keyof FsPromises) =>
+  (async (...args: unknown[]) => {
+    assertNameLength(args[0]);
+    try {
+      return await ((currentFileSystem().promises as unknown as Record<string, (...a: unknown[]) => unknown>)[
+        String(method)
+      ])(...args);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException)?.code;
+      const file = toFsPath(args[0]);
+      if (
+        isMockEnvironmentActive() &&
+        (code === "ENOTDIR" || code === "ENOENT" || code === "EEXIST") &&
+        file !== undefined &&
+        hasVirtualSymlinkAncestor(file)
+      ) {
+        // Resolve the virtual symlink chain to its real destination and write
+        // there: the volume cannot mkdir through its own dangling link. The
+        // final segment may not exist yet, so resolve the parent then join it.
+        let resolved: string;
+        try {
+          resolved = resolveVirtualRealpath(file);
+        } catch {
+          resolved = path.join(
+            resolveVirtualRealpath(path.dirname(file)),
+            path.basename(file),
+          );
+        }
+        if (resolved !== file) {
+          // The resolved real destination may exist only in the volume; its
+          // parent chain is created on the real tree first.
+          realFileSystem().mkdirSync(path.dirname(resolved), { recursive: true });
+          return await ((realFileSystem().promises as unknown as Record<string, (...a: unknown[]) => unknown>)[
+            String(method)
+          ])(resolved, ...args.slice(1));
+        }
+      }
+      throw error;
+    }
+  }) as FsPromises[typeof method];
 const delegate = (method: keyof FsPromises) =>
   (...args: unknown[]) => {
     assertNameLength(args[0]);
@@ -95,6 +163,25 @@ const readDelegate = (method: keyof FsPromises) =>
             String(method)
           ])(...realArgs);
         }
+        // A write that landed on the real side of a virtual symlink is read
+        // back through the resolved destination, not the volume.
+        const file = toFsPath(args[0]);
+        if (file !== undefined && hasVirtualSymlinkAncestor(file)) {
+          let resolved: string;
+          try {
+            resolved = resolveVirtualRealpath(file);
+          } catch {
+            resolved = path.join(
+              resolveVirtualRealpath(path.dirname(file)),
+              path.basename(file),
+            );
+          }
+          if (resolved !== file) {
+            return await ((realFileSystem().promises as unknown as Record<string, (...a: unknown[]) => unknown>)[
+              String(method)
+            ])(resolved, ...args.slice(1));
+          }
+        }
       }
       throw error;
     }
@@ -103,15 +190,43 @@ const readDelegate = (method: keyof FsPromises) =>
 export const readFile: FsPromises["readFile"] = readDelegate("readFile") as FsPromises["readFile"];
 export const writeFile: FsPromises["writeFile"] = (async (file: unknown, data: unknown, options?: unknown) => {
   const fs = currentFileSystem();
-  if (options && typeof options === "object" && "mode" in options && typeof (options as { mode?: unknown }).mode === "number") {
-    const mode = (options as { mode: number }).mode;
-    await (fs.promises.writeFile as unknown as (...a: unknown[]) => Promise<void>)(file, data, { ...(options as object), mode: 0o666 });
-    await fs.promises.chmod(file as never, mode);
-    return;
+  const write = async (target: unknown, sink: typeof fs.promises.writeFile, writeOptions?: unknown) => {
+    if (options && typeof options === "object" && "mode" in options && typeof (options as { mode?: unknown }).mode === "number") {
+      const mode = (options as { mode: number }).mode;
+      await (sink as unknown as (...a: unknown[]) => Promise<void>)(target, data, { ...(options as object), mode: 0o666 });
+      await fs.promises.chmod(target as never, mode);
+      return;
+    }
+    await (sink as unknown as (...a: unknown[]) => Promise<void>)(target, data, writeOptions);
+  };
+  try {
+    await write(file, fs.promises.writeFile, options);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code;
+    const target = toFsPath(file);
+    if (
+      isMockEnvironmentActive() &&
+      (code === "ENOTDIR" || code === "ENOENT") &&
+      target !== undefined &&
+      hasVirtualSymlinkAncestor(target)
+    ) {
+      let resolved: string;
+      try {
+        resolved = resolveVirtualRealpath(target);
+      } catch {
+        resolved = path.join(
+          resolveVirtualRealpath(path.dirname(target)),
+          path.basename(target),
+        );
+      }
+      realFileSystem().mkdirSync(path.dirname(resolved), { recursive: true });
+      await write(resolved, realFileSystem().promises.writeFile, options);
+      return;
+    }
+    throw error;
   }
-  await (fs.promises.writeFile as unknown as (...a: unknown[]) => Promise<void>)(file, data, options);
 }) as FsPromises["writeFile"];
-export const mkdir: FsPromises["mkdir"] = delegate("mkdir") as FsPromises["mkdir"];
+export const mkdir: FsPromises["mkdir"] = writeDelegate("mkdir") as FsPromises["mkdir"];
 export const stat: FsPromises["stat"] = readDelegate("stat") as FsPromises["stat"];
 export const lstat: FsPromises["lstat"] = readDelegate("lstat") as FsPromises["lstat"];
 export const realpath: FsPromises["realpath"] = (async (file: unknown) => {
@@ -175,7 +290,7 @@ export const copyFile: FsPromises["copyFile"] = (async (source: unknown, destina
 export const unlink: FsPromises["unlink"] = delegate("unlink") as FsPromises["unlink"];
 export const open: FsPromises["open"] = readDelegate("open") as FsPromises["open"];
 export const mkdtemp: FsPromises["mkdtemp"] = delegate("mkdtemp") as FsPromises["mkdtemp"];
-export const appendFile: FsPromises["appendFile"] = delegate("appendFile") as FsPromises["appendFile"];
+export const appendFile: FsPromises["appendFile"] = writeDelegate("appendFile") as FsPromises["appendFile"];
 export const cp: FsPromises["cp"] = (async (source: unknown, destination: unknown, options?: unknown) => {
   try {
     await (currentFileSystem().promises.cp as unknown as (...a: unknown[]) => Promise<void>)(source, destination, options);

@@ -109,19 +109,58 @@ export const existsSync: Fs["existsSync"] = ((file: unknown) => {
   const fallback = realFallbackPath(target);
   return fallback !== undefined && realFileSystem().existsSync(fallback);
 }) as Fs["existsSync"];
+// Write-path fallback: the virtual volume cannot resolve a write whose parent
+// chain crosses a symlink it holds into the real tree (memfs ENOTDIR), so a
+// write under a mirrored symlinked directory goes to the real filesystem at
+// the same path; the next mirror sync copies it back into the volume.
+const writeDelegate = (method: string) =>
+  (...args: unknown[]) => {
+    assertNameLength(args[0]);
+    try {
+      return ((currentFileSystem() as unknown as Record<string, (...a: unknown[]) => unknown>)[method])(...args);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException)?.code;
+      if (
+        isMockEnvironmentActive() &&
+        (code === "ENOTDIR" || code === "ENOENT" || code === "EEXIST") &&
+        typeof args[0] === "string" &&
+        realFs.existsSync(path.dirname(args[0]))
+      ) {
+        return ((realFileSystem() as unknown as Record<string, (...a: unknown[]) => unknown>)[method])(...args);
+      }
+      throw error;
+    }
+  };
 export const readFileSync: Fs["readFileSync"] = readDelegate("readFileSync") as Fs["readFileSync"];
 export const writeFileSync: Fs["writeFileSync"] = ((file: unknown, data: unknown, options?: unknown) => {
   const fs = currentFileSystem();
-  if (options && typeof options === "object" && "mode" in options && typeof (options as { mode?: unknown }).mode === "number") {
-    const mode = (options as { mode: number }).mode;
-    (fs.writeFileSync as unknown as (...a: unknown[]) => void)(file, data, { ...(options as object), mode: 0o666 });
-    fs.chmodSync(file as never, mode);
-    return;
+  const write = (target: unknown, sink: (...a: unknown[]) => void, writeOptions?: unknown) => {
+    if (options && typeof options === "object" && "mode" in options && typeof (options as { mode?: unknown }).mode === "number") {
+      const mode = (options as { mode: number }).mode;
+      sink(target, data, { ...(options as object), mode: 0o666 });
+      fs.chmodSync(target as never, mode);
+      return;
+    }
+    sink(target, data, writeOptions);
+  };
+  try {
+    write(file, (...a: unknown[]) => (fs.writeFileSync as unknown as (...a: unknown[]) => void)(...a), options);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code;
+    if (
+      isMockEnvironmentActive() &&
+      (code === "ENOTDIR" || code === "ENOENT") &&
+      typeof file === "string" &&
+      realFs.existsSync(path.dirname(file))
+    ) {
+      write(file, (...a: unknown[]) => (realFs.writeFileSync as unknown as (...a: unknown[]) => void)(...a), options);
+      return;
+    }
+    throw error;
   }
-  (fs.writeFileSync as unknown as (...a: unknown[]) => void)(file, data, options);
 }) as Fs["writeFileSync"];
-export const appendFileSync: Fs["appendFileSync"] = delegate("appendFileSync") as Fs["appendFileSync"];
-export const mkdirSync: Fs["mkdirSync"] = delegate("mkdirSync") as Fs["mkdirSync"];
+export const appendFileSync: Fs["appendFileSync"] = writeDelegate("appendFileSync") as Fs["appendFileSync"];
+export const mkdirSync: Fs["mkdirSync"] = writeDelegate("mkdirSync") as Fs["mkdirSync"];
 export const mkdtempSync: Fs["mkdtempSync"] = delegate("mkdtempSync") as Fs["mkdtempSync"];
 export const readdirSync: Fs["readdirSync"] = readDelegate("readdirSync") as Fs["readdirSync"];
 export const statSync: Fs["statSync"] = readDelegate("statSync") as Fs["statSync"];
