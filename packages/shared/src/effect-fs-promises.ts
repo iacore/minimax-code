@@ -136,6 +136,23 @@ const resolveWriteTarget = (file: string): string => {
   }
   return prefix;
 };
+/**
+ * Drops the real temp-mirror copy of a host-deleted path. The mirror lives at
+ * the same absolute path under the temp bases, and the next real-to-virtual
+ * sync (a lock acquisition, for example) would otherwise copy the stale bytes
+ * back into the volume: a recreated directory clears the deletion record, so
+ * only the real side can keep the deletion authoritative.
+ */
+const removeRealMirrorCopy = (target: unknown): void => {
+  if (!isMockEnvironmentActive()) return;
+  const file = toFsPath(target);
+  if (!file || !isTempMirrorPath(file)) return;
+  try {
+    realFileSystem().rmSync(file, { recursive: true, force: true });
+  } catch {
+    /* best effort: the volume deletion stays authoritative */
+  }
+};
 const writeDelegate = (method: keyof FsPromises) =>
   (async (...args: unknown[]) => {
     assertNameLength(args[0]);
@@ -258,7 +275,10 @@ export const rm: FsPromises["rm"] = (async (file: unknown, options?: unknown) =>
       options,
     );
     const removed = toFsPath(file);
-    if (removed !== undefined) markVirtualDeleted(removed);
+    if (removed !== undefined) {
+      markVirtualDeleted(removed);
+      removeRealMirrorCopy(removed);
+    }
     return result;
   } catch (error) {
     const code = (error as NodeJS.ErrnoException)?.code;
@@ -376,7 +396,15 @@ export const copyFile: FsPromises["copyFile"] = (async (source: unknown, destina
     throw error;
   }
 }) as FsPromises["copyFile"];
-export const unlink: FsPromises["unlink"] = delegate("unlink") as FsPromises["unlink"];
+export const unlink: FsPromises["unlink"] = (async (file: unknown) => {
+  assertNameLength(file);
+  await (currentFileSystem().promises.unlink as unknown as (...a: unknown[]) => Promise<void>)(file);
+  const removed = toFsPath(file);
+  if (removed !== undefined) {
+    markVirtualDeleted(removed);
+    removeRealMirrorCopy(removed);
+  }
+}) as FsPromises["unlink"];
 export const open: FsPromises["open"] = readDelegate("open") as FsPromises["open"];
 export const mkdtemp: FsPromises["mkdtemp"] = delegate("mkdtemp") as FsPromises["mkdtemp"];
 export const appendFile: FsPromises["appendFile"] = writeDelegate("appendFile") as FsPromises["appendFile"];
