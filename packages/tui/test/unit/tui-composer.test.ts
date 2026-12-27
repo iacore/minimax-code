@@ -264,9 +264,9 @@ describe("TuiComposer", () => {
     );
     const rendered = composer.render(80).slice(1).map(stripAnsi);
 
-    expect(rendered[0]).toMatch(/^ {2}─── ↑ 2 more/u);
+    expect(rendered[0]).toMatch(/^─── ↑ 2 more/u);
     expect(rendered[1]).toContain("›  /docs summarize");
-    expect(rendered[2]).toMatch(/^ {2}─── ↓ 1 more/u);
+    expect(rendered[2]).toMatch(/^─── ↓ 1 more/u);
   });
 
   it("keeps permission controls out of the idle input header", () => {
@@ -539,8 +539,8 @@ describe("TuiComposer", () => {
     [80, `Message · Enter steer · ${queueShortcut} queue`],
     [40, `Enter steer · ${queueShortcut} queue`],
     [28, `${queueShortcut} queue`],
-    [18, process.platform === "darwin" ? "Message" : `${queueShortcut} queue`],
-    [16, "Message"],
+    [18, `${queueShortcut} queue`],
+    [16, `${queueShortcut} queue`],
   ] as const)(
     "keeps the most useful follow-up actions at %s columns",
     (width, expected) => {

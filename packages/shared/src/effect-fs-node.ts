@@ -127,10 +127,17 @@ export const readdirSync: Fs["readdirSync"] = readDelegate("readdirSync") as Fs[
 export const statSync: Fs["statSync"] = readDelegate("statSync") as Fs["statSync"];
 export const lstatSync: Fs["lstatSync"] = readDelegate("lstatSync") as Fs["lstatSync"];
 export const fstatSync: Fs["fstatSync"] = readDelegate("fstatSync") as Fs["fstatSync"];
-export const realpathSync: Fs["realpathSync"] = ((file: unknown) => {
+const realpathSyncShim = ((file: unknown) => {
   if (isMockEnvironmentActive()) return resolveVirtualRealpath(toFsPath(file) ?? String(file));
   return realFs.realpathSync(file as never);
 }) as Fs["realpathSync"];
+// Callers reach for `realpathSync.native` (e.g. permission path identity);
+// a missing property would turn every resolvable path into a TypeError.
+realpathSyncShim.native = ((file: unknown) => {
+  if (isMockEnvironmentActive()) return resolveVirtualRealpath(toFsPath(file) ?? String(file));
+  return realFs.realpathSync.native(file as never);
+}) as Fs["realpathSync"]["native"];
+export const realpathSync: Fs["realpathSync"] = realpathSyncShim;
 export const unlinkSync: Fs["unlinkSync"] = delegate("unlinkSync") as Fs["unlinkSync"];
 export const rmSync: Fs["rmSync"] = ((file: unknown, options?: unknown) => {
   assertNameLength(file);

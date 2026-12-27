@@ -403,6 +403,11 @@ describe("Scrollbar interaction boundaries", () => {
     expect(tui.isFollowingOutput).toBe(false);
 
     terminal.resize(40, 45);
+    // The debounced relayout clamps the detached offset to the new maximum;
+    // settle it before pinning the offset the appends must keep.
+    await terminal.waitForRender();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    tui.requestRender();
     await terminal.waitForRender();
     const resizedTop = tui.viewportTop;
     expect(tui.isFollowingOutput).toBe(false);
@@ -412,6 +417,7 @@ describe("Scrollbar interaction boundaries", () => {
     tui.requestRender();
     await terminal.waitForRender();
     expect(tui.viewportTop).toBe(resizedTop);
+    expect(tui.isFollowingOutput).toBe(false);
 
     terminal.sendInput("\x1b[F");
     await terminal.waitForRender();
