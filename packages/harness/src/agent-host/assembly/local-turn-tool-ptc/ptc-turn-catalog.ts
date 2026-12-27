@@ -217,7 +217,7 @@ function buildPtcCatalog(
     ...(coordinator ? coordinatorHiddenToolRefusalTools() : []),
   ];
   const reminder =
-    'PTC is enabled for this turn. For external I/O, emit ```ptc blocks, e.g. `const r = await tools.read({ path: "src/index.ts" }); return r.output;`. Inside a PTC program, call `await tools.<name>(args)`; independent calls use `Promise.all`; events enter the turn list FIFO; nothing blocks. 事件入队 FIFO，无阻塞。';
+    'PTC is enabled for this turn. The model MUST emit PTC programs as fenced ```ptc blocks; PTC execution MUST be async and tools MUST be called as await tools.<name>(args). Independent calls SHOULD use Promise.all. Events MUST enter the turn list FIFO; nothing SHOULD block. 事件入队 FIFO，无阻塞。';
   // The same string goes into the user prompt prefix and onto run_code, so the
   // executor can put it back verbatim after compaction drops that user message.
   // The long tail is callable but stays out of this list and the run_code SDK:
