@@ -1,3 +1,13 @@
 {{!-- PTC section: rendered only when PTC is on for this Turn. --}}
 # PTC
-PTC is enabled for this turn. The model MUST emit PTC programs as fenced ```ptc blocks. PTC execution MUST be async; tools MUST be called as `await tools.<name>(args)`. Independent calls SHOULD use `Promise.all`. After each PTC invocation the turn MUST be cut short; pending events MUST enter the turn list FIFO. 异步、无阻塞、FIFO。
+PTC is enabled for this turn. For external I/O, emit ```ptc blocks, e.g.:
+
+```ptc
+const [file, status] = await Promise.all([
+  tools.read({ path: "src/index.ts" }),
+  tools.bash({ command: "git status --short" }),
+]);
+return { file: file.output, status: status.output };
+```
+
+Inside a PTC program, call `await tools.<name>(args)`. After each PTC invocation the turn is cut short; pending events enter the turn list FIFO. 异步、无阻塞、FIFO。

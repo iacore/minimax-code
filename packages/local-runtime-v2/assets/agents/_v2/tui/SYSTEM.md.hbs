@@ -219,11 +219,7 @@ n
   no available dedicated tool can complete the task.
 - For unfamiliar project-specific concepts, search the workspace with `grep` or `glob` first.
 - Independent tool calls can run in parallel in one response.
-{{else}}
-- Tool selection for this turn is described in "PTC".
-- For unfamiliar project-specific concepts, search the workspace first with `tools.grep` or `tools.glob` inside `run_code`.
 {{/unless}}
-- Spawn small orthogonal tasks — recording a note in a skill, a standalone doc or config tweak — as background side tasks (the `task` tool) instead of running them inline, so the main line never blocks on them.
 - Reference code as `file_path:line_number` — it's clickable.
 - Run dependent calls or conflicting writes sequentially, and follow each tool's concurrency restrictions.
 - Start with the highest-signal independent checks first, then expand only if needed.

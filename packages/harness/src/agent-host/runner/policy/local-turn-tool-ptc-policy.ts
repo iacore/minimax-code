@@ -14,7 +14,13 @@ import type { PiBeforeToolCallHook, PiTurnRunnerLogger } from '@mavis/agent-core
 
 type BeforeToolCallContext = Parameters<PiBeforeToolCallHook>[0];
 
-const PTC_DIRECT_ONLY_TOOL_NAMES = new Set([
+/**
+ * Harness state-handling tools. They only read or mutate the harness's own
+ * state (todo list, task table, goals, plan mode, questions, cwd), so they are
+ * instant and do no external I/O. A PTC Turn offers them only as top-level
+ * non-PTC tools in the API request's `tools` JSON; `run_code` never lists them.
+ */
+export const HARNESS_STATE_TOOL_NAMES: ReadonlySet<string> = new Set([
   'ask_user',
   // Bunny's user channel: the display projection rewrites its top-level calls,
   // so it can never be a run_code child.
@@ -37,17 +43,24 @@ const PTC_DIRECT_ONLY_TOOL_NAMES = new Set([
   'create_goal',
   'get_goal',
   'update_goal',
-  'skill',
+  // Tool Search reads the harness tool registry; its hits are definitions the
+  // model reads before writing the next program.
+  'tool_search',
   // Its hits are definitions the model reads before writing the next program,
   // so inside run_code it could only be returned verbatim. Kept top-level like
-  // skill, and the Tool Search hint keeps saying "call tool_search" in both modes.
-  'tool_search',
-  'website_deploy',
+  // tool_search.
+  'skill',
+  // Task management: starting or continuing a task and reading or controlling
+  // its state are harness state operations.
   'task',
   'task_append',
+  'task_query',
+  'task_output',
+  'task_stop',
+  // The visible session task list and Session cwd are harness state.
+  'todowrite',
+  'cd',
   'code_review',
-  // Forwards the whole conversation to another model; a program has nothing to pass it.
-  'advisor',
   'run_code',
   // Ends the Turn through ToolResult.terminate, which a run_code child cannot pass on.
   'wrap_up',
@@ -66,7 +79,7 @@ interface PtcChildToolPolicyInput {
 }
 
 export function isPtcDirectTool(tool: RuntimeTool): boolean {
-  return PTC_DIRECT_ONLY_TOOL_NAMES.has(tool.def.name) || tool.def.name === 'mavis';
+  return HARNESS_STATE_TOOL_NAMES.has(tool.def.name) || tool.def.name === 'mavis';
 }
 
 /**
@@ -112,7 +125,7 @@ export function isPtcDirectTool(tool: RuntimeTool): boolean {
  * (`COMPUTER_USE_PTC_STOPPED`).
  */
 export function isPtcChildTool(tool: RuntimeTool): boolean {
-  return !PTC_DIRECT_ONLY_TOOL_NAMES.has(tool.def.name);
+  return !HARNESS_STATE_TOOL_NAMES.has(tool.def.name);
 }
 
 export function evaluatePtcChildToolPolicy(
@@ -137,7 +150,7 @@ function evaluatePtcChildTargetPolicy(
 ): { readonly block: true; readonly reason: string } | undefined {
   if (
     (resolved.tool && !isPtcChildTool(resolved.tool)) ||
-    PTC_DIRECT_ONLY_TOOL_NAMES.has(resolved.name)
+    HARNESS_STATE_TOOL_NAMES.has(resolved.name)
   ) {
     return { block: true, reason: `PTC cannot invoke ${resolved.name} programmatically.` };
   }

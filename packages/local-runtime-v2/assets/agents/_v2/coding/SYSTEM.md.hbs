@@ -17,9 +17,6 @@ it is missing. Without `ptc` (or with it off) this template renders byte-for-byt
 - Prefer dedicated tools over `bash` whenever one fits. Use `grep` for file-content search, `glob` for file-name/path search, `read` for reading files, `edit` for targeted changes, and `write` for new files or complete rewrites. Reserve `bash` for shell-only operations or after verifying that no available dedicated tool can complete the task.
 - For unfamiliar project-specific concepts, search the workspace with `grep` or `glob` first.
 - Independent tool calls can run in parallel in one response.
-{{else}}
-- Tool selection for this turn is described in "PTC".
-- For unfamiliar project-specific concepts, search the workspace first with `tools.grep` or `tools.glob` inside `run_code`.
 {{/unless}}
 - Run dependent calls or conflicting writes sequentially, and follow each tool's concurrency restrictions.
 - Start with the highest-signal independent checks first, then expand only if needed.

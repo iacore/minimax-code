@@ -1787,7 +1787,6 @@ describe('BuiltinAgentCatalog prompt modes', () => {
 });
 
 describe('BuiltinAgentCatalog PTC section', () => {
-  const POINTER = '- Tool selection for this turn is described in "PTC".';
   const CONFLICTING = [
     'Prefer dedicated tools over `bash`',
     'Independent tool calls can run in parallel in one response.',
@@ -1823,7 +1822,17 @@ describe('BuiltinAgentCatalog PTC section', () => {
     const catalog = new BuiltinAgentCatalog();
     const expected = [
       '# PTC',
-      'PTC is enabled for this turn. The model MUST emit PTC programs as fenced ```ptc blocks. PTC execution MUST be async; tools MUST be called as `await tools.<name>(args)`. Independent calls SHOULD use `Promise.all`. After each PTC invocation the turn MUST be cut short; pending events MUST enter the turn list FIFO. 异步、无阻塞、FIFO。',
+      'PTC is enabled for this turn. For external I/O, emit ```ptc blocks, e.g.:',
+      '',
+      '```ptc',
+      'const [file, status] = await Promise.all([',
+      '  tools.read({ path: "src/index.ts" }),',
+      '  tools.bash({ command: "git status --short" }),',
+      ']);',
+      'return { file: file.output, status: status.output };',
+      '```',
+      '',
+      'Inside a PTC program, call `await tools.<name>(args)`. After each PTC invocation the turn is cut short; pending events enter the turn list FIFO. 异步、无阻塞、FIFO。',
     ].join('\n');
     expect(await catalog.renderPtcSection(tui)).toBe(expected);
     // Tool switches and the optional store no longer change the section: PTC is
@@ -1848,10 +1857,8 @@ describe('BuiltinAgentCatalog PTC section', () => {
         'visible control tools',
         'tools.grep',
         'tools.glob',
-        'tools.read',
         'tools.edit',
         'tools.write',
-        'tools.bash',
         'timeout_ms',
         'store',
       ])
@@ -1880,10 +1887,6 @@ describe('BuiltinAgentCatalog PTC section', () => {
       expect(on.corePrompt).toContain(`${section}\n\n# Harness\n`);
       expect(on.corePrompt.indexOf('# PTC')).toBeLessThan(on.corePrompt.indexOf('# Harness'));
       expect(on.corePrompt.match(/^# PTC$/gmu)).toHaveLength(1);
-      expect(on.corePrompt).toContain(POINTER);
-      expect(on.corePrompt).toContain(
-        '- For unfamiliar project-specific concepts, search the workspace first with `tools.grep` or `tools.glob` inside `run_code`.',
-      );
       for (const line of CONFLICTING) {
         expect(on.corePrompt).not.toContain(line);
         expect(off.corePrompt).toContain(line);
@@ -1903,9 +1906,8 @@ describe('BuiltinAgentCatalog PTC section', () => {
       { ...input, ptc: { section: await catalog.renderPtcSection(input) } },
       template,
     );
-    // Own line: the source policy inserts the file-reference rule right after the pointer line.
     expect(on.corePrompt).toContain(
-      `${POINTER}\n- When specialized tools overlap in responsibility, prefer the one backed by the most authoritative data source.`,
+      '- When specialized tools overlap in responsibility, prefer the one backed by the most authoritative data source.',
     );
     expect(on.corePrompt).not.toContain('Prefer dedicated tools over `bash` or `web_search`');
   });
@@ -1927,7 +1929,6 @@ describe('BuiltinAgentCatalog PTC section', () => {
     const off = await catalog.renderSharedBasePrompt(input, 'worker');
     const on = await catalog.renderSharedBasePrompt({ ...input, ptc: { section } }, 'worker');
     expect(on.startsWith(`${section}\n\n# Harness\n`)).toBe(true);
-    expect(on).toContain(POINTER);
     for (const line of CONFLICTING) {
       expect(on).not.toContain(line);
     }

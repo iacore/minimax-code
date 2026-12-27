@@ -78,6 +78,7 @@
       "packages/execution-model/test/scheduler.test.ts",
       "packages/harness/src/agent-host/assembly/local-turn-plugin-capabilities.test.ts",
       "packages/harness/src/agent-host/assembly/local-turn-plugin-hooks.test.ts",
+      "packages/harness/src/agent-host/assembly/local-turn-tool-ptc/ptc-turn-catalog.test.ts",
       "packages/harness/src/agent-host/assembly/payload/local-turn-payload-transform.test.ts",
       "packages/harness/src/agent-host/compaction/checkpoint-request-shape.test.ts",
       "packages/harness/src/agent-host/compaction/context-compaction.test.ts",
