@@ -291,20 +291,25 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
         event.mimeTypes.includes(mime),
       );
       const textTypes = event.mimeTypes.filter((mime) => mime.startsWith('text/plain'));
-      const requested = imageTypes.length > 0 ? imageTypes.slice(0, 1) : textTypes.slice(0, 1);
+      // Text is the default KiTTY paste: delegate it to the focused component's
+      // bracketed-paste path. Only an image-only clipboard (no text) is ours.
+      const requested = textTypes.length > 0 ? textTypes.slice(0, 1) : imageTypes.slice(0, 1);
       if (requested.length === 0 || !terminal.readKittyClipboard) return;
       try {
         const results = await terminal.readKittyClipboard(requested, {
           ...(event.password ? { password: event.password } : {}),
           ...(event.primary ? { primary: true } : {}),
         });
+        const text = results.find((result) => result.mimeType.startsWith('text/plain'));
+        if (text) {
+          if (terminal.simulatePaste) terminal.simulatePaste(new TextDecoder().decode(text.data));
+          else composerDraft.pasteText(new TextDecoder().decode(text.data));
+          return;
+        }
         const image = results.find((result) => result.mimeType.startsWith('image/'));
         if (image) {
           await composerDraft.pasteClipboardImageBytes(image.mimeType, image.data);
-          return;
         }
-        const text = results.find((result) => result.mimeType.startsWith('text/plain'));
-        if (text) composerDraft.pasteText(new TextDecoder().decode(text.data));
       } catch {
         await composerDraft.pasteClipboard();
       }

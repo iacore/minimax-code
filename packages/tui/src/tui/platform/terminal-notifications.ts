@@ -25,7 +25,7 @@ export type TuiTerminalNotificationKind =
 const NOTIFICATIONS: Readonly<
   Record<TuiTerminalNotificationKind, { title: string; body: string }>
 > = {
-  'turn-complete': { title: 'MCode', body: 'Response complete' },
+  'turn-complete': { title: 'MCode', body: 'Quiescence reached' },
   'permission-required': { title: 'MCode', body: 'Permission needs your input' },
   'question-required': { title: 'MCode', body: 'Question needs your input' },
   'turn-failed': { title: 'MCode', body: 'Response stopped with an error' },
@@ -162,9 +162,11 @@ export class TuiTerminalNotifications {
 
 export function shouldNotifyMcodeTurnComplete(input: {
   readonly queuedCount: number;
+  /** Pending Remind (queued follow-up) items; a Remind runs at quiescence, so quiescence is not reached yet. */
+  readonly pendingReminders?: number;
   readonly hasActiveRun: boolean;
 }): boolean {
-  return input.queuedCount === 0 && !input.hasActiveRun;
+  return input.queuedCount === 0 && (input.pendingReminders ?? 0) === 0 && !input.hasActiveRun;
 }
 
 export function buildTuiTerminalNotificationSequences(

@@ -18,6 +18,7 @@ import type {
 } from '../../../types/runtime-events.js';
 import type { TuiRunProjection } from '../../state/run-projection.js';
 import { selectActiveSessionView } from '../../state/selectors.js';
+import { isPendingQueueStatus } from '../../state/run-projection.js';
 import type { TuiEffectRunner, TuiStateStore } from '../../state/store.js';
 import type { TranscriptStore } from '../../transcript/store.js';
 import { consumeReconciledEventStream } from './event-stream-reconciliation.js';
@@ -1262,7 +1263,15 @@ export class TuiRuntimeEventFlow {
     const queuedCount = queue.value.filter(
       (item) => item.status === 'queued' || item.status === 'running',
     ).length;
-    if (!shouldNotifyMcodeTurnComplete({ queuedCount, hasActiveRun })) return;
+    // A pending Remind (queued follow-up) is sent at quiescence: while one exists
+    // the session has not reached quiescence, so the turn-complete notification
+    // must stay silent. Count both the Runtime queue and the TUI's own projection.
+    const pendingReminders = new Set(
+      [...queue.value, ...this.options.runProjection.snapshot().queuedItems]
+        .filter((item) => isPendingQueueStatus(item.status))
+        .map((item) => item.itemId),
+    ).size;
+    if (!shouldNotifyMcodeTurnComplete({ queuedCount, pendingReminders, hasActiveRun })) return;
     this.options.notify('turn-complete', `turn-complete:${sessionId}:${event.turnId}`);
   }
 

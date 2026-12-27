@@ -67,8 +67,8 @@ describe("TuiGoalBanner", () => {
 
     const lines = banner.render(100);
     expect(lines[0]).toContain("Goal · Active · 45s active · Attachment");
-    expect(lines[1]).toContain("1.2K tokens");
-    expect(lines[1]).toContain("3 turns");
+    expect(lines.join("\n")).not.toContain("tokens");
+    expect(lines.join("\n")).not.toContain("turns");
     expect(lines.join("\n")).toContain(activeGoal.objective);
     expect(lines.join("\n")).toContain("/goal pause");
     expect(lines.join("\n")).toContain("/goal edit");
@@ -267,9 +267,10 @@ describe("TuiGoalBanner", () => {
     });
 
     const wide = banner.render(180);
-    expect(wide[2]).toContain("Latest verifier: Not met");
-    expect(wide[2]).toContain("not-met streak 2");
-    expect(wide[2]).toContain("missing: smoke test; release approval +1");
+    const verificationLine = wide.find((line) => line.includes("Latest verifier")) ?? "";
+    expect(verificationLine).toContain("Latest verifier: Not met");
+    expect(verificationLine).toContain("not-met streak 2");
+    expect(verificationLine).toContain("missing: smoke test; release approval +1");
     const narrow = banner.render(24);
     expect(narrow.every((line) => visibleWidth(line) <= 24)).toBe(true);
   });

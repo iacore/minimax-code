@@ -227,6 +227,7 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
 	private readonly onRightClickPaste?: () => void;
 	private copyOnSelect: boolean;
 	private readonly copySelection?: (text: string) => Promise<boolean>;
+	private resizeTimer?: ReturnType<typeof setTimeout>;
 
 	constructor(
 		terminal: Terminal,
@@ -345,6 +346,8 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
 	}
 
 	protected override beforeTerminalStop(_options: TuiStopOptions): void {
+		if (this.resizeTimer) clearTimeout(this.resizeTimer);
+		this.resizeTimer = undefined;
 		this.closeSearch();
 		this.stopSelectionAutoScroll();
 		this.selectionPressActive = false;
@@ -1359,6 +1362,16 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
 			result[row] = compositeTuiLine(result[row] ?? "", line, width - flashWidth, flashWidth, width);
 		}
 		return result;
+	}
+
+	protected override onTerminalResize(): void {
+		// Coalesce a drag's resize burst: re-layout once the width settles instead of
+		// re-rendering the whole transcript at every intermediate width.
+		if (this.resizeTimer) clearTimeout(this.resizeTimer);
+		this.resizeTimer = setTimeout(() => {
+			this.resizeTimer = undefined;
+			this.requestRender(true);
+		}, 60);
 	}
 
 	protected override doRender(): void {
