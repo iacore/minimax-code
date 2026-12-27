@@ -46,10 +46,6 @@ export const HARNESS_STATE_TOOL_NAMES: ReadonlySet<string> = new Set([
   // Tool Search reads the harness tool registry; its hits are definitions the
   // model reads before writing the next program.
   'tool_search',
-  // Its hits are definitions the model reads before writing the next program,
-  // so inside run_code it could only be returned verbatim. Kept top-level like
-  // tool_search.
-  'skill',
   // Task management: starting or continuing a task and reading or controlling
   // its state are harness state operations.
   'task',
@@ -60,7 +56,6 @@ export const HARNESS_STATE_TOOL_NAMES: ReadonlySet<string> = new Set([
   // The visible session task list and Session cwd are harness state.
   'todowrite',
   'cd',
-  'code_review',
   'run_code',
   // Ends the Turn through ToolResult.terminate, which a run_code child cannot pass on.
   'wrap_up',

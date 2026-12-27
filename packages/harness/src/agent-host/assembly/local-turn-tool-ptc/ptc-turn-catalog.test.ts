@@ -32,11 +32,12 @@ describe('resolvedTurnCatalog PTC tool split', () => {
       'create_goal',
       'get_goal',
       'update_goal',
-      'skill',
       'read',
       'bash',
       'website_deploy',
       'advisor',
+      'skill',
+      'code_review',
     ];
     const tools = names.map(tool);
     const catalog = resolvedTurnCatalog(tools, true, {
@@ -62,13 +63,12 @@ describe('resolvedTurnCatalog PTC tool split', () => {
       'create_goal',
       'get_goal',
       'update_goal',
-      'skill',
     ]) {
       expect(HARNESS_STATE_TOOL_NAMES.has(name)).toBe(true);
       expect(topLevel).toContain(name);
       expect(children).not.toContain(name);
     }
-    for (const name of ['read', 'bash', 'website_deploy', 'advisor']) {
+    for (const name of ['read', 'bash', 'website_deploy', 'advisor', 'skill', 'code_review']) {
       expect(HARNESS_STATE_TOOL_NAMES.has(name)).toBe(false);
       expect(topLevel).not.toContain(name);
       expect(children).toContain(name);
