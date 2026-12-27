@@ -124,6 +124,13 @@ async function execute(step) {
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",
+      // The full-program tsc run needs more than the default V8 heap limit.
+      env: {
+        ...Bun.env,
+        NODE_OPTIONS: [Bun.env.NODE_OPTIONS, "--max-old-space-size=8192"]
+          .filter(Boolean)
+          .join(" "),
+      },
     });
     const [stdout, stderr, exitCode] = await Promise.all([
       new Response(child.stdout).text(),

@@ -28,7 +28,7 @@ export function ptcOnlyRequestTests(describe, expect, it)
       const section = ptcSection
       expect(section).toContain('PTC is enabled for this turn.')
       expect(section).toContain('```ptc')
-      expect(section).toContain('MUST')
+      expect(section).toContain('await tools.<name>(args)')
       expect(section).not.toContain('visible control tools')
       expect(section).not.toContain('No tools')
       expect(section).not.toContain('no tools')

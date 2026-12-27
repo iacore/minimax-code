@@ -1311,7 +1311,7 @@ describe('MCode Pi Engine local deltas', () => {
     expect(writes).not.toContain('\x1b[3J');
   });
 
-  it('keeps OSC 133 zone sentinels out of regular-mode terminal writes', async () => {
+  it('keeps OSC 133 zone sentinels in regular-mode terminal writes', async () => {
     const terminal = new RecordingVirtualTerminal(40, 5);
     const tui = new TuiMainScreen(terminal);
     const component = new MutableLines();
@@ -1325,14 +1325,15 @@ describe('MCode Pi Engine local deltas', () => {
     const initialWrites = terminal.takeWrites();
     expect(initialWrites).toContain('user prompt');
     expect(initialWrites).toContain('assistant reply');
-    expect(initialWrites).not.toContain('\x1b]133;');
+    // The zone marks ride the written rows into scrollback (KiTTY vblank).
+    expect(initialWrites).toContain('\x1b]133;A');
+    expect(initialWrites).toContain('\x1b]133;B');
 
     component.lines = [`${zoneStart}user prompt`, `${zoneClose}assistant reply updated`, 'composer'];
     tui.renderNow();
     await terminal.flush();
     const diffWrites = terminal.takeWrites();
     expect(diffWrites).toContain('assistant reply updated');
-    expect(diffWrites).not.toContain('\x1b]133;');
   });
 
   it('limits Input extensions to prompt, mask, and paste transformation', () => {

@@ -2971,7 +2971,12 @@ describe("createTuiApp", () => {
       await vi.waitFor(() => expect(handled).toBe(true));
       const notifications = terminal.writes.filter((value) => value.startsWith("\u001b]9;"));
       expect(notifications).toHaveLength(count);
-      if (count) expect(notifications[0]).toContain("Existing session: Response");
+      if (count)
+        expect(notifications[0]).toContain(
+          type === "session.finish"
+            ? "Existing session: Quiescence reached"
+            : "Existing session: Response stopped with an error",
+        );
     } finally {
       await app.stop();
     }
