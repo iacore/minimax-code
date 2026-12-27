@@ -1,3 +1,4 @@
+import { composerText } from '../../features/composer/copy.js';
 import type { TuiAdvisor, TuiModel } from '../../../runtime/port.js';
 import type { TuiLlmRetryEvent } from '../../../types/runtime-events.js';
 import type { TuiChatSnapshot } from '../chat-controller.js';
@@ -224,6 +225,9 @@ export class TuiChromeFlow {
       })(),
       ...(this.options.turnStartedAtMs ? { turnStartedAtMs: this.options.turnStartedAtMs } : {}),
       ...(promptSuggestion ? { promptSuggestion: promptSuggestion.text } : {}),
+      placeholderText: composerText('placeholder'),
+      continuePlaceholder: composerText('continuePlaceholder'),
+      hasUserTurn: this.options.transcript.hasUserTurn(),
     });
     const agentCounts = this.options.agentCounts?.();
     const backgroundTasks = this.options.backgroundTaskCount?.();

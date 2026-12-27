@@ -69,6 +69,14 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
     return this.turnStarts.length;
   }
 
+  /** Whether any user turn cell exists (a user turn has been sent in this transcript). */
+  hasUserTurn(): boolean {
+    for (const cell of this.cells.values()) {
+      if (cell.kind === 'user') return true;
+    }
+    return false;
+  }
+
   cellAt(index: number): TranscriptCell | undefined {
     const id = this.orderedIds[index];
     return id === undefined ? undefined : this.cells.get(id);

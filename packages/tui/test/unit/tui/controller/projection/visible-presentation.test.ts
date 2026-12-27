@@ -38,6 +38,20 @@ function resolve(
 }
 
 describe("visible presentation selector", () => {
+  it("switches the empty-composer placeholder once a user turn has been sent", () => {
+    const base = { placeholderText: "Ask Mcode to do anything", continuePlaceholder: "Send now to continue" };
+    expect(resolve({ ...base, hasUserTurn: false }).composer.placeholder).toBe(
+      "Ask Mcode to do anything",
+    );
+    expect(resolve({ ...base, hasUserTurn: true }).composer.placeholder).toBe(
+      "Send now to continue",
+    );
+    const store = new TranscriptStore();
+    expect(store.hasUserTurn()).toBe(false);
+    store.upsert(createTranscriptCell({ id: "u1", kind: "user", status: "succeeded", turnId: "t1", content: "hi", createdAtMs: 1 }));
+    expect(store.hasUserTurn()).toBe(true);
+  });
+
   it("keeps the idle surface focused on the Composer", () => {
     expect(resolve()).toMatchObject({
       activity: { phase: "idle" },

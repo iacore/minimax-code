@@ -6,6 +6,7 @@ export const COMPOSER_COPY = {
   pastedTextPreviewLines: '{count} lines',
   pastedTextPreviewHint: 'Sent as a text file · Backspace remove · Esc dismiss',
   placeholder: 'Ask Mcode to do anything',
+  continuePlaceholder: 'Send now to continue',
   draftSaveFailed: "Couldn't save draft recovery.",
   draftCleanupFailed: "Couldn't clean up draft recovery.",
   draftMigrationFailed: "Couldn't move draft recovery to this session.",

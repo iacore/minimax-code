@@ -8,6 +8,7 @@ export const ZH_HANS_COMPOSER_COPY = {
   pastedTextPreviewLines: '{count} 行',
   pastedTextPreviewHint: '作为文本文件发送 · Backspace 删除 · Esc 收起',
   placeholder: 'Ask Mcode to do anything',
+  continuePlaceholder: 'Send now to continue',
   draftSaveFailed: '无法保存草稿恢复备份。',
   draftCleanupFailed: '无法清理草稿恢复备份。',
   draftMigrationFailed: '无法将草稿恢复备份迁移到当前会话。',

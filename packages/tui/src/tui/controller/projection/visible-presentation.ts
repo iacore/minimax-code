@@ -60,6 +60,12 @@ export interface ResolveTuiVisiblePresentationInput {
   readonly turnStartedAtMs?: (turnId: string) => number | undefined;
   /** Next-message suggestion for the visible Session, offered only on an idle, empty composer. */
   readonly promptSuggestion?: string;
+  /** Default empty-composer placeholder before any user turn is sent. */
+  readonly placeholderText?: string;
+  /** Empty-composer placeholder once the first user turn has been sent. */
+  readonly continuePlaceholder?: string;
+  /** Whether the visible transcript already contains a sent user turn. */
+  readonly hasUserTurn?: boolean;
 }
 
 export interface TuiVisiblePresentation {
@@ -296,10 +302,15 @@ function resolveVisibleComposer(input: ResolveTuiVisiblePresentationInput): TuiC
         ? `Message · ${formatTuiKeybinding('tui.input.submit', input.keybindings)} send`
         : undefined);
   const promptSuggestion = resolveVisiblePromptSuggestion(input, mode, hint);
+  const defaultPlaceholder = input.hasUserTurn
+    ? input.continuePlaceholder
+    : input.placeholderText;
+  const placeholder = promptSuggestion ?? defaultPlaceholder;
   return {
     surface: input.surface,
     mode,
-    ...(promptSuggestion ? { placeholder: promptSuggestion, promptSuggestion } : {}),
+    ...(placeholder !== undefined ? { placeholder } : {}),
+    ...(promptSuggestion ? { promptSuggestion } : {}),
     ...(input.sideConversation
       ? {
           ...(input.sideConversation.view === 'side'
