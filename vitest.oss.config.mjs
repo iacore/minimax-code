@@ -87,10 +87,19 @@ async function civetVite() {
   };
 }
 
+const virtualFsAliases = [
+  { find: /^node:fs$/, replacement: path.join(root, "packages/shared/src/effect-fs-node.ts") },
+  { find: /^fs$/, replacement: path.join(root, "packages/shared/src/effect-fs-node.ts") },
+  { find: /^node:fs\/promises$/, replacement: path.join(root, "packages/shared/src/effect-fs-promises.ts") },
+  { find: /^fs\/promises$/, replacement: path.join(root, "packages/shared/src/effect-fs-promises.ts") },
+];
+
 export default defineConfig(async () => ({
   plugins: [workspaceExports, await civetVite()],
+  resolve: { alias: virtualFsAliases },
   test: {
     environment: "node",
+    setupFiles: [path.join(root, "test/setup/effect-environment.ts")],
     include: allSuiteFiles(root),
   },
 }));

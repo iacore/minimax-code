@@ -1,8 +1,46 @@
+import { createRequire } from "node:module";
+import path from "node:path";
+import { Volume, createFsFromVolume } from "memfs";
 import { Effect, FileSystem } from "effect";
 import { HttpClient } from "effect/http";
 
+const require = createRequire(import.meta.url);
+const realFs = require("node:fs") as typeof import("node:fs");
+
 /** A virtual filesystem map provided through Effect's FileSystem Context. */
 export type MockEnvironmentFiles = Iterable<readonly [string, string]>;
+
+let activeVolume: Volume | undefined;
+let activeFs: typeof import("node:fs") | undefined;
+
+/** The filesystem backing the node:fs shims (real by default, virtual in tests). */
+export function currentFileSystem(): typeof import("node:fs") {
+  return activeFs ?? realFs;
+}
+
+/** Install a fresh in-memory filesystem for the current test file. */
+export function installMockEnvironment(
+  options: { files?: MockEnvironmentFiles; cwd?: string } = {},
+) {
+  const volume = new Volume();
+  const fs = createFsFromVolume(volume) as unknown as typeof import("node:fs");
+  const cwd = options.cwd ?? process.cwd();
+  fs.mkdirSync("/tmp", { recursive: true });
+  if (cwd.startsWith("/")) fs.mkdirSync(cwd, { recursive: true });
+  for (const [file, contents] of options.files ?? []) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, contents);
+  }
+  activeVolume = volume;
+  activeFs = fs;
+  return { fs, volume };
+}
+
+/** Restore the real filesystem backend. */
+export function resetMockEnvironment(): void {
+  activeVolume = undefined;
+  activeFs = undefined;
+}
 
 export function mockFileSystem(files: MockEnvironmentFiles = []) {
   const entries = new Map(files);
