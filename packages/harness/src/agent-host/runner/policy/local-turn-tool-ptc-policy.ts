@@ -46,13 +46,11 @@ export const HARNESS_STATE_TOOL_NAMES: ReadonlySet<string> = new Set([
   // Tool Search reads the harness tool registry; its hits are definitions the
   // model reads before writing the next program.
   'tool_search',
-  // Task management: starting or continuing a task and reading or controlling
-  // its state are harness state operations.
+  // Task management entry points: starting or continuing a task mutates the
+  // Session graph. The read/control handles (task_query, task_output,
+  // task_stop) stay run_code children so a program can poll them.
   'task',
   'task_append',
-  'task_query',
-  'task_output',
-  'task_stop',
   // The visible session task list and Session cwd are harness state.
   'todowrite',
   'cd',

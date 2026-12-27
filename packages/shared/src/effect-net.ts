@@ -254,6 +254,7 @@ export const connect = createConnection;
 
 export const Socket = realNet.Socket;
 export const Server = realNet.Server;
+export const BlockList = realNet.BlockList;
 export const isIP = realNet.isIP;
 export const isIPv4 = realNet.isIPv4;
 export const isIPv6 = realNet.isIPv6;
@@ -264,6 +265,7 @@ const net = {
   connect,
   Socket,
   Server,
+  BlockList,
   isIP,
   isIPv4,
   isIPv6,

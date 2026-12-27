@@ -54,9 +54,6 @@ describe('resolvedTurnCatalog PTC tool split', () => {
     for (const name of [
       'task',
       'task_append',
-      'task_query',
-      'task_output',
-      'task_stop',
       'todowrite',
       'cd',
       'ask_user',
@@ -68,7 +65,17 @@ describe('resolvedTurnCatalog PTC tool split', () => {
       expect(topLevel).toContain(name);
       expect(children).not.toContain(name);
     }
-    for (const name of ['read', 'bash', 'website_deploy', 'advisor', 'skill', 'code_review']) {
+    for (const name of [
+      'read',
+      'bash',
+      'website_deploy',
+      'advisor',
+      'skill',
+      'code_review',
+      'task_query',
+      'task_output',
+      'task_stop',
+    ]) {
       expect(HARNESS_STATE_TOOL_NAMES.has(name)).toBe(false);
       expect(topLevel).not.toContain(name);
       expect(children).toContain(name);

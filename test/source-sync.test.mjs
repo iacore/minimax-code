@@ -1002,6 +1002,7 @@ test('Windows contract profile selects focused gates', () => {
     assert.deepEqual(result.stdout.trim().split('\n'), [
       'check:source',
       'check:tsconfig',
+      'check:lean',
       'export source preview',
       'test:release-tools',
       'lint:tui',

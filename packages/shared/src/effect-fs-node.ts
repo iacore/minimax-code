@@ -138,6 +138,37 @@ realpathSyncShim.native = ((file: unknown) => {
   return realFs.realpathSync.native(file as never);
 }) as Fs["realpathSync"]["native"];
 export const realpathSync: Fs["realpathSync"] = realpathSyncShim;
+// Callback-form realpath: promisify(realpath) callers (space/transfer.ts)
+// need it as a function; the JS-realpath semantics they rely on are
+// realpathSync's, so route through the same shim.
+export const realpath: Fs["realpath"] = ((file: unknown, options?: unknown, callback?: unknown) => {
+  if (typeof options === "function") {
+    return realpathSyncShim(file, options as never);
+  }
+  const done = callback ?? options;
+  if (typeof done !== "function") return realpathSyncShim(file) as never;
+  try {
+    const resolved = realpathSyncShim(file, typeof options === "object" ? options : undefined);
+    (done as (error: null, path: unknown) => void)(null, resolved);
+  } catch (error) {
+    (done as (error: Error, path?: undefined) => void)(error as Error);
+  }
+}) as Fs["realpath"];
+realpath.native = ((file: unknown, options?: unknown, callback?: unknown) => {
+  const done = (typeof options === "function" ? options : callback) as
+    | ((error: Error | null, path?: unknown) => void)
+    | undefined;
+  if (typeof done !== "function") return realFs.realpathSync.native(file as never) as never;
+  try {
+    const resolved = realFs.realpathSync.native(
+      file as never,
+      ...(typeof options === "object" ? [options] : []),
+    );
+    done(null, resolved);
+  } catch (error) {
+    done(error as Error);
+  }
+}) as Fs["realpath"]["native"];
 export const unlinkSync: Fs["unlinkSync"] = delegate("unlinkSync") as Fs["unlinkSync"];
 export const rmSync: Fs["rmSync"] = ((file: unknown, options?: unknown) => {
   assertNameLength(file);
