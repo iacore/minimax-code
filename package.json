@@ -50,7 +50,7 @@
     "@types/node": "^20.19.0",
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
     "esbuild": "0.28.2",
-    "lean4civet": "https://tangled.org/iacore.at.1a-insec.net/lean4civet/artifacts/3n5movxscrplx",
+    "lean4civet": "https://tangled.org/iacore.at.1a-insec.net/lean4civet/artifacts/3n5mv6bzekxlx",
     "memfs": "^4.80.1",
     "oxlint": "1.99.0",
     "oxlint-tsgolint": "7.1.2000",

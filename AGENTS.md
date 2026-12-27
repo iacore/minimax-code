@@ -2,6 +2,24 @@
 
 `mcode` (the MiniMax Code CLI) lives at `~/cairn/mcode` beside cairnd (`~/cairn/cairnd`, shared libduckdb layer). `release/public-source.json` lists every published file; upstream changes arrive via `docs/source-sync.md`. Prefer content edits over renames, which create sync conflicts.
 
+## Language choice
+
+Write new code in Civet.
+
+Port TypeScript to Civet btw.
+
+Port TypeScript & Civet to Lean when theorem is needed.
+
+## Verification
+
+all external I/O MUST be virtualized, including (not limited to) FS & Network
+
+theorem >> proptest >> unittest
+
+non duplicate higher tier in lower tier
+
+use `by native_decide` in theorem
+
 ## Tooling
 
 Read `skill:bun` and prefer Bun-bundled technology — for example, use `bun test` instead of whatever test framework the repository currently uses.
