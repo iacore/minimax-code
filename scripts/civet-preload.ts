@@ -1,7 +1,7 @@
 // Bun preload that loads the Civet compiler lazily: the runtime pays nothing
 // at startup, and the first .civet import triggers resolution below. The
-// lean4civet package is loaded from the git submodule at lean4civet/dist
-// (run `lake build` there); the compiled Lean CLI binary is the fallback.
+// lean4civet package is installed from its Tangled release tarball; the
+// package's own CLI is the fallback.
 import type { BunPlugin } from 'bun';
 import { loadLean4civet, lean4civetCli } from './lib/lean4civet.mjs';
 

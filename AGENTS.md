@@ -43,7 +43,7 @@ Review file changes before regenerating. Content-only edits need no regeneration
 
 ## Running and installing
 
-- `bun start` runs TypeScript source (root `tsconfig.json` extends the generated config; `bunfig.toml` preloads `scripts/civet-preload.ts`, which compiles `.civet` through the `lean4civet` git submodule; run `lake build` in `lean4civet/` to produce its gitignored `dist/`). `bun dist/cli.js` runs the JS bundle.
+- `bun start` runs TypeScript source (root `tsconfig.json` extends the generated config; `bunfig.toml` preloads `scripts/civet-preload.ts`, which compiles `.civet` through the `lean4civet` tarball dependency). `bun dist/cli.js` runs the JS bundle.
 - `scripts/build.mjs` uses `Bun.build`: it AOT-compiles the CLI to `bin/cairn` and bundles the workers/assets into `.dist-staging/`, then swaps them into `dist/`. The AOT executable finds assets and workers in `../dist` beside it.
 - `bun i -g .` installs a COPY (not symlink) and puts the AOT `cairn` on PATH. Run the build first (or verify); the copy has no workspace `node_modules`, so only the compiled executable and `dist/` work there. `bun run verify` runs smoke, BYOK and artifact tests against `bin/cairn`.
 

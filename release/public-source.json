@@ -30,7 +30,6 @@
     ".github/workflows/sync-issue-to-feishu.yml",
     ".gitignore",
     ".gitleaks.toml",
-    ".gitmodules",
     ".npmrc",
     ".oxlintrc.json",
     "AGENTS.md",

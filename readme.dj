@@ -9,16 +9,9 @@ bun i -g . && cairn
 
 ## Develop
 
-The Civet compiler is embedded as the `lean4civet` git submodule. After
-cloning, initialize it and build the package once (`dist/` is gitignored):
+The Civet compiler is installed from the `lean4civet` Tangled release tarball
+declared in `package.json`; `bun install` fetches it into `node_modules`.
 
-```sh
-git clone --recurse-submodules <repo-url> mcode
-# in an existing checkout:
-git submodule update --init lean4civet
-(cd lean4civet && lake build)
-```
-
-`bun start`, `bun scripts/build.mjs`, and Vitest load
-`lean4civet/dist/main.mjs` through `scripts/lib/lean4civet.mjs` (falling back
-to the compiled `lean4civet/.lake/build/bin/civet` CLI).
+`bun start`, `bun scripts/build.mjs`, and Vitest load it through
+`scripts/lib/lean4civet.mjs` (falling back to the package's `bin/civet.mjs`
+CLI).

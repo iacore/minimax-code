@@ -1,7 +1,7 @@
 # Converting a module to Civet
 
 The repo compiles `.civet` sources to TypeScript through the lean4civet fork
-(`~/computing/compiler/lean4civet`, Civet 2.0). The same module is consumed by
+(Civet 2.0), installed from its Tangled release tarball. The same module is consumed by
 three toolchains, so a conversion is always a three-file layout:
 
 | File | Role |
@@ -18,17 +18,13 @@ Civet plugin, and `tsc` resolves it to `foo.d.ts`. Keep package entry points
 ## Toolchain
 
 - `bun scripts/build.mjs` / `node scripts/build.mjs` — loads the `lean4civet`
-  package from the git submodule at `lean4civet/dist/main.mjs`
-  (`scripts/lib/lean4civet.mjs`; probed with a tiny snippet, since a broken
-  FFI build compiles to the empty string), then the compiled CLI binary
-  `lean4civet/.lake/build/bin/civet --stdin`. `dist/` is gitignored in the
-  submodule, so run `lake build` in `lean4civet/` first. An empty compile
-  fails the build.
-- `vitest.oss.config.mjs` and `scripts/civet-preload.ts` use the same submodule
-  loader, probe and CLI fallback, so tests and `bun start` work without a
-  `bun link` and even when the FFI package is mid-rebuild.
-- To check one file by hand: `bun -e "…compile(src, {filename})"` against
-  `lean4civet/dist/main.mjs`, or run the CLI binary on the file.
+  package from `node_modules` (`scripts/lib/lean4civet.mjs`; probed with a tiny
+  snippet, since a broken build compiles to the empty string), then the
+  package's `bin/civet.mjs --stdin`. An empty compile fails the build.
+- `vitest.oss.config.mjs` and `scripts/civet-preload.ts` use the same loader,
+  probe and CLI fallback, so tests and `bun start` work without a `bun link`.
+- To check one file by hand: `bun -e "…compile(src, {filename})"` against the
+  installed `lean4civet` package, or run `bin/civet.mjs` on the file.
 
 ## Syntax that fails in this fork
 

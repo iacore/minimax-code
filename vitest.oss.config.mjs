@@ -30,9 +30,9 @@ const workspaceExports = {
     return null;
   },
 };
-// .civet sources compile to TypeScript through the lean4civet submodule
-// (lean4civet/dist, built by `lake build` there); no checked-in build output. The virtual .civet.ts id lets vite's oxc
-// transform handle the TS natively.
+// .civet sources compile to TypeScript through the lean4civet package installed
+// from its Tangled release tarball; no checked-in build output. The virtual
+// .civet.ts id lets vite's oxc transform handle the TS natively.
 async function loadCivetCompiler() {
   const works = async (compile) => {
     try {
