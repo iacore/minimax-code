@@ -84,6 +84,32 @@ describe('TuiChatController', () => {
     },
   );
 
+  it('updates the active session workspace when the runtime reports a cwd change', async () => {
+    const runtime = {
+      createSession: vi.fn(async () => ({ sessionId: 'session-cwd', workspaceDir: '/old' })),
+      sendMessage: vi.fn(async function* () {
+        yield { type: 'done' };
+      }),
+      abortSession: vi.fn(async () => true),
+    };
+    const controller = new ProductionTuiChatController({
+      runtime: runtime as never,
+      transcript: new TranscriptStore(),
+      workspaceDir: '/workspace',
+    });
+
+    await controller.ensureSession();
+    controller.updateSessionCwd('session-cwd', '/new');
+
+    expect(controller.snapshot().session).toMatchObject({
+      sessionId: 'session-cwd',
+      workspaceDir: '/new',
+    });
+    expect(controller.snapshot().sessions).toContainEqual(
+      expect.objectContaining({ sessionId: 'session-cwd', workspaceDir: '/new' }),
+    );
+  });
+
   it('hides plain and namespaced AskUser protocol tools from the transcript', () => {
     expect(isQuestionnaireTool('ask_user')).toBe(true);
     expect(isQuestionnaireTool('functions.AskUser')).toBe(true);

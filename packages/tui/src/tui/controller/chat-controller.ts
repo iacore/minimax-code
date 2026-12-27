@@ -183,6 +183,24 @@ export class TuiChatController {
     });
   }
 
+  updateSessionCwd(sessionId: string, cwd: string): void {
+    const current = this.state.session;
+    if (current?.sessionId === sessionId) {
+      const session = { ...current, workspaceDir: cwd };
+      this.updateState({
+        session,
+        sessions: upsertSession(this.state.sessions, session),
+      });
+      return;
+    }
+    const listed = this.state.sessions.find((item) => item.sessionId === sessionId);
+    if (listed) {
+      this.updateState({
+        sessions: upsertSession(this.state.sessions, { ...listed, workspaceDir: cwd }),
+      });
+    }
+  }
+
   async refreshSessionList(): Promise<void> {
     const listSessions = requireRuntimeMethod(this.runtime, 'listSessions');
     const refreshSequence = ++this.sessionCatalogRefreshSequence;

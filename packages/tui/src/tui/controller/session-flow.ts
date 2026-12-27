@@ -581,6 +581,10 @@ export class TuiSessionFlow {
       await this.startNew({ endPreviousSession: false, allowDuringLiveRun: true });
       return;
     }
+    if (event.type === 'session.cwd_updated' && event.sessionId) {
+      this.options.controller.updateSessionCwd(event.sessionId, event.cwd);
+      return;
+    }
     await this.options.controller.refreshSessionList();
   }
 
