@@ -1,12 +1,12 @@
 {{!-- PTC section: rendered only when PTC is on for this Turn. The example's system
-turn is the real `whoami; hostname` result of the machine rendering the section
+turn is the real `id; hostname` result of the machine rendering the section
 (renderPtcSection runs the command); never a hardcoded output. --}}
 # PTC
 PTC is enabled for this turn. For external I/O, emit a fenced ```ptc block as the whole assistant turn, calling tools as `await tools.<name>(args)`; the result comes back as a system turn:
 
 <assistant>
 ```ptc
-return await tools.bash({ command: "whoami; hostname" })
+return await tools.bash({ command: "id; hostname" })
 ```
 </assistant>
 <system>

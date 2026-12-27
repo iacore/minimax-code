@@ -1827,7 +1827,7 @@ describe('BuiltinAgentCatalog PTC section', () => {
       '',
       '<assistant>',
       '```ptc',
-      'return await tools.bash({ command: "whoami; hostname" })',
+      'return await tools.bash({ command: "id; hostname" })',
       '```',
       '</assistant>',
       '<system>',

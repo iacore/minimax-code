@@ -64,10 +64,10 @@ export {
 } from './definitions.js';
 
 /** The command the PTC section's example turn runs; its real result is the example's system turn. */
-export const PTC_EXAMPLE_COMMAND = 'whoami; hostname';
+export const PTC_EXAMPLE_COMMAND = 'id; hostname';
 
 /**
- * The PTC section's example system turn: the real `whoami; hostname` result of
+ * The PTC section's example system turn: the real `id; hostname` result of
  * this machine, in the shell PTC result shape the model sees after a program.
  */
 export function ptcExampleSystemTurn(): string {
