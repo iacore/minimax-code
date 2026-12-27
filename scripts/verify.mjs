@@ -254,7 +254,6 @@ function computeCacheKey() {
       schemaVersion: 1,
       revision: report.revision,
       tree: new TextDecoder().decode(tree.stdout).trim(),
-      profile,
       platform: process.platform,
       arch: process.arch,
       node: process.version,
@@ -271,7 +270,7 @@ const cacheFile = path.join(
   root,
   ".cache",
   "verify",
-  `state-${profile}-${process.platform}-${process.arch}.json`,
+  `state-${process.platform}-${process.arch}.json`,
 );
 
 async function readCache(key) {
@@ -280,10 +279,8 @@ async function readCache(key) {
     if (!(await file.exists())) return null;
     const data = JSON.parse(await file.text());
     if (data?.schemaVersion !== 1 || data.key !== key) return null;
-    const passed = new Set(
-      (data.gates ?? []).filter((gate) => gate.status === "PASS").map((gate) => gate.name),
-    );
-    for (const step of planned) if (!passed.has(step.name)) return null;
+    const byName = new Map((data.gates ?? []).map((gate) => [gate.name, gate.status]));
+    for (const step of planned) if (byName.get(step.name) !== "PASS") return null;
     return data;
   } catch {
     return null;
@@ -339,25 +336,30 @@ async function virtualVerifyCachedState(state) {
   );
 }
 
+const gitAvailable = revisionResult.exitCode === 0;
+const precompileMode = Bun.env.MCODE_VERIFY_PRECOMPILE === "1";
 const cacheKey = computeCacheKey();
-if (cacheKey && Bun.env.MCODE_VERIFY_PRECOMPILE !== "1") {
-  const cached = await readCache(cacheKey);
-  if (cached) {
-    applyCache();
-    report.status = "PASS";
-    await virtualVerifyCachedState({
-      schemaVersion: report.schemaVersion,
-      status: report.status,
-      gates: report.gates.map(({ name, status, reason }) => ({ name, status, reason })),
-    });
+if (gitAvailable && !precompileMode) {
+  const cached = cacheKey ? await readCache(cacheKey) : null;
+  if (!cached) {
     rmSync(temporary, { recursive: true, force: true });
-    await saveReport();
-    const markdown = summary();
-    if (reportDir) await Bun.write(path.join(reportDir, "verification.md"), markdown);
-    if (Bun.env.GITHUB_STEP_SUMMARY) appendFileSync(Bun.env.GITHUB_STEP_SUMMARY, markdown);
-    console.log(`Verification passed (precompiled): ${planned.length} gates on ${process.platform}.`);
-    process.exit(0);
+    console.error("Verification cache is missing or stale; run `bun run precompile` first.");
+    process.exit(1);
   }
+  applyCache();
+  report.status = "PASS";
+  await virtualVerifyCachedState({
+    schemaVersion: report.schemaVersion,
+    status: report.status,
+    gates: report.gates.map(({ name, status, reason }) => ({ name, status, reason })),
+  });
+  rmSync(temporary, { recursive: true, force: true });
+  await saveReport();
+  const markdown = summary();
+  if (reportDir) await Bun.write(path.join(reportDir, "verification.md"), markdown);
+  if (Bun.env.GITHUB_STEP_SUMMARY) appendFileSync(Bun.env.GITHUB_STEP_SUMMARY, markdown);
+  console.log(`Verification passed (precompiled): ${planned.length} gates on ${process.platform}.`);
+  process.exit(0);
 }
 
 let failed;
