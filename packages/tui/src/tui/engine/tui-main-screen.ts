@@ -111,6 +111,10 @@ class RopeTerminalWriter implements RenderWriter {
 		this.rope.appendRow(line, first);
 	}
 
+	get length(): number {
+		return this.fallback?.length ?? this.rope.byteLength;
+	}
+
 	flush(): void {
 		if (this.fallback) {
 			this.fallback.flush();
