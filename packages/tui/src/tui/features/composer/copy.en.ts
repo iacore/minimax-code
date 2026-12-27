@@ -1,10 +1,4 @@
 export const COMPOSER_COPY = {
-  imagePreviewLoading: 'Loading preview…',
-  imagePreviewUnavailable: 'Preview unavailable · attachment is still ready to send',
-  imagePreviewTextOnly: 'Image preview is not supported by this terminal',
-  imagePreviewHint: 'Esc dismiss · Enter send',
-  pastedTextPreviewLines: '{count} lines',
-  pastedTextPreviewHint: 'Sent as a text file · Backspace remove · Esc dismiss',
   placeholder: 'Ask Mcode to do anything',
   continuePlaceholder: 'Send now to continue',
   draftSaveFailed: "Couldn't save draft recovery.",

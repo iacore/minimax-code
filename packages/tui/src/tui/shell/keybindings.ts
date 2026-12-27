@@ -315,7 +315,7 @@ const DEFAULT_TUI_KEYBINDINGS: readonly TuiKeybindingDefinition[] = [
     key: 'ctrl+v',
     action: 'paste-image',
     when: 'composer',
-    description: 'Paste an image or a copied video, audio, or PDF file from the clipboard',
+    description: 'Paste from the clipboard',
     helpOrder: 70,
   },
   {
@@ -329,7 +329,7 @@ const DEFAULT_TUI_KEYBINDINGS: readonly TuiKeybindingDefinition[] = [
     key: 'super+v',
     action: 'paste-image',
     when: 'composer',
-    description: 'Paste an image or a copied video, audio, or PDF file from the clipboard',
+    description: 'Paste from the clipboard',
     helpOrder: 70,
   },
   {
@@ -534,7 +534,7 @@ function resolveTuiHostKeybindingDefinitions(
         {
           ...definition,
           key: 'ctrl+v' as const,
-          description: 'Paste an image or a copied video, audio, or PDF file from the clipboard',
+          description: 'Paste from the clipboard',
           helpOrder: 70,
           helpGroup: pasteHelpGroup,
         },
@@ -544,7 +544,7 @@ function resolveTuiHostKeybindingDefinitions(
       return [
         {
           ...definition,
-          description: 'Paste an image or a copied video, audio, or PDF file from the clipboard',
+          description: 'Paste from the clipboard',
           helpOrder: 70,
           helpGroup: pasteHelpGroup,
         },

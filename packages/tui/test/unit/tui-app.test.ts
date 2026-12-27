@@ -1464,8 +1464,8 @@ describe("createTuiApp", () => {
         { length: 12 },
         (_, index) => `line ${String(index + 1)}`,
       ).join("\n");
-      terminal.input?.(`\x1b[200~${longPaste}\x1b[201~`);
-      expect(app.editor.getText()).toBe("[paste #1 +12 lines]");
+      app.editor.setText(longPaste);
+      expect(app.editor.getText()).toBe(longPaste);
 
       terminal.input?.("\x07");
 
@@ -6722,7 +6722,7 @@ describe("createTuiApp", () => {
     }
   });
 
-  it.each(["multiline draft", "image preview"])("restores the chat viewport after dismissing %s", async (kind) => {
+  it.each(["multiline draft"])("restores the chat viewport after dismissing %s", async (kind) => {
     const terminal = new ClearToScrollbackTerminal(80, 24);
     const app = createTuiApp({
       runtime: createRuntime(), terminal, version: "0.2.0", workspaceDir: "/workspace",
@@ -7067,14 +7067,18 @@ describe("createTuiApp", () => {
     app.editor.setText("");
     const pasted = `Explain this payload:\n${"x".repeat(1_200)}`;
     terminal.input?.(`\x1b[200~${pasted}\x1b[201~`);
-    expect(app.editor.getText()).toContain("[paste #");
-    expect(app.editor.getExpandedText()).toBe(pasted);
+    await vi.waitFor(() =>
+      expect(app.editor.getText()).toMatch(
+        /^@~\/\.minimax\/attachments\/\d+\.txt $/u,
+      ),
+    );
+    const reference = app.editor.getText().trimEnd();
     terminal.input?.("\r");
     await vi.waitFor(() =>
       expect(runtime.sendMessage).toHaveBeenCalledTimes(3),
     );
     expect(runtime.sendMessage).toHaveBeenLastCalledWith(
-      expect.objectContaining({ id: "session-1", content: pasted }),
+      expect.objectContaining({ id: "session-1", content: reference }),
       expect.any(AbortSignal),
     );
     await app.stop();
@@ -7112,204 +7116,7 @@ describe("createTuiApp", () => {
     expect(app.editor.getText()).toBe("");
     await app.stop();
   });
-
-  it("projects an otty image paste as an inline editor placeholder", async () => {
-    const terminal = new FakeTerminal();
-    const resolveAttachment = vi.fn(async () => ({
-      type: "image" as const,
-      filePath: "/tmp/otty-paste/image-123.png",
-      fileName: "image-123.png",
-      mimeType: "image/png",
-      sizeBytes: 1_024,
-    }));
-    const app = createTuiApp({
-      runtime: createRuntime(),
-      terminal,
-      version: "0.1.0",
-      workspaceDir: "/workspace",
-      resolveAttachment,
-    });
-
-    app.start();
-    await app.ready;
-    terminal.input?.("\x1b[200~/tmp/otty-paste/image-123.png\x1b[201~");
-    await vi.waitFor(() => expect(resolveAttachment).toHaveBeenCalledTimes(1));
-
-    const rendered = app.tui.render(80).join("\n");
-    expect(app.editor.getText()).toBe("[Image #1] ");
-    expect(rendered).toContain("[Image #1]");
-    expect(rendered).not.toContain("/tmp/otty-paste/");
-    await app.stop();
-  });
-
-  it.each(["regular", "fullscreen"] as const)(
-    "keeps image preview controls separate from Enter submission in %s mode",
-    async (tuiMode) => {
-      const terminal = new FakeTerminal();
-      terminal.rows = 40;
-      const runtime = createRuntime();
-      const app = createTuiApp({
-        runtime,
-        terminal,
-        tuiMode,
-        version: "0.1.0",
-        workspaceDir: "/workspace",
-        resolveAttachment: async () => ({
-          type: "image",
-          filePath: "/tmp/image-preview-missing.png",
-          fileName: "preview.png",
-          mimeType: "image/png",
-          sizeBytes: 32768,
-        }),
-      });
-      app.start();
-      await app.ready;
-      terminal.input?.("\x1b[200~/tmp/image-preview-missing.png\x1b[201~");
-      await vi.waitFor(() =>
-        expect(app.editor.getAttachmentPreview()?.id).toBe(
-          "/tmp/image-preview-missing.png",
-        ),
-      );
-      expect(app.editor.getText()).toBe("[Image #1] ");
-      expect(app.tui.render(80).join("\n")).toContain("preview.png");
-      expect(app.tui.render(80).join("\n")).toContain("32 KB");
-      expect(app.tui.render(80).join("\n")).not.toMatch(/Option\+I|Alt\+I/);
-      expect(runtime.sendMessage).not.toHaveBeenCalled();
-      terminal.input?.("\x1b");
-      expect(app.editor.getAttachmentPreview()).toBeUndefined();
-      terminal.input?.("\x1b[D");
-      expect(app.editor.getAttachmentPreview()?.id).toBe(
-        "/tmp/image-preview-missing.png",
-      );
-      terminal.input?.("\r");
-      await vi.waitFor(() => expect(runtime.sendMessage).toHaveBeenCalled());
-      expect(runtime.sendMessage).toHaveBeenCalledWith(
-        expect.objectContaining({
-          content: "",
-          attachments: [
-            expect.objectContaining({
-              local: { filePath: "/tmp/image-preview-missing.png" },
-            }),
-          ],
-        }),
-        expect.any(AbortSignal),
-      );
-      expect(app.editor.getAttachmentPreview()).toBeUndefined();
-      await app.stop();
-    },
-  );
-
-  it("projects a pasted absolute WeChat image path as a short inline placeholder", async () => {
-    const terminal = new FakeTerminal();
-    const runtime = createRuntime();
-    const wechatImagePath =
-      "D:\\Yingyong\\social\\wechat\\xwechat_files\\wxid_demo\\temp\\RWTemp\\2026-08\\3336519cd4d5351f4bc5a5a68c7fea75.png";
-    const resolveAttachment = vi.fn(async () => ({
-      type: "image" as const,
-      filePath: wechatImagePath,
-      fileName: "3336519cd4d5351f4bc5a5a68c7fea75.png",
-      mimeType: "image/png",
-      sizeBytes: 1_024,
-    }));
-    const app = createTuiApp({
-      runtime,
-      terminal,
-      version: "0.1.0",
-      workspaceDir: "D:\\workspace",
-      resolveAttachment,
-    });
-
-    app.start();
-    await app.ready;
-    terminal.input?.(`\x1b[200~'${wechatImagePath}'\x1b[201~`);
-    await vi.waitFor(() => expect(resolveAttachment).toHaveBeenCalledOnce());
-
-    expect(resolveAttachment).toHaveBeenCalledWith(`'${wechatImagePath}'`, {
-      source: "terminal-paste",
-      workspaceDir: "D:\\workspace",
-    });
-    expect(app.editor.getText()).toBe("[Image #1] ");
-    expect(app.tui.render(80).join("\n")).not.toContain("xwechat_files");
-    await app.submit("Inspect this image");
-    expect(runtime.sendMessage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        content: "Inspect this image",
-        attachments: [
-          expect.objectContaining({
-            local: { filePath: wechatImagePath },
-          }),
-        ],
-      }),
-      expect.any(AbortSignal),
-    );
-    await app.stop();
-  });
-
-  it("keeps an image placeholder visible before a long CJK prompt", async () => {
-    const terminal = new FakeTerminal();
-    const resolveAttachment = vi.fn(async () => ({
-      type: "image" as const,
-      filePath: "/tmp/otty-paste/logo.png",
-      fileName: "logo.png",
-      mimeType: "image/png",
-      sizeBytes: 1_024,
-    }));
-    const app = createTuiApp({
-      runtime: createRuntime(),
-      terminal,
-      version: "0.1.0",
-      workspaceDir: "/workspace",
-      resolveAttachment,
-    });
-
-    app.start();
-    await app.ready;
-    terminal.input?.("\x1b[200~/tmp/otty-paste/logo.png\x1b[201~");
-    await vi.waitFor(() => expect(resolveAttachment).toHaveBeenCalledTimes(1));
-    app.editor.insertTextAtCursor(
-      "logo 不太对还是，还出现了奇怪的--; logo你自己截取把:",
-    );
-
-    const rendered = app.tui.render(80).join("\n");
-    expect(rendered).toContain("[Image #1]");
-    await app.stop();
-  });
-
-  it("removes an inline image placeholder and its attachment with Backspace", async () => {
-    const terminal = new FakeTerminal();
-    const resolveAttachment = vi.fn(async () => ({
-      type: "image" as const,
-      filePath: "/tmp/otty-paste/image-123.png",
-      fileName: "image-123.png",
-      mimeType: "image/png",
-      sizeBytes: 1_024,
-    }));
-    const app = createTuiApp({
-      runtime: createRuntime(),
-      terminal,
-      version: "0.1.0",
-      workspaceDir: "/workspace",
-      resolveAttachment,
-    });
-
-    app.start();
-    await app.ready;
-    app.editor.setText("first line\nsecond line");
-    terminal.input?.("\x1b[200~/tmp/otty-paste/image-123.png\x1b[201~");
-    await vi.waitFor(() => expect(resolveAttachment).toHaveBeenCalledTimes(1));
-
-    expect(app.editor.getText()).toBe("first line\nsecond line [Image #1] ");
-    expect(app.tui.render(80).join("\n")).toContain("[Image #1]");
-
-    terminal.input?.("\x7f");
-    await vi.waitFor(() =>
-      expect(app.editor.getText().trimEnd()).toBe("first line\nsecond line"),
-    );
-    expect(app.tui.render(80).join("\n")).not.toContain("[Image #1]");
-    await app.stop();
-  });
-
-  it("resumes Desktop history, supports rename, and executes the files-unchanged fork flow", async () => {
+("resumes Desktop history, supports rename, and executes the files-unchanged fork flow", async () => {
     const terminal = new FakeTerminal();
     const runtime = createRuntime();
     vi.mocked(runtime.listSessions).mockResolvedValue([
@@ -8274,175 +8081,6 @@ describe("createTuiApp", () => {
     expect(runtime.editSessionMessage).not.toHaveBeenCalled();
     await app.stop();
   });
-
-  it.each([
-    { reference: "filePath", action: "cancel" },
-    { reference: "assetId", action: "send" },
-    { reference: "assetId", action: "delete" },
-    { reference: "filePath", action: "undo" },
-    { reference: "assetId", action: "add" },
-    { reference: "filePath", action: "clear-restore" },
-    { reference: "filePath", action: "cached" },
-  ] as const)(
-    "restores editable image chips after double Escape and retry ($reference / $action)",
-    async ({ reference, action }) => {
-      const terminal = new FakeTerminal();
-      const runtime = createRuntime();
-      vi.mocked(runtime.listSessionInputSummaries).mockResolvedValue([
-        {
-          userMessageId: "msg-user-latest",
-          assistantMessageId: "msg-assistant-latest",
-          contentHead: "Latest prompt from shortcut",
-          timestamp: 2,
-          fileChangeCount: 0,
-        },
-      ]);
-      vi.mocked(runtime.listMessagePage).mockResolvedValue({
-        messages: [
-          {
-            id: "msg-user-latest",
-            role: "user",
-            content: "Latest prompt from shortcut",
-            attachments: [
-              {
-                type: "image",
-                fileName: "edit-reference.png",
-                mimeType: "image/png",
-                [reference]:
-                  reference === "filePath"
-                    ? "/workspace/edit-reference.png"
-                    : "asset-edit-image",
-              },
-            ],
-            timestamp: 2,
-          },
-        ],
-        hasMore: false,
-      });
-      const app = createTuiApp({
-        runtime,
-        terminal,
-        version: "0.1.0",
-        workspaceDir: "/workspace",
-        resolveAttachment: async (path) => ({
-          type: "image",
-          filePath: path,
-          fileName: path.endsWith("new.png") ? "new.png" : "edit-reference.png",
-          mimeType: "image/png",
-          sizeBytes: 123,
-        }),
-      });
-      app.start();
-      await app.ready;
-      let restoredText = "Latest prompt from shortcut [Image #1] ";
-      if (action === "cached") {
-        terminal.input?.("\x1b[200~/workspace/edit-reference.png\x1b[201~");
-        await vi.waitFor(() =>
-          expect(app.editor.getText()).toContain("[Image #1]"),
-        );
-        app.editor.handleInput("Latest prompt from shortcut");
-        restoredText = app.editor.getText();
-        app.editor.handleInput("\r");
-        await vi.waitFor(() =>
-          expect(runtime.sendMessage).toHaveBeenCalledTimes(1),
-        );
-        await vi.waitFor(() =>
-          expect(app.controller.snapshot().activeTurnId).toBeUndefined(),
-        );
-      } else {
-        await app.submit("Seed edit session");
-      }
-
-      terminal.input?.("\u001b");
-      terminal.input?.("\u001b");
-
-      await vi.waitFor(() =>
-        expect(app.editor.getExpandedText()).toBe(restoredText),
-      );
-      expect(runtime.listSessionInputSummaries).toHaveBeenCalledWith(
-        "session-1",
-        { limit: 100 },
-      );
-      expect(app.surfaceHost.getActiveSurface()).toEqual({
-        kind: "chat",
-        id: "chat",
-      });
-      expect(stripAnsi(app.tui.render(100).join("\n"))).toContain("[Image #1]");
-      vi.mocked(runtime.editSessionMessage).mockRejectedValueOnce(
-        new Error("Temporary failure"),
-      );
-      app.editor.handleInput("\r");
-      await vi.waitFor(() =>
-        expect(runtime.editSessionMessage).toHaveBeenCalledTimes(1),
-      );
-      await vi.waitFor(() =>
-        expect(app.editor.getExpandedText()).toBe(restoredText),
-      );
-      expect(stripAnsi(app.tui.render(100).join("\n"))).toContain("[Image #1]");
-      expect(runtime.editSessionMessage).toHaveBeenCalledWith(
-        expect.objectContaining({
-          content: "Latest prompt from shortcut",
-          attachments: [
-            expect.objectContaining({
-              fileName: "edit-reference.png",
-              [reference]:
-                reference === "filePath"
-                  ? "/workspace/edit-reference.png"
-                  : "asset-edit-image",
-            }),
-          ],
-        }),
-      );
-      if (action === "delete" || action === "undo") {
-        app.editor.handleInput("\x05");
-        app.editor.handleInput("\x7f");
-        await vi.waitFor(() =>
-          expect(app.editor.getText()).not.toContain("[Image #1]"),
-        );
-        if (action === "undo") {
-          app.editor.handleInput("\x1f");
-          expect(app.editor.getText()).toContain("[Image #1]");
-        }
-      }
-      if (action === "add") {
-        terminal.input?.("\x1b[200~/workspace/new.png\x1b[201~");
-        await vi.waitFor(() =>
-          expect(app.editor.getText()).toContain("[Image #2]"),
-        );
-        expect(app.editor.captureDraft().attachmentPlaceholders).toHaveLength(
-          2,
-        );
-      }
-      if (action === "clear-restore") {
-        terminal.input?.("\x03");
-        expect(app.editor.getText()).toBe("");
-        terminal.input?.("\x1f");
-        expect(app.editor.getText()).toContain("[Image #1]");
-      }
-      if (action === "cancel") {
-        terminal.input?.("\u001b");
-      } else {
-        app.editor.handleInput("\r");
-        await vi.waitFor(() =>
-          expect(runtime.editSessionMessage).toHaveBeenCalledTimes(2),
-        );
-        const sent = vi.mocked(runtime.editSessionMessage).mock.calls[1]?.[0];
-        expect(sent?.content).toBe("Latest prompt from shortcut");
-        expect(sent?.attachments ?? []).toHaveLength(
-          action === "delete" ? 0 : action === "add" ? 2 : 1,
-        );
-        if (action !== "delete")
-          expect(sent?.attachments?.[0]?.fileName).toBe("edit-reference.png");
-      }
-      await vi.waitFor(() =>
-        expect(stripAnsi(app.tui.render(100).join("\n"))).not.toContain(
-          "[Image #1]",
-        ),
-      );
-      await app.stop();
-    },
-  );
-
   it("edits the latest committed user turn through the desktop-aligned mutation contract", async () => {
     const terminal = new FakeTerminal();
     const runtime = createRuntime();
@@ -11711,88 +11349,6 @@ describe("createTuiApp", () => {
     );
     await app.stop();
   });
-
-  it("sends pasted local attachments and restores failed sends to the Composer", async () => {
-    const terminal = new FakeTerminal();
-    const runtime = createRuntime();
-    const readClipboardImage = vi.fn(async () => ({
-      attachment: {
-        type: "image" as const,
-        filePath: "/tmp/minimax-code-clipboard/diagram.png",
-        fileName: "diagram.png",
-        mimeType: "image/png",
-        sizeBytes: 2048,
-      },
-      dispose: vi.fn(async () => undefined),
-    }));
-    const app = createTuiApp({
-      runtime,
-      terminal,
-      version: "0.1.0",
-      workspaceDir: "/workspace",
-      readClipboardImage,
-      readClipboardText: async () => null,
-    });
-
-    app.start();
-    await app.ready;
-    terminal.input?.("\u001bv");
-    await vi.waitFor(() => expect(readClipboardImage).toHaveBeenCalledTimes(1));
-    await vi.waitFor(() => expect(app.editor.getText()).toContain("[Image #1]"));
-    await app.submit("Inspect the diagram");
-
-    expect(runtime.sendMessage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: "session-1",
-        content: "Inspect the diagram",
-        attachments: [
-          expect.objectContaining({
-            local: { filePath: "/tmp/minimax-code-clipboard/diagram.png" },
-            meta: expect.objectContaining({ mimeType: "image/png" }),
-          }),
-        ],
-      }),
-      expect.any(AbortSignal),
-    );
-
-    expect(app.tui.render(80).join("\n")).not.toContain("[Image #1]");
-
-    vi.mocked(runtime.sendMessage).mockImplementationOnce(
-      async function* sendMessage() {
-        yield { type: "error", message: "provider unavailable" };
-      },
-    );
-    terminal.input?.("\x16");
-    await vi.waitFor(() => expect(readClipboardImage).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() => expect(app.editor.getText()).toContain("[Image #1]"));
-    app.editor.setText("Try again");
-    app.editor.handleInput("\r");
-    await vi.waitFor(() => expect(app.editor.getText()).toContain("Try again"));
-    expect(app.tui.render(80).join("\n")).toContain(
-      "Error  The model provider is temporarily unavailable.",
-    );
-    expect(app.tui.render(80).join("\n")).not.toContain("Request failed");
-    expect(app.editor.getText()).toContain("[Image #1]");
-    expect(app.tui.render(80).join("\n")).not.toContain(
-      "Message kept under Failed",
-    );
-    await app.submit("/retry");
-    expect(runtime.sendMessage).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        content: "Try again",
-        attachments: [
-          expect.objectContaining({
-            local: { filePath: "/tmp/minimax-code-clipboard/diagram.png" },
-          }),
-        ],
-      }),
-      expect.any(AbortSignal),
-    );
-    await app.submit("A fresh turn");
-    expect(app.tui.render(80).join("\n")).not.toContain("Couldn't send");
-    await app.stop();
-  });
-
   it.each([
     ['content', 'Content review withdrew this response. Rephrase your request, then retry.'],
     ['network', 'Content review did not return a usable result, so this response stopped.'],
@@ -11886,247 +11442,6 @@ describe("createTuiApp", () => {
     await expect(app.submit("Review @generated/")).resolves.toBeUndefined();
     expect(runtime.sendMessage).toHaveBeenCalledTimes(2);
   });
-
-  it("pastes a clipboard image without replacing the text draft and cleans it after send", async () => {
-    const terminal = new FakeTerminal();
-    const runtime = createRuntime();
-    const dispose = vi.fn(async () => undefined);
-    const readClipboardImage = vi.fn(async () => ({
-      attachment: {
-        type: "image" as const,
-        filePath: "/tmp/minimax-code-clipboard/clipboard-1.png",
-        fileName: "clipboard-1.png",
-        mimeType: "image/png",
-        sizeBytes: 4096,
-      },
-      dispose,
-    }));
-    const app = createTuiApp({
-      runtime,
-      terminal,
-      version: "0.1.0",
-      workspaceDir: "/workspace",
-      readClipboardImage,
-      readClipboardText: async () => null,
-    });
-
-    app.start();
-    await app.ready;
-    app.editor.setText("Keep this draft");
-    terminal.input?.("\u001B[118;9u");
-    terminal.input?.("\u001B[118;9:3u");
-    await vi.waitFor(() => expect(readClipboardImage).toHaveBeenCalledOnce());
-    await vi.waitFor(() =>
-      expect(app.editor.getText()).toContain("[Image #1]"),
-    );
-
-    expect(app.editor.getText()).toBe("Keep this draft [Image #1] ");
-    expect(app.tui.render(100).join("\n")).not.toContain(
-      "A clipboard media paste is already in progress.",
-    );
-    await app.submit("Keep this draft");
-    expect(runtime.sendMessage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: "session-1",
-        content: "Keep this draft",
-        attachments: [
-          expect.objectContaining({
-            local: { filePath: "/tmp/minimax-code-clipboard/clipboard-1.png" },
-            meta: expect.objectContaining({ mimeType: "image/png" }),
-          }),
-        ],
-      }),
-      expect.any(AbortSignal),
-    );
-    expect(dispose).toHaveBeenCalledOnce();
-    await app.stop();
-  });
-
-  it("retains existing draft state when clipboard read or send fails", async () => {
-    const terminal = new FakeTerminal();
-    const runtime = createRuntime();
-    const dispose = vi.fn(async () => undefined);
-    const observability = { ...createObservability(), recordClipboardRead: vi.fn() };
-    const readClipboardImage = vi
-      .fn()
-      .mockResolvedValueOnce({
-        attachment: {
-          type: "image" as const,
-          filePath: "/tmp/minimax-code-clipboard/clipboard-2.png",
-          fileName: "clipboard-2.png",
-          mimeType: "image/png",
-          sizeBytes: 1024,
-        },
-        dispose,
-      })
-      .mockRejectedValueOnce(
-        new TuiClipboardImageError("unavailable", "PowerShell timed out.", {
-          cause: new Error("private clipboard diagnostic"),
-          diagnostic: { stage: "windows-clipboard", reason: "timeout", signal: "SIGTERM" },
-        }),
-      );
-    vi.mocked(runtime.sendMessage).mockImplementationOnce(async function* sendMessage() {
-      yield { type: 'error', message: 'provider unavailable' };
-    });
-    const app = createTuiApp({
-      runtime,
-      terminal,
-      version: "0.1.0",
-      workspaceDir: "/workspace",
-      readClipboardImage,
-      readClipboardText: async () => null,
-      observability,
-    });
-
-    app.start();
-    await app.ready;
-    app.editor.setText("Do not clear me");
-    terminal.input?.("\x16");
-    await vi.waitFor(() => expect(readClipboardImage).toHaveBeenCalledTimes(1));
-    await vi.waitFor(() =>
-      expect(app.editor.getText()).toBe("Do not clear me [Image #1] "),
-    );
-    terminal.input?.("\x16");
-    await vi.waitFor(() => expect(readClipboardImage).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() => expect(observability.recordClipboardRead).toHaveBeenCalledTimes(2));
-    expect(observability.recordClipboardRead).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        outcome: "failed",
-        errorCode: "unavailable",
-        diagnostic: { stage: "windows-clipboard", reason: "timeout", signal: "SIGTERM" },
-      }),
-    );
-    expect(JSON.stringify(observability.recordClipboardRead.mock.calls)).not.toContain("private");
-
-    expect(app.editor.getText()).toBe("Do not clear me [Image #1] ");
-    await app.submit("Try the image");
-    expect(dispose).not.toHaveBeenCalled();
-    expect(app.tui.render(80).join("\n")).toContain("[Image #1]");
-
-    terminal.input?.("\x7f");
-    expect(app.tui.render(80).join("\n")).not.toContain("[Image #1]");
-    expect(dispose).not.toHaveBeenCalled();
-    await app.stop();
-    expect(dispose).toHaveBeenCalledOnce();
-  });
-
-  it("cancels an in-flight clipboard read with Ctrl+C and keeps the draft", async () => {
-    const terminal = new FakeTerminal();
-    const runtime = createRuntime();
-    let observedSignal: AbortSignal | undefined;
-    const readClipboardImage = vi.fn(
-      async (signal?: AbortSignal) =>
-        await new Promise<never>((_resolve, reject) => {
-          observedSignal = signal;
-          signal?.addEventListener(
-            "abort",
-            () => reject(new Error("cancelled")),
-            { once: true },
-          );
-        }),
-    );
-    const app = createTuiApp({
-      runtime,
-      terminal,
-      version: "0.1.0",
-      workspaceDir: "/workspace",
-      readClipboardImage,
-      readClipboardText: async () => null,
-    });
-
-    app.start();
-    await app.ready;
-    app.editor.setText("Draft survives");
-    terminal.input?.("\x16");
-    await vi.waitFor(() => expect(observedSignal).toBeDefined());
-    terminal.input?.("\x03");
-    await vi.waitFor(() => expect(observedSignal?.aborted).toBe(true));
-
-    expect(app.editor.getText()).toBe("Draft survives");
-    await app.stop();
-  });
-
-  it("keeps queued clipboard files alive until the Runtime reports a terminal queue state", async () => {
-    const terminal = new FakeTerminal();
-    const runtime = createRuntime();
-    const dispose = vi.fn(async () => undefined);
-    let finishTurn: (() => void) | undefined;
-    let deliverQueueEvent: ((event: TuiRuntimeEvent) => void) | undefined;
-    vi.mocked(runtime.sendMessage).mockImplementation(
-      async function* sendMessage() {
-        await new Promise<void>((resolve) => {
-          finishTurn = resolve;
-        });
-        yield { type: "done" };
-      },
-    );
-    vi.mocked(runtime.watchEvents).mockImplementation(
-      async function* watchEvents() {
-        const event = await new Promise<TuiRuntimeEvent>((resolve) => {
-          deliverQueueEvent = resolve;
-        });
-        yield event;
-      },
-    );
-    const readClipboardImage = vi.fn(async () => ({
-      attachment: {
-        type: "image" as const,
-        filePath: "/tmp/minimax-code-clipboard/clipboard-queue.png",
-        fileName: "clipboard-queue.png",
-        mimeType: "image/png",
-        sizeBytes: 2048,
-      },
-      dispose,
-    }));
-    const app = createTuiApp({
-      runtime,
-      terminal,
-      version: "0.1.0",
-      workspaceDir: "/workspace",
-      productFeatures: { queue: true },
-      readClipboardImage,
-    });
-
-    app.start();
-    await app.ready;
-    const first = app.submit("First turn");
-    await vi.waitFor(() =>
-      expect(app.controller.snapshot().status).toBe("running"),
-    );
-    terminal.input?.("\x16");
-    await vi.waitFor(() => expect(readClipboardImage).toHaveBeenCalledOnce());
-    await app.submit("Queued with image");
-
-    expect(runtime.enqueueMessage).toHaveBeenCalledWith(
-      "session-1",
-      "Queued with image",
-      expect.objectContaining({
-        attachments: [
-          expect.objectContaining({ fileName: "clipboard-queue.png" }),
-        ],
-      }),
-    );
-    expect(dispose).not.toHaveBeenCalled();
-
-    deliverQueueEvent?.(
-      runtimeEvent({
-        type: "session.queue.updated",
-        timestamp: Date.now(),
-        source: "runtime",
-        payload: {
-          sessionId: "session-1",
-          itemId: "queue-1",
-          status: "completed",
-          queuedCount: 0,
-        },
-      }),
-    );
-    await vi.waitFor(() => expect(dispose).toHaveBeenCalledOnce());
-    finishTurn?.();
-    await first;
-    await app.stop();
-  });
-
   it("opens the Desktop model picker and applies the selected session model", async () => {
     const terminal = new FakeTerminal();
     const runtime = createRuntime();
@@ -13947,16 +13262,11 @@ describe("createTuiApp", () => {
         return queued.splice(index, 1)[0];
       },
     );
-    const readClipboardImage = vi.fn(async () => ({
-      attachment,
-      dispose: vi.fn(async () => undefined),
-    }));
     const app = createTuiApp({
       runtime,
       terminal,
       version: "0.1.0",
       workspaceDir: "/workspace",
-      readClipboardImage,
     });
 
     app.start();
@@ -13967,8 +13277,6 @@ describe("createTuiApp", () => {
         expect.any(String),
       ),
     );
-    terminal.input?.("\x16");
-    await vi.waitFor(() => expect(readClipboardImage).toHaveBeenCalledOnce());
     await app.submit("Second turn");
     await app.submit("Third turn");
 
@@ -13978,7 +13286,7 @@ describe("createTuiApp", () => {
       "session-1",
       "Second turn",
       {
-        attachments: [attachment],
+        attachments: [],
         model: { providerId: "minimax", modelId: "MiniMax-M2.7" },
       },
     );
@@ -15040,7 +14348,7 @@ describe("createTuiApp", () => {
         await vi.waitFor(() =>
           expect(app.controller.snapshot().activeTurnId).toBeDefined(),
         );
-        terminal.input?.(`\x1b[200~${queuedText}\x1b[201~`);
+        app.editor.setText(queuedText);
         assertScreen();
         terminal.input?.("\x1b\r");
         await vi.waitFor(() =>

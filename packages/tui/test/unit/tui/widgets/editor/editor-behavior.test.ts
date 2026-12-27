@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   CURSOR_MARKER,
@@ -377,38 +380,38 @@ describe('Editor behavior', () => {
     );
   });
 
-  it('turns a long paste into one pasted-text element that Backspace removes and undo restores', async () => {
+  it('saves a multi-line paste to the attachments directory and inserts its @ reference', async () => {
     const { editor } = createEditor();
     editor.focused = true;
-    const draft = new TuiComposerDraft({
-      workspaceDir: '/workspace',
-      resolveAttachment: vi.fn(),
-      append: vi.fn(),
-      onChanged: vi.fn(),
-      onAttachmentPlaceholdersChanged: (placeholders) =>
-        editor.syncAttachmentPlaceholders(placeholders),
-    });
-    editor.onPaste = (text) => draft.pasteLongText(text, (value) => editor.pasteInline(value));
-    editor.onAttachmentPlaceholderDeleted = (id) => void draft.removeAttachmentById(id);
-    editor.onAttachmentPlaceholderRestored = (id) => draft.restoreAttachmentById(id);
-    const pasted = `{\n${'  "panel": 1,\n'.repeat(400)}}`;
+    const dataDir = await mkdtemp(join(tmpdir(), 'minimax-code-paste-data-'));
+    try {
+      const draft = new TuiComposerDraft({
+        workspaceDir: '/workspace',
+        resolveAttachment: vi.fn(),
+        attachmentsDataDir: dataDir,
+        insertTextAtCursor: (text) => editor.insertTextAtCursor(text),
+        append: vi.fn(),
+        onChanged: vi.fn(),
+      });
+      editor.onPaste = (text) => {
+        draft.pasteText(text);
+        return true;
+      };
+      const pasted = `{\n${'  "panel": 1,\n'.repeat(400)}}`;
 
-    editor.handleInput('Summarize ');
-    editor.handleInput(`\u001B[200~${pasted}\u001B[201~`);
-    await vi.waitFor(() => expect(draft.snapshot().attachments).toHaveLength(1));
-
-    expect(editor.getText()).toBe('Summarize [Pasted text #1 +402 lines] ');
-    expect(editor.getExpandedText()).not.toContain('"panel"');
-    expect(editor.getAttachmentPreview()?.label).toBe('[Pasted text #1 +402 lines]');
-
-    editor.handleInput('\x7f');
-    expect(editor.getText()).toBe('Summarize ');
-    expect(draft.snapshot().attachments).toEqual([]);
-
-    editor.handleInput('\x1f');
-    expect(editor.getText()).toContain('[Pasted text #1 +402 lines]');
-    expect(draft.snapshot().attachments).toHaveLength(1);
-    await draft.completeSubmission(draft.capture());
+      editor.handleInput('Summarize ');
+      editor.handleInput(`\u001B[200~${pasted}\u001B[201~`);
+      await vi.waitFor(() =>
+        expect(editor.getText()).toMatch(/^Summarize @~\/\.minimax\/attachments\/\d+\.txt $/u),
+      );
+      expect(draft.snapshot().attachments).toEqual([]);
+      const reference = editor.getText().match(/@~\/\.minimax\/attachments\/(\d+\.txt)/u)?.[1];
+      expect(reference).toBeDefined();
+      const saved = await readFile(join(dataDir, 'attachments', reference!), 'utf8');
+      expect(saved).toBe(pasted);
+    } finally {
+      await rm(dataDir, { recursive: true, force: true });
+    }
   });
 
   it('treats a large-paste marker as one atomic segment and restores its registry on undo', () => {

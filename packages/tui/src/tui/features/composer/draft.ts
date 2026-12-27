@@ -11,6 +11,10 @@ import {
 } from '../../../application/attachment-policy.js';
 import { tuiAttachmentLabel, type ResolveTuiAttachmentOptions } from './attachments.js';
 import type { TuiClipboardImageLease } from '../../../host/clipboard-image.js';
+import {
+  clipboardPasteInsertion,
+  type TuiClipboardPasteContent,
+} from '../../../host/clipboard-paste.js';
 
 export interface TuiComposerDraftSnapshot {
   readonly attachments: readonly TuiAttachment[];
@@ -65,6 +69,8 @@ export class TuiComposerDraft {
       clipboard?: ComposerDraftClipboard;
       readClipboardImage?: ClipboardImageReader;
       readClipboardText?: () => Promise<string | null>;
+      readClipboardPaste?: () => Promise<TuiClipboardPasteContent | undefined>;
+      attachmentsDataDir?: string;
       insertTextAtCursor?(text: string): void;
       /** False while the draft cannot carry attachments, such as a `!` shell command. */
       acceptsPastedTextAttachment?(): boolean;
@@ -187,7 +193,36 @@ export class TuiComposerDraft {
   }
 
   async pasteClipboard(): Promise<void> {
-    await this.clipboard.paste(this.pasteCallbacks());
+    if (!this.options.readClipboardPaste) {
+      await this.clipboard.paste(this.pasteCallbacks());
+      return;
+    }
+    this.options.onHint?.('Reading clipboard…');
+    try {
+      const content = await this.options.readClipboardPaste();
+      if (!content || this.options.isStopped?.()) return;
+      await this.pasteClipboardContent(content);
+    } catch (error) {
+      this.options.append(
+        `Couldn't paste from the clipboard: ${error instanceof Error ? error.message : String(error)}`,
+        'warning',
+      );
+    } finally {
+      this.options.onHint?.(undefined);
+      this.options.onRender?.();
+    }
+  }
+
+  /** Saves or inserts one already-read clipboard content at the cursor. */
+  async pasteClipboardContent(content: TuiClipboardPasteContent): Promise<void> {
+    const insertion = await clipboardPasteInsertion(content, {
+      ...(this.options.attachmentsDataDir
+        ? { dataDir: this.options.attachmentsDataDir }
+        : {}),
+    });
+    if (this.options.isStopped?.()) return;
+    this.options.insertTextAtCursor?.(insertion);
+    this.notifyChanged();
   }
 
   async pasteClipboardImageBytes(mimeType: string, bytes: Uint8Array): Promise<void> {
@@ -199,11 +234,31 @@ export class TuiComposerDraft {
   }
 
   pasteText(text: string): void {
-    const insert = (value: string) => {
-      this.options.insertTextAtCursor?.(value);
+    const oneLine = text.replace(/\r?\n$/u, '');
+    if (!/[\r\n]/u.test(oneLine)) {
+      this.options.insertTextAtCursor?.(oneLine);
       this.notifyChanged();
-    };
-    if (!this.pasteLongText(text, insert)) insert(text);
+      return;
+    }
+    void this.savePastedContent({ kind: 'text', text });
+  }
+
+  private async savePastedContent(content: TuiClipboardPasteContent): Promise<void> {
+    try {
+      const insertion = await clipboardPasteInsertion(content, {
+        ...(this.options.attachmentsDataDir
+          ? { dataDir: this.options.attachmentsDataDir }
+          : {}),
+      });
+      if (this.options.isStopped?.()) return;
+      this.options.insertTextAtCursor?.(insertion);
+      this.notifyChanged();
+    } catch (error) {
+      this.options.append(
+        `Couldn't save the pasted content: ${error instanceof Error ? error.message : String(error)}`,
+        'warning',
+      );
+    }
   }
 
   /**
@@ -213,27 +268,8 @@ export class TuiComposerDraft {
    * the text itself. If the file cannot be written the text goes to `insertInline`
    * so the paste is never lost.
    */
-  pasteLongText(text: string, insertInline: (text: string) => void): boolean {
-    if (text.length < MINIMAX_CODE_PASTED_TEXT_ATTACHMENT_THRESHOLD) return false;
-    if (!this.clipboard.attachPastedText) return false;
-    if (this.options.acceptsPastedTextAttachment?.() === false) return false;
-    const draftGeneration = this.draftGeneration;
-    void this.clipboard
-      .attachPastedText(text, (attachment) => {
-        if (draftGeneration !== this.draftGeneration || this.options.isStopped?.()) return false;
-        if (!this.canAddAttachment(attachment)) return false;
-        this.attachments = [...this.attachments, attachment];
-        this.notifyChanged();
-        return true;
-      })
-      .catch(() => {
-        if (draftGeneration !== this.draftGeneration || this.options.isStopped?.()) return;
-        this.options.append(
-          "Couldn't save the long paste as an attachment. It was kept in the message instead.",
-          'warning',
-        );
-        insertInline(text);
-      });
+  pasteLongText(text: string, _insertInline: (text: string) => void): boolean {
+    this.pasteText(text);
     return true;
   }
 

@@ -12,6 +12,7 @@ export interface TranscriptActivitySource {
   findVisibleError(error: string): { readonly turnId?: string } | undefined;
   latestSettledFailure(): { readonly turnId?: string } | undefined;
   hasConcreteTurnActivity(turnId: string): boolean;
+  hasUserTurn?(): boolean;
   /** Start of the latest still-open `toolName` call in a Turn; undefined once none is open. */
   runningToolStartedAt(turnId: string, toolName: string): number | undefined;
 }

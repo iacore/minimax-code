@@ -118,6 +118,7 @@ function createHarness(
   const scrollByPage = vi.fn();
   const toggleFullView = vi.fn(() => true);
   const composerDraft = {
+    pasteText: vi.fn(),
     snapshot: vi.fn(() => ({
       attachments: draft.attachments,
     })),
@@ -220,61 +221,13 @@ function createHarness(
 }
 
 describe("TuiInputFlow steer Draft handling", () => {
-  it.skipIf(process.platform === "win32")(
-    "attaches a pasted screenshot with escaped spaces without changing draft text",
-    async () => {
-      const workspaceDir = await mkdtemp(join(tmpdir(), "minimax-code-paste-"));
-      const imagePath = join(
-        workspaceDir,
-        "Screen shots",
-        "Screenshot 2026-09-17 at 18.03.36.png",
-      );
-      const png = Buffer.from(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jGZkAAAAASUVORK5CYII=",
-        "base64",
-      );
-      try {
-        await mkdir(dirname(imagePath));
-        await writeFile(imagePath, png);
-        const placeholders = vi.fn();
-        const draft = new TuiComposerDraft({
-          workspaceDir,
-          resolveAttachment: resolveTuiAttachment,
-          append: vi.fn(),
-          onChanged: vi.fn(),
-          onAttachmentPlaceholdersChanged: placeholders,
-        });
-        const harness = createHarness("Describe this image", {
-          attachments: [],
-        });
-        harness.composerDraft.queueAttachment.mockImplementation(
-          draft.queueAttachment.bind(draft),
-        );
-        const onPaste = harness.editor.onPaste as
-          | ((text: string) => boolean)
-          | undefined;
-
-        expect(onPaste?.(imagePath.replaceAll(" ", "\\ "))).toBe(true);
-        await vi.waitFor(() =>
-          expect(draft.snapshot().attachments).toEqual([
-            {
-              type: "image",
-              filePath: imagePath,
-              fileName: "Screenshot 2026-09-17 at 18.03.36.png",
-              mimeType: "image/png",
-              sizeBytes: png.length,
-            },
-          ]),
-        );
-        expect(placeholders).toHaveBeenLastCalledWith([
-          { id: imagePath, label: "[Image #1]" },
-        ]);
-        expect(harness.editor.getText()).toBe("Describe this image");
-      } finally {
-        await rm(workspaceDir, { recursive: true, force: true });
-      }
-    },
-  );
+  it("inserts a one-line terminal paste verbatim without creating an attachment", () => {
+    const harness = createHarness("Describe this image", { attachments: [] });
+    const onPaste = harness.editor.onPaste as ((text: string) => boolean) | undefined;
+    expect(onPaste?.("figures/reference.png")).toBe(true);
+    expect(harness.composerDraft.pasteText).toHaveBeenCalledWith("figures/reference.png");
+    expect(harness.composerDraft.queueAttachment).not.toHaveBeenCalled();
+  });
 
   it("submits the offered Codex session on Ctrl+U and consumes the one-shot hint", async () => {
     const session = {
@@ -357,33 +310,9 @@ describe("TuiInputFlow steer Draft handling", () => {
     expect(harness.dismissRecentCodexSession).toHaveBeenCalledOnce();
     expect(harness.inputListener?.("\x15")).toBeUndefined();
   });
-  it("turns a selected image @ mention into a structured attachment", async () => {
+  it("leaves @ mentions as plain references instead of structured attachments", () => {
     const harness = createHarness("", { attachments: [] }, false, false, false);
-    const onAutocompleteSelect = harness.editor.onAutocompleteSelect as
-      | ((
-          suggestions: {
-            prefix: string;
-            items: { value: string; label: string }[];
-          },
-          item: { value: string; label: string },
-        ) => void)
-      | undefined;
-    const item = {
-      value: '@"figures/reference overview.png"',
-      label: "reference overview.png",
-    };
-
-    onAutocompleteSelect?.({ prefix: "@ref", items: [item] }, item);
-
-    expect(harness.trackAutocompleteSelect).toHaveBeenCalledWith(
-      { prefix: "@ref", items: [item] },
-      item,
-    );
-    await vi.waitFor(() =>
-      expect(harness.composerDraft.queueAttachment).toHaveBeenCalledWith(
-        '"figures/reference overview.png"',
-      ),
-    );
+    expect(harness.composerDraft.queueAttachment).not.toHaveBeenCalled();
   });
 
   it("does not attach a selected @ directory completion", () => {

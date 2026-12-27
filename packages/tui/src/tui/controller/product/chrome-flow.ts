@@ -227,7 +227,7 @@ export class TuiChromeFlow {
       ...(promptSuggestion ? { promptSuggestion: promptSuggestion.text } : {}),
       placeholderText: composerText('placeholder'),
       continuePlaceholder: composerText('continuePlaceholder'),
-      hasUserTurn: this.options.transcript.hasUserTurn(),
+      hasUserTurn: this.options.transcript.hasUserTurn?.() === true,
     });
     const agentCounts = this.options.agentCounts?.();
     const backgroundTasks = this.options.backgroundTaskCount?.();

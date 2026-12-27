@@ -1,5 +1,6 @@
 import type { CreateTuiAppOptions } from '../types/tui-app.js';
 import { readTuiClipboardText } from '../host/clipboard-text.js';
+import type { TuiClipboardPasteContent } from '../host/clipboard-paste.js';
 import { TuiClipboardImageError } from '../host/clipboard-image.js';
 import type { TuiChatController } from './controller/chat-controller.js';
 import type { TuiChromeFlow } from './controller/product/chrome-flow.js';
@@ -27,6 +28,7 @@ interface TuiGoalCompositionOptions {
   readonly requestRender: () => void;
   readonly editAttachmentPlaceholders?: () => readonly EditorAttachmentPlaceholder[];
   readonly editAttachmentCount?: () => number;
+  readonly readClipboardPaste?: () => Promise<TuiClipboardPasteContent | undefined>;
 }
 
 /** Keeps Composer attachment ownership and Goal assembly outside the app composition root. */
@@ -77,6 +79,10 @@ export function createTuiGoalComposition(options: TuiGoalCompositionOptions): {
         }
       : {}),
     readClipboardText: options.app.readClipboardText ?? readTuiClipboardText,
+    ...(options.readClipboardPaste ?? options.app.readClipboardPaste
+      ? { readClipboardPaste: options.readClipboardPaste ?? options.app.readClipboardPaste! }
+      : {}),
+    ...(options.app.dataDir ? { attachmentsDataDir: options.app.dataDir } : {}),
     insertTextAtCursor: (text) => options.editor.insertTextAtCursor(text),
     acceptsPastedTextAttachment: () => !parseTuiBashInput(options.editor.getText()),
     ...(options.app.dataDir ? { draftRecoveryDataDir: options.app.dataDir } : {}),

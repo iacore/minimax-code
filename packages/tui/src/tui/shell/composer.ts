@@ -41,7 +41,6 @@ export interface TuiComposerState {
 }
 
 export interface TuiComposerOptions {
-  readonly imagePreview?: Component;
   readonly supportsShiftEnter?: () => boolean;
   readonly showTips?: boolean;
   readonly now?: () => number;
@@ -77,7 +76,6 @@ export class TuiComposer implements Component {
 
   invalidate(): void {
     this.editor.invalidate();
-    this.options.imagePreview?.invalidate();
   }
 
   render(width: number): string[] {
@@ -146,7 +144,6 @@ export class TuiComposer implements Component {
     });
     const contextLabel = this.state.contextLabel?.trim();
     return [
-      ...(this.options.imagePreview?.render(safeWidth) ?? []),
       ...rendered,
       ...renderedBody,
       ...(contextLabel

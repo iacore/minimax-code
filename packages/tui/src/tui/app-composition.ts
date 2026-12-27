@@ -8,7 +8,6 @@
  * reader ergonomics, not because the factories share lifecycle.
  */
 
-import { TuiComposerImagePreview } from './features/composer/image-preview.js';
 import { createTuiExternalTargetOpener } from '../host/open-external.js';
 import { readTuiClipboardText, writeTuiClipboardText } from '../host/clipboard-text.js';
 import { formatTuiActionFailure } from '../user-facing-failure.js';
@@ -368,11 +367,6 @@ export function createTuiApplicationWidgets(options: {
       keybindings: options.app.keybindings,
     },
   );
-  const imagePreview = new TuiComposerImagePreview({
-    editor: options.editor,
-    terminalRows: () => options.terminal.rows,
-    requestRender: options.requestRender,
-  });
   const composer = new TuiComposer(
     options.editor,
     {
@@ -380,7 +374,6 @@ export function createTuiApplicationWidgets(options: {
       surface: 'welcome',
     },
     {
-      imagePreview,
       supportsShiftEnter: () => options.terminal.kittyProtocolActive,
       showTips: options.app.showTips,
       tips: availableTuiTips({
@@ -403,7 +396,6 @@ export function createTuiApplicationWidgets(options: {
     followUp,
     goal,
     tasks,
-    imagePreview,
   };
 }
 

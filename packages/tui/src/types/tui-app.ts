@@ -19,6 +19,7 @@ import type { Editor } from '../tui/widgets/editor/editor.js';
 import type { TuiCustomStatusLineConfig } from '../host/custom-status-command.js';
 import type { EditTuiDraftInExternalEditor } from '../host/external-editor.js';
 import type { TuiTextClipboardReader, TuiTextClipboardWriter } from '../host/clipboard-text.js';
+import type { TuiClipboardPasteContent } from '../host/clipboard-paste.js';
 import type { TuiExternalTargetOpener } from '../host/open-external.js';
 import type { TuiTranscriptExporter } from '../host/transcript-export.js';
 import type { McodeBusinessTelemetry } from '../analytics/business-telemetry.js';
@@ -56,6 +57,7 @@ export interface CreateTuiAppOptions extends TuiUpdateOptions {
     options: ResolveTuiAttachmentOptions,
   ) => Promise<TuiAttachment>;
   readClipboardImage?: ClipboardImageReader;
+  readClipboardPaste?: () => Promise<TuiClipboardPasteContent | undefined>;
   commandContributions?: readonly TuiCommandContribution[];
   defaultAgentName?: string;
   /**

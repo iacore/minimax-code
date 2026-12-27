@@ -52,6 +52,8 @@ import { resolveTuiProductFeatures } from './product-features.js';
 import { createTuiTranscriptExporter } from '../host/transcript-export.js';
 import type { CreateTuiAppOptions, TuiApp, TuiStopOptions } from '../types/tui-app.js';
 import { createTuiGoalComposition } from './goal-composition.js';
+import { readTuiClipboardPaste } from '../host/clipboard-paste.js';
+import { readTuiClipboardText } from '../host/clipboard-text.js';
 import type { TuiGoalFlow } from './controller/product/goal-flow.js';
 import { createTuiSessionLifecycleBridge } from './controller/session-lifecycle-bridge.js';
 import { parseTuiStatusLineItems as parseStatusItems } from './shell/status-line-items.js';
@@ -271,9 +273,22 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     onChanged: updateChromeAndRequestRender,
     hasLiveRun,
   });
+  const readClipboardPaste =
+    options.readClipboardPaste ??
+    (() =>
+      readTuiClipboardPaste({
+        ...(terminal.readKittyClipboard
+          ? {
+              readKittyClipboard: (mimeTypes, readOptions) =>
+                terminal.readKittyClipboard!(mimeTypes, readOptions),
+            }
+          : {}),
+        readFallbackText: options.readClipboardText ?? readTuiClipboardText,
+      }));
   const goalComposition = createTuiGoalComposition({
     editAttachmentPlaceholders: () => sessionMutationFlow.retainedEditAttachments(),
     editAttachmentCount: () => sessionMutationFlow.editAttachmentCount(),
+    readClipboardPaste,
     app: options,
     controller,
     banner: goal,
@@ -312,17 +327,17 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
         }
         const image = results.find((result) => result.mimeType.startsWith('image/'));
         if (image) {
-          await composerDraft.pasteClipboardImageBytes(image.mimeType, image.data);
+          await composerDraft.pasteClipboardContent({
+            kind: 'image',
+            mimeType: image.mimeType,
+            data: image.data,
+          });
         }
       } catch {
         await composerDraft.pasteClipboard();
       }
     })();
   });
-  widgets.imagePreview.setAttachmentSource(() => [
-    ...sessionMutationFlow.retainedEditAttachments(),
-    ...composerDraft.snapshot().attachments,
-  ]);
   shouldResumeDraftAfterLogin = () =>
     options.resumeDraftAfterLogin === true &&
     (editor.getExpandedText().length > 0 || composerDraft.snapshot().attachments.length > 0);
@@ -1099,8 +1114,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     updateFlow.stop();
     themeController.dispose();
     activity.dispose();
-    widgets.imagePreview.dispose();
-    renderer.prepareTranscriptExit();
+      renderer.prepareTranscriptExit();
     draftStopPromise ??= draftLifecycle?.stop() ?? Promise.resolve();
     disposeComponents(surfaceHost, editor, transcriptView, status, goal);
     if (stopOptions.abortActiveTurn !== false) {
