@@ -501,6 +501,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
   // Turns whose prompt was already returned to the composer by the abort
   // restore; keys are runtime turn ids, unique for the app's lifetime.
   const restoredAbortTurnIds = new Set<string>();
+  const interruptedTurnKeys = new Set<string>();
   abortLiveTurn = createTuiAbortLiveTurn({
     controller,
     runProjection,
@@ -522,6 +523,9 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     // Abort hints must remain synchronous and use the currently rendered snapshot.
     activeDelegatedAgentCount: () => delegationFlow.agentCounts().active,
     observability: options.observability,
+    onTurnInterrupted: ({ turnId, sessionId }) => {
+      interruptedTurnKeys.add(`${sessionId ?? controller.snapshot().session?.sessionId ?? ''}:${turnId}`);
+    },
     onLiveTurnAborted: ({ turnId }) => {
       // Return the aborted prompt to the composer only when the turn produced
       // no user-visible output: any assistant text, tool call, or steer
@@ -895,6 +899,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     queueEnabled: productFeatures.queue,
     observability: options.observability,
     incidentReporter: options.incidentReporter,
+    isTurnInterrupted: (sessionId, turnId) => interruptedTurnKeys.has(`${sessionId}:${turnId}`),
     notify: (kind, key) => {
       terminalNotifications.notifyOnce(
         kind,

@@ -160,13 +160,30 @@ export class TuiTerminalNotifications {
   }
 }
 
-export function shouldNotifyMcodeTurnComplete(input: {
+export interface TuiQuiescenceInput {
   readonly queuedCount: number;
   /** Pending Remind (queued follow-up) items; a Remind runs at quiescence, so quiescence is not reached yet. */
   readonly pendingReminders?: number;
   readonly hasActiveRun: boolean;
-}): boolean {
-  return input.queuedCount === 0 && (input.pendingReminders ?? 0) === 0 && !input.hasActiveRun;
+  /** Active running tasks; quiescence means none are running. */
+  readonly activeRunningTasks?: number;
+  /** True after Escape interrupted the last Turn; an interrupted Turn is not quiescence. */
+  readonly interrupted?: boolean;
+}
+
+/** Quiescence: no active running task, no queued work, and no Escape interruption. */
+export function isTuiQuiescent(input: TuiQuiescenceInput): boolean {
+  return (
+    input.interrupted !== true &&
+    (input.activeRunningTasks ?? 0) === 0 &&
+    input.queuedCount === 0 &&
+    (input.pendingReminders ?? 0) === 0 &&
+    !input.hasActiveRun
+  );
+}
+
+export function shouldNotifyMcodeTurnComplete(input: TuiQuiescenceInput): boolean {
+  return isTuiQuiescent(input);
 }
 
 export function buildTuiTerminalNotificationSequences(

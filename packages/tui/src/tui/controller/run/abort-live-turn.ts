@@ -52,6 +52,8 @@ export function createTuiAbortLiveTurn(options: {
    * the caller owns cross-attempt dedupe.
    */
   onLiveTurnAborted?: (info: { turnId: string; sessionId?: string }) => void;
+  /** Escape interrupted this Turn; the harness must not treat it as quiescence. */
+  onTurnInterrupted?: (info: { turnId: string; sessionId?: string }) => void;
 }): () => Promise<boolean> {
   return async () => {
     const snapshot = options.controller.snapshot();
@@ -141,6 +143,9 @@ export function createTuiAbortLiveTurn(options: {
       if (abortedRoot && settledInTime && options.onLiveTurnAborted) {
         fireRestore(options, { turnId, sessionId: session?.sessionId });
       }
+      if (abortedRoot) {
+        options.onTurnInterrupted?.({ turnId, ...(session?.sessionId ? { sessionId: session.sessionId } : {}) });
+      }
       return delegatedStopped || abortedRoot;
     }
     const runtimeTurnId = options.latestRuntimeTurnId();
@@ -187,6 +192,9 @@ export function createTuiAbortLiveTurn(options: {
       // response, and late cells would otherwise defeat the gate.
       if (rootStopped && settled && options.onLiveTurnAborted) {
         fireRestore(options, { turnId: runtimeTurnId, sessionId });
+      }
+      if (rootStopped) {
+        options.onTurnInterrupted?.({ turnId: runtimeTurnId, sessionId });
       }
       return rootStopped || delegatedStopped;
     } catch (error) {

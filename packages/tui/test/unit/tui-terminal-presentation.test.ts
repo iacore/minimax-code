@@ -4,6 +4,7 @@ import { createObservedTerminal } from '../../src/tui/platform/observed-terminal
 import { detectTerminalCapabilities } from '../../src/tui/platform/terminal-capabilities.js';
 import {
   buildTuiTerminalNotificationSequences,
+  isTuiQuiescent,
   shouldNotifyMcodeTurnComplete,
   TuiTerminalNotifications,
 } from '../../src/tui/platform/terminal-notifications.js';
@@ -317,5 +318,17 @@ describe('terminal notification policy and transport', () => {
     notifications.dispose();
     expect(notifications.notifyOnce('turn-failed', 'late')).toBe(false);
     expect(executeFile).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("TUI quiescence", () => {
+  it("is quiescent only with no running task, queue or interruption", () => {
+    const base = { queuedCount: 0, hasActiveRun: false };
+    expect(isTuiQuiescent(base)).toBe(true);
+    expect(isTuiQuiescent({ ...base, activeRunningTasks: 1 })).toBe(false);
+    expect(isTuiQuiescent({ ...base, queuedCount: 1 })).toBe(false);
+    expect(isTuiQuiescent({ ...base, pendingReminders: 1 })).toBe(false);
+    expect(isTuiQuiescent({ ...base, hasActiveRun: true })).toBe(false);
+    expect(isTuiQuiescent({ ...base, interrupted: true })).toBe(false);
   });
 });

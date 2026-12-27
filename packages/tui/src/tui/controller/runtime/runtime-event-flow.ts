@@ -105,6 +105,8 @@ export interface TuiRuntimeEventFlowOptions {
   /** Interval for the stale-run safety net; `0` disables the timer. */
   readonly staleRunCheckIntervalMs?: number;
   readonly notify?: (kind: TuiTerminalNotificationKind, key: string) => void;
+  /** True when Escape interrupted this Turn; such a Turn is not quiescence. */
+  readonly isTurnInterrupted?: (sessionId: string, turnId: string) => boolean;
 }
 
 export class TuiRuntimeEventFlow {
@@ -1273,6 +1275,7 @@ export class TuiRuntimeEventFlow {
         .filter((item) => isPendingQueueStatus(item.status))
         .map((item) => item.itemId),
     ).size;
+    if (this.options.isTurnInterrupted?.(sessionId, event.turnId) === true) return;
     if (!shouldNotifyMcodeTurnComplete({ queuedCount, pendingReminders, hasActiveRun })) return;
     this.options.pendingCompact?.runPendingCompactIfQuiescent();
     this.options.notify('turn-complete', `turn-complete:${sessionId}:${event.turnId}`);
