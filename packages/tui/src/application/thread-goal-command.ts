@@ -17,13 +17,14 @@ export type TuiThreadGoalCommandIntent =
   | { kind: 'error'; message: string };
 
 /**
- * Objective a bare `/goal` starts: Latin "compleo, extat" — "I complete;
- * it exists" (two clauses, each verb agreeing with its own subject).
+ * Objective a bare `/goal` starts: Latin "compleo exstantia" — "I complete
+ * the outstanding (tasks)": *compleo* (1st sg., I complete) governs the
+ * substantivized participle *exstantia* (neuter pl., the things standing out).
  */
-export const TUI_THREAD_GOAL_DEFAULT_OBJECTIVE = 'compleo, extat';
+export const TUI_THREAD_GOAL_DEFAULT_OBJECTIVE = 'compleo exstantia';
 
 export const TUI_THREAD_GOAL_COMMAND_HELP =
-  '/goal: start the default Goal ("compleo, extat").\n' +
+  '/goal: start the default Goal ("compleo exstantia" — complete the outstanding tasks).\n' +
   '/goal view: show the current Goal and its latest status.\n' +
   '/goal <objective>: set a persistent objective the agent will pursue across turns.\n' +
   '/goal <objective> budget=50K: set objective and token budget in one shot.\n' +
