@@ -422,7 +422,7 @@ describe('session stop cascade boundary', () => {
 
 describe('session stop cascade boundary after release', () => {
   it(
-    "A3: leaves the next Turn's background work alone when the stopped Turn released during the Goal pause",
+    "A3: leaves the next Turn's background work alone when the stopped Turn released while the stop was still being accepted",
     async () => {
       dataDir = await mkdtemp(join(tmpdir(), 'stop-cascade-a3-'));
       await mkdir(join(dataDir, 'workspace'), { recursive: true });
@@ -439,30 +439,38 @@ describe('session stop cascade boundary after release', () => {
           oldTaskId.resolve(await startBackgroundBash(input, 'sleep 600'));
           await awaitAbort(input);
         },
-        // Turn 2: the user's next message, admitted while the stop still pauses the Goal.
+        // Turn 2: the user's next message, admitted while the stop is still being accepted.
         async (input) => {
           newTaskId.resolve(
             await startBackgroundBash(input, `echo $$ > ${JSON.stringify(newPidFile)}; sleep 600`),
           );
         },
       ];
-      // The stop pauses the Goal (a storage write) after the abort was accepted.
-      // Hold that pause open: the stopped Turn releases and the next Turn starts
-      // before the stop request returns, exactly the window the boundary must close.
-      const goalPauseEntered = deferred<void>();
-      const goalPauseGate = deferred<void>();
-      vi.spyOn(liveHost.apiHost.threadGoal, 'pauseActiveGoalForAbort').mockImplementation(
-        async () => {
-          goalPauseEntered.resolve();
-          await goalPauseGate.promise;
-        },
-      );
+      // Hold the stop's scope lookup open: the stopped Turn releases and the next
+      // Turn starts before the stop request returns, exactly the window the
+      // boundary must close. The stop never pauses the Goal.
+      const scopeLookupEntered = deferred<void>();
+      const scopeLookupGate = deferred<void>();
+      let ownerSessionId = '';
+      let holdOwnerScopeLookup = true;
+      const originalGetSessionById = liveHost.apiHost.getSessionById.bind(liveHost.apiHost);
+      const getSessionById = vi
+        .spyOn(liveHost.apiHost, 'getSessionById')
+        .mockImplementation(async (sessionId) => {
+          if (holdOwnerScopeLookup && sessionId === ownerSessionId) {
+            holdOwnerScopeLookup = false;
+            scopeLookupEntered.resolve();
+            await scopeLookupGate.promise;
+          }
+          return originalGetSessionById(sessionId);
+        });
       try {
         const owner = await conversation.lifecycle.createSession({
           agentName: 'mavis',
           workspaceDir: join(dataDir, 'workspace'),
           sessionType: 'root',
         });
+        ownerSessionId = owner.sessionId;
         const stopped = await conversation.ingress.submit({
           sessionId: owner.sessionId,
           source: 'api',
@@ -472,7 +480,7 @@ describe('session stop cascade boundary after release', () => {
         const oldId = await oldTaskId.promise;
 
         const stopping = conversation.ingress.abort(owner.sessionId, 'user_stop');
-        await goalPauseEntered.promise;
+        await scopeLookupEntered.promise;
         // `completion` settles only after the controller released the stopped Turn.
         await stopped.completion.catch(() => undefined);
         const next = await conversation.ingress.submit({
@@ -488,7 +496,7 @@ describe('session stop cascade boundary after release', () => {
           interval: 100,
         });
 
-        goalPauseGate.resolve();
+        scopeLookupGate.resolve();
         await expect(stopping).resolves.toBe(true);
 
         // The stopped Turn's own work is canceled as usual...
@@ -501,7 +509,8 @@ describe('session stop cascade boundary after release', () => {
         });
         expect(isProcessAlive(pid)).toBe(true);
       } finally {
-        goalPauseGate.resolve();
+        scopeLookupGate.resolve();
+        getSessionById.mockRestore();
       }
     },
     HOST_TEST_TIMEOUT_MS,
@@ -719,9 +728,22 @@ describe('session stop cascade final delivery admission: open window', () => {
       const taskId = deferred<string>();
       const deliveryEntered = deferred();
       const releaseDelivery = deferred();
-      const goalPauseEntered = deferred();
-      const releaseGoalPause = deferred();
+      const scopeLookupEntered = deferred();
+      const releaseScopeLookup = deferred();
       const schedulerRetried = deferred();
+      let ownerSessionId = '';
+      let holdOwnerScopeLookup = false;
+      const originalGetSessionById = liveHost.apiHost.getSessionById.bind(liveHost.apiHost);
+      const getSessionById = vi
+        .spyOn(liveHost.apiHost, 'getSessionById')
+        .mockImplementation(async (sessionId) => {
+          if (holdOwnerScopeLookup && sessionId === ownerSessionId) {
+            holdOwnerScopeLookup = false;
+            scopeLookupEntered.resolve();
+            await releaseScopeLookup.promise;
+          }
+          return originalGetSessionById(sessionId);
+        });
       const info = vi.spyOn(logger, 'info');
       const originalSteer = conversation.ingress.steer.bind(conversation.ingress);
       const steer = vi.spyOn(conversation.ingress, 'steer').mockImplementation(async (input) => {
@@ -743,12 +765,6 @@ describe('session stop cascade final delivery admission: open window', () => {
           return task;
         },
       );
-      const pauseGoal = vi
-        .spyOn(liveHost.apiHost.threadGoal, 'pauseActiveGoalForAbort')
-        .mockImplementation(async () => {
-          goalPauseEntered.resolve();
-          await releaseGoalPause.promise;
-        });
       harness.scripts = [
         async (input) => {
           taskId.resolve(await startBackgroundBash(input, 'echo terminal'));
@@ -760,6 +776,7 @@ describe('session stop cascade final delivery admission: open window', () => {
           workspaceDir: join(dataDir, 'workspace'),
           sessionType: 'root',
         });
+        ownerSessionId = owner.sessionId;
         const first = await conversation.ingress.submit({
           sessionId: owner.sessionId,
           source: 'api',
@@ -770,8 +787,9 @@ describe('session stop cascade final delivery admission: open window', () => {
         stoppedTaskId = await taskId.promise;
         await deliveryEntered.promise;
 
+        holdOwnerScopeLookup = true;
         const stopping = conversation.ingress.abort(owner.sessionId, 'user_stop');
-        await goalPauseEntered.promise;
+        await scopeLookupEntered.promise;
         releaseDelivery.resolve();
         await vi.waitFor(() =>
           expect(info).toHaveBeenCalledWith(
@@ -783,7 +801,7 @@ describe('session stop cascade final delivery admission: open window', () => {
             expect.any(String),
           ),
         );
-        releaseGoalPause.resolve();
+        releaseScopeLookup.resolve();
         await expect(stopping).resolves.toBe(false);
         await vi.waitFor(() =>
           expect(info).toHaveBeenCalledWith(
@@ -819,10 +837,10 @@ describe('session stop cascade final delivery admission: open window', () => {
         ).toEqual([]);
       } finally {
         releaseDelivery.resolve();
-        releaseGoalPause.resolve();
+        releaseScopeLookup.resolve();
         steer.mockRestore();
         get.mockRestore();
-        pauseGoal.mockRestore();
+        getSessionById.mockRestore();
         info.mockRestore();
       }
     },
@@ -1288,7 +1306,7 @@ describe('session stop cascade switches: subagents only', () => {
 
 describe('session stop cascade switches: both off', () => {
   it(
-    'G3: with both switches off leaves all background work running and still pauses the Goal',
+    'G3: with both switches off leaves all background work running and never pauses the Goal',
     async () => {
       dataDir = await mkdtemp(join(tmpdir(), 'stop-cascade-g3-'));
       await mkdir(join(dataDir, 'workspace'), { recursive: true });
@@ -1335,10 +1353,9 @@ describe('session stop cascade switches: both off', () => {
       await writeStopConfig(dataDir, { stopSubAgent: false, stopAsyncBash: false });
       await conversation.ingress.abort(owner.sessionId, 'user_stop');
 
-      // Nothing ran at the time (not-running), so this pause can only come from the
-      // stop's own accept: the cascade is off, the Goal pause is not.
-      await vi.waitFor(() => expect(goalPause).toHaveBeenCalledWith(owner.sessionId));
+      // A stop never pauses the Goal: only `/goal pause` or the model can.
       await new Promise((resolve) => setTimeout(resolve, 2_000));
+      expect(goalPause).not.toHaveBeenCalled();
       await expect(liveHost.apiHost.backgroundTaskService.get(bashId)).resolves.toMatchObject({
         status: 'running',
       });
