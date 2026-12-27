@@ -58,6 +58,7 @@ Read `skill:bun` and prefer Bun-bundled technology — for example, use `bun tes
 
 - Work on the current branch; `custom` is the working branch. Do not cut feature branches.
 - Commit often: make small, coherent commits as each unit of work lands instead of batching large changes; keep the working tree clean between commits.
+- `bun run verify` MUST pass before every push to remote.
 - Push only to `fork` (`https://github.com/iacore/minimax-code.git`): `git push fork custom`. `origin` is fetch-only; never push to `origin`, `main`, or `upstream-main`.
 - No pull requests: local verification is the gate.
 - Never commit account data, sessions, logs, credentials, or real user content; use temporary data directories and synthetic inputs. `bin/` and `dist/` are gitignored.
