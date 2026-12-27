@@ -263,8 +263,8 @@ function isCanonicalCustomMessage(message: object, timestamp: unknown): boolean 
 
 function isPluginHookContext(message: object, timestamp: unknown): boolean {
   const content = Reflect.get(message, 'content');
-  const prefix = '<plugin-hook-context>\n';
-  const suffix = '\n</plugin-hook-context>';
+  const prefix = '<section is="plugin-hook-context">\n';
+  const suffix = '\n</section>';
   return (
     Reflect.get(message, 'customType') === 'plugin_hook_context' &&
     Reflect.get(message, 'display') === false &&

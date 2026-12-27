@@ -33,7 +33,7 @@ export function buildSlashSkillReminder(
         'Treat this as an explicit request to use that skill, not as plain slash-command text.',
         '',
         `Before responding, call the \`skill\` tool with \`name: "${name}"\` to load the full SKILL.md instructions, then follow that skill exactly.`,
-        'Do NOT respond based on the description in `<available_skills>` alone — the description only summarizes when to use it; the SKILL.md contains the actual workflow, constraints, and required outputs.',
+        'Do NOT respond based on the description in `<section is="available_skills">` alone — the description only summarizes when to use it; the SKILL.md contains the actual workflow, constraints, and required outputs.',
         '',
         "If after loading the skill you genuinely need clarification, ask AFTER you've read the skill, not before.",
         '</output>',

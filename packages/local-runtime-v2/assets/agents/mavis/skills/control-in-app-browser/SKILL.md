@@ -105,7 +105,7 @@ use it unless the user asks for a different browser.
 When the task needs only data that a purpose-built skill, connector, API, or CLI can return without
 opening the page, route it there first:
 
-1. Check `<available_skills>` for an applicable purpose-built skill, connector, API, or CLI. When a
+1. Check `<section is="available_skills">` for an applicable purpose-built skill, connector, API, or CLI. When a
    clearly applicable skill is listed, load it with the `skill` tool before choosing Browser.
 2. When `tool_search` is available, query deferred integration tools for that operation. Merely
    scanning visible tools or reading this Browser skill does not replace the search.

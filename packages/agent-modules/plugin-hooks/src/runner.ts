@@ -1559,7 +1559,7 @@ export function composePluginHookToolResultContent<T>(
   if (context) {
     content.push({
       type: 'text',
-      text: `<plugin-hook-context>\n${context}\n</plugin-hook-context>`,
+      text: `<section is="plugin-hook-context">\n${context}\n</section>`,
     });
   }
   return content;

@@ -133,7 +133,7 @@ function batchDeliveryIdentity(taskIds: readonly string[]): string {
 
 export function buildBackgroundTaskDeliveryPrompt(tasks: readonly BackgroundTask[]): string {
   return [
-    '<background-task-finished>',
+    '<section is="background-task-finished">',
     'Local background tasks have finished in this conversation.',
     ...tasks.map((task) => {
       const description = task.description
@@ -144,7 +144,7 @@ export function buildBackgroundTaskDeliveryPrompt(tasks: readonly BackgroundTask
     }),
     'Use task_output with each task_id to read the results, then report the relevant results to the user as a normal assistant reply in this conversation.',
     'Do not mention this internal notice unless it is necessary to explain the results.',
-    '</background-task-finished>',
+    '</section>',
   ].join('\n');
 }
 

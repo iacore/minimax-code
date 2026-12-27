@@ -14,7 +14,7 @@ export interface SkillSnapshotEntry {
 /** Skills by `normalizeSkillUsageKey(name)`. */
 export type SkillSnapshot = ReadonlyMap<string, SkillSnapshotEntry>;
 
-/** How a Skill differs from what `<available_skills>` shows; Skills as shown have none. */
+/** How a Skill differs from what `<section is="available_skills">` shows; Skills as shown have none. */
 export type SkillDeviationStatus = 'added' | 'removed' | 'changed';
 
 export interface SkillDeviation {

@@ -437,7 +437,7 @@ function appendPluginHookContext(
   if (!additionalContext) return message;
   return {
     ...message,
-    text: `${message.text}\n\n<plugin-hook-context>\n${additionalContext}\n</plugin-hook-context>`,
+    text: `${message.text}\n\n<section is="plugin-hook-context">\n${additionalContext}\n</section>`,
   };
 }
 

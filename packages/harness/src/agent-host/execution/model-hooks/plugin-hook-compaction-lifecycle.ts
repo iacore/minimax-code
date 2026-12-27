@@ -78,7 +78,7 @@ async function finishAutomaticPluginCompaction(
     ? {
         role: 'custom',
         customType: 'plugin_hook_context',
-        content: `<plugin-hook-context>\n${context}\n</plugin-hook-context>`,
+        content: `<section is="plugin-hook-context">\n${context}\n</section>`,
         display: false,
         timestamp: Date.now(),
       }

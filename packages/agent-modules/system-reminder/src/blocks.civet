@@ -58,7 +58,7 @@ export function buildAgentContextBlock(env, opts)
   const sessionRole = env.parentSessionId ? 'branch' : 'root'
   const displayName = env.displayName ?? env.agentName
   const isCloud = env.scene === 'cloud'
-  const lines = ['<agent-context>']
+  const lines = ['<section is="agent-context">']
   let identityLine
   if isDefaultLocalAgentDisplayName(env)
     identityLine = '  assistant: MiniMax Code  # public identity'
@@ -129,7 +129,7 @@ export function buildAgentContextBlock(env, opts)
         '  teamDiscovery: peers and agents are NOT inlined. Load skill `mavis-session` to list peer sessions; load skill `mavis-agent` to list available agents.',
       )
 
-  lines.push('</agent-context>')
+  lines.push('</section>')
   lines.join('\n')
 
 /** Slim agent-context for subsequent messages — only dynamic/critical fields. */
@@ -137,7 +137,7 @@ export function buildSlimAgentContextBlock(env)
   const sessionRole = env.parentSessionId ? 'branch' : 'root'
   const displayName = env.displayName ?? env.agentName
   const isCloud = env.scene === 'cloud'
-  const lines = ['<agent-context>']
+  const lines = ['<section is="agent-context">']
   let identityLine
   if isDefaultLocalAgentDisplayName(env)
     identityLine = '  assistant: MiniMax Code  # public identity'
@@ -163,10 +163,10 @@ export function buildSlimAgentContextBlock(env)
     if env.region
       lines.push(`  region: ${env.region}`)
   addBrowserBridgeContextLines(lines, env.browserBridge)
-  lines.push('</agent-context>')
+  lines.push('</section>')
   lines.join('\n')
 
-/** `<agent-context>` line of a task child whose result the runtime delivers to the parent. */
+/** `<section is="agent-context">` line of a task child whose result the runtime delivers to the parent. */
 export const RUNTIME_MANAGED_RESULT_DELIVERY_LINE = '  resultDelivery: runtime-managed. Return your result normally; the runtime delivers it through whichever path opened this Turn — the task result, the session send completion, or a task_append result the owner reads with task_output. Do not send a separate message to the parent session.'
 
 function buildParentResultDeliveryLine(env, isCloud)
@@ -486,7 +486,7 @@ export function buildInboundMetaBlock(meta)
       lines.push(`- **${key}**: ${rendered}`)
   lines.join('\n')
 
-/** Build an <available_skills> block listing agent skills. */
+/** Build an <section is="available_skills"> block listing agent skills. */
 export function buildSkillsBlock(skills)
   const entries = []
   for s of skills
@@ -496,7 +496,7 @@ export function buildSkillsBlock(skills)
       `    <description>${s.description}</description>`,
       '  </skill>',
     ].join('\n'))
-  `<available_skills>\n${entries.join('\n')}\n</available_skills>`
+  `<section is="available_skills">\n${entries.join('\n')}\n</section>`
 
 /** Build a <skill-evolution-channels> block. */
 export function buildSkillEvolutionChannelsBlock(opts = {})

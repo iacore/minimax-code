@@ -186,7 +186,7 @@ export interface LocalConversationRuntimeConfig extends LocalRuntimeConfig {
   readonly requestMedia?: Config['requestMedia'];
   /** Verification-only diagnostics hooks; absent in product configs. */
   readonly diagnostics?: Config['diagnostics'];
-  /** `skills.freezeCatalog` (default on): the per-window `<available_skills>` freeze. */
+  /** `skills.freezeCatalog` (default on): the per-window `<section is="available_skills">` freeze. */
   readonly skills?: Config['skills'];
   /**
    * Widened past `Config['agents']`: the v2 Agent cutover also threads

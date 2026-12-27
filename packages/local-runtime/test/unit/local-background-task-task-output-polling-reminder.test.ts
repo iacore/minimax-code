@@ -600,7 +600,7 @@ describe('task_output polling reminder through Local Runtime background delivery
           source: 'background-task',
           message: expect.objectContaining({
             hideUserMessage: true,
-            content: expect.stringContaining('<background-task-finished>'),
+            content: expect.stringContaining('<section is="background-task-finished">'),
           }),
         }),
       );

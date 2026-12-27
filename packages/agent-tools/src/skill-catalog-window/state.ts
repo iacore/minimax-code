@@ -9,7 +9,7 @@ import type { SkillDeviations, SkillSnapshot, SkillToldState } from './deviation
 export type SkillCatalogListing = 'described' | 'name_only' | 'notice' | 'unlisted';
 
 /**
- * The `<available_skills>` a window froze: from a Session start or a compaction
+ * The `<section is="available_skills">` a window froze: from a Session start or a compaction
  * up to the next compaction, the system prompt repeats `render.catalog` byte for
  * byte and later changes go into skill-availability updates.
  */

@@ -315,6 +315,6 @@ async function runBackgroundLocalTaskTurn(input: {
 
 function appendPluginHookContext(prompt: string, context: string | undefined): string {
   return context?.trim()
-    ? `${prompt}\n\n<plugin-hook-context>\n${context.trim()}\n</plugin-hook-context>`
+    ? `${prompt}\n\n<section is="plugin-hook-context">\n${context.trim()}\n</section>`
     : prompt;
 }

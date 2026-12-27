@@ -31,7 +31,7 @@ import { ContextUsageAnchorState } from './execution/usage-anchor.js';
 
 const BACKGROUND_TASK_FINISHED_NOTICE = `<background-task-finished task_id="task-1">
 The following local background tasks reached a terminal state. Use task_output with each task_id to read the result before reporting to the user.
-</background-task-finished>`;
+</section>`;
 
 type AutomaticCompactorConstructorArgs = ConstructorParameters<typeof AutomaticContextCompactor>;
 

@@ -170,10 +170,10 @@ export function turnUserPromptPrefix<TAgent extends AgentExecutionSnapshot>(
       joinPrompt(
         reminderBlocks.join('\n\n'),
         input.pluginHookContext
-          ? `<plugin-hook-context>\n${input.pluginHookContext}\n</plugin-hook-context>`
+          ? `<section is="plugin-hook-context">\n${input.pluginHookContext}\n</section>`
           : '',
       ),
-      // A lightweight root sends no <available_skills>, so an update about it has nothing to amend.
+      // A lightweight root sends no <section is="available_skills">, so an update about it has nothing to amend.
       isLightweightRootSession(input.session)
         ? ''
         : (input.preparation.skillAvailabilityNotice ?? ''),

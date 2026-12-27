@@ -248,7 +248,7 @@ export function renderLocalRegistrySkillsCatalog(
     // awareness, so keep preview_train's disabled-skill-location gate here.
   }).filter((entry) => !options.disabledLocationUris?.has(entry.locationUri));
   // DesktopService registry entries and legacy builtin skill entries must render
-  // the same <available_skills> shape; otherwise the clean local-runtime prompt
+  // the same <section is="available_skills"> shape; otherwise the clean local-runtime prompt
   // drifts depending on which skill source populated the catalog.
   return renderLocalSkillsCatalogResult(
     [

@@ -421,7 +421,7 @@ one merged answer for that whole Turn, so do not expect a separate reply for
 this message.
 
 Read the work with task_output(task_id) after the owning conversation is woken
-up by <background-task-finished>, and stop it with task_stop(task_id). Once the
+up by <section is="background-task-finished">, and stop it with task_stop(task_id). Once the
 append is admitted, ending or aborting the parent turn does not cancel the child.
 
 An activated append can return SUBAGENT_CONCURRENCY_LIMIT when the parent

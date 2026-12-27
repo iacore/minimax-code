@@ -5,7 +5,7 @@ const SYNTHETIC_RESPONSE_RE = /<(questionnaire|permission)-response\b/u;
 const NAVIGATION_BLOCK_RE =
   /<(agent-message|agent-context|system-reminder|peer-memory-path|engine-message|inbound-context|html-selection-context|archon_internal_context|locale-context|runtime-data-context|permission-ask|permission-response|questionnaire-ask|questionnaire-response|deliver-assets|deliver_assets|mavis-thinking)\b[^>]*>[\s\S]*?<\/\1\s*>/giu;
 const XHTML_NAVIGATION_BLOCK_RE =
-  /<output\s+is="(?:agent-context|system-reminder|runtime-data-context|deliver-assets|deliver_assets|mavis-thinking)"[^>]*>[\s\S]*?<\/output>/giu;
+  /<(output|section)\s+is="(?:agent-context|system-reminder|runtime-data-context|deliver-assets|deliver_assets|mavis-thinking|available_skills|deferred-tool-catalog|loaded-deferred-tools|plugin-hook-context|background-task-finished)"[^>]*>[\s\S]*?<\/\1>/giu;
 const MEDIA_TAG_RE = /<(?:media\b|output\s+is="media"\b)[^>]*\/?\s*>/giu;
 const UNICODE_WHITESPACE_RE = /\s+/gu;
 

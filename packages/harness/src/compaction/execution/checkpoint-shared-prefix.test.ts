@@ -332,9 +332,10 @@ describe('shared-prefix checkpoint request with Tool Search context', () => {
       thinkingLevel: 'medium',
     });
     const at = summarized ? 1 : 0;
-    expect(JSON.stringify(sent[at])).toContain('<deferred-tool-catalog>');
+    const decoded = (value: unknown) => JSON.stringify(value).replaceAll('\\"', '"');
+    expect(decoded(sent[at])).toContain('<section is="deferred-tool-catalog">');
     expect(
-      sent.filter((message) => JSON.stringify(message).includes('<deferred-tool-catalog>')),
+      sent.filter((message) => decoded(message).includes('<section is="deferred-tool-catalog">')),
     ).toHaveLength(1);
   });
 
@@ -353,8 +354,12 @@ describe('shared-prefix checkpoint request with Tool Search context', () => {
       compactionHistory: [...mainHistory, ...toolRound(selected, 20, 'bash', 'pnpm test')],
       thinkingLevel: 'medium',
     });
-    expect(JSON.stringify(sent[1])).toContain('<deferred-tool-catalog>');
-    expect(JSON.stringify(sent[2])).toContain('<loaded-deferred-tools>');
+    expect(JSON.stringify(sent[1]).replaceAll('\\"', '"')).toContain(
+      '<section is="deferred-tool-catalog">',
+    );
+    expect(JSON.stringify(sent[2]).replaceAll('\\"', '"')).toContain(
+      '<section is="loaded-deferred-tools">',
+    );
   });
 
   it('repeats the catalog when the compaction comes before the Turn sent anything', async () => {
@@ -433,8 +438,10 @@ describe('shared-prefix checkpoint request in a PTC Turn', () => {
       compactionHistory: [...mainHistory, ...toolRound(selected, 20, 'bash', 'pnpm test')],
       thinkingLevel: 'medium',
     });
-    expect(JSON.stringify(sent[1])).toContain('<deferred-tool-catalog>');
-    expect(JSON.stringify(sent[2])).toContain(PTC_REMINDER);
+    expect(JSON.stringify(sent[1]).replaceAll('\\"', '"')).toContain(
+      '<section is="deferred-tool-catalog">',
+    );
+    expect(JSON.stringify(sent[2]).replaceAll('\\"', '"')).toContain(PTC_REMINDER);
     expect(JSON.stringify(sent).split(PTC_REMINDER)).toHaveLength(2);
   });
 

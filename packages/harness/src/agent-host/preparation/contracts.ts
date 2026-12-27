@@ -467,7 +467,7 @@ export interface LocalPromptSkillReader {
   listRuntimeSkills(scope: LocalPromptSkillScope): Promise<{
     readonly skills: readonly LocalPromptSkill[];
   }>;
-  /** The live entries `<available_skills>` would list; the skill catalog window renders them. */
+  /** The live entries `<section is="available_skills">` would list; the skill catalog window renders them. */
   listCatalogEntries(
     scope: LocalPromptSkillScope,
   ): Promise<readonly LocalPromptSkillCatalogEntry[]>;

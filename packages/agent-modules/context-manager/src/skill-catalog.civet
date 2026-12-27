@@ -1,5 +1,5 @@
 /**
- * `<available_skills>` catalog renderer shared by the desktop runtime and Cloud Runtime.
+ * `<section is="available_skills">` catalog renderer shared by the desktop runtime and Cloud Runtime.
  *
  * Every skill name is always listed: protected Skills first, then by name. The
  * budget B = min(2% of the context window, 5,000 tokens) constrains descriptions
@@ -181,4 +181,4 @@ function isProtectedSkill(name)
 function renderCatalog(skills, described, notice)
   const entries = skills.map((skill, index) => described.has(index) && skill.description ? `- ${skill.name}: ${skill.description}` : `- ${skill.name}`)
   const lines = notice ? [notice, ...entries] : entries
-  `<available_skills>\n${lines.join('\n')}\n</available_skills>`
+  `<section is="available_skills">\n${lines.join('\n')}\n</section>`

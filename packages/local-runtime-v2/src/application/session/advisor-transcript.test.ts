@@ -477,7 +477,7 @@ describe('serializeAdvisorTranscript within a token budget', () => {
       content: [
         {
           type: 'text',
-          text: '<output is="system-reminder">\n<deferred-tool-catalog>\n- "cron_read"\n</deferred-tool-catalog>\n</output>',
+          text: '<output is="system-reminder">\n<section is="deferred-tool-catalog">\n- "cron_read"\n</section>\n</output>',
         },
       ],
       timestamp: 0,
@@ -502,7 +502,7 @@ describe('serializeAdvisorTranscript within a token budget', () => {
       content: [
         {
           type: 'text',
-          text: `<output is="system-reminder">\n<deferred-tool-catalog>\n${'- "cron_read"\n'.repeat(200)}</deferred-tool-catalog>\n</output>`,
+          text: `<output is="system-reminder">\n<section is="deferred-tool-catalog">\n${'- "cron_read"\n'.repeat(200)}</section>\n</output>`,
         },
       ],
       timestamp: 0,

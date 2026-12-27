@@ -353,7 +353,7 @@ function renderCatalog(
     const description = skill.description.slice(0, descriptionLengths[index] ?? 0).join('');
     return description ? `- ${skill.name}: ${description}` : `- ${skill.name}`;
   });
-  return `<available_skills>\n${[...(notice ? [notice] : []), ...entries].join('\n')}\n</available_skills>`;
+  return `<section is="available_skills">\n${[...(notice ? [notice] : []), ...entries].join('\n')}\n</section>`;
 }
 
 function fitsBudget(

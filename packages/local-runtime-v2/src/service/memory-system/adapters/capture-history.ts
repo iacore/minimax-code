@@ -249,9 +249,12 @@ function stripGeneratedBlocks(content: string): string {
       /<output\s+is="system-reminder"[^>]*>[\s\S]*?<\/output>|<system-reminder\b[^>]*>[\s\S]*?<\/system-reminder>/giu,
       '',
     )
-    .replace(/<background-task-finished\b[^>]*>[\s\S]*?<\/background-task-finished>/giu, '')
     .replace(
-      /<(?:system-reminder|background-task-finished)\b[^>]*\/>|<output\s+is="system-reminder"[^>]*\/>/giu,
+      /<section\s+is="background-task-finished"[^>]*>[\s\S]*?<\/section>|<background-task-finished\b[^>]*>[\s\S]*?<\/background-task-finished>/giu,
+      '',
+    )
+    .replace(
+      /<(?:system-reminder|background-task-finished)\b[^>]*\/>|<output\s+is="system-reminder"[^>]*\/>|<section\s+is="background-task-finished"[^>]*\/>/giu,
       '',
     )
     .trim();

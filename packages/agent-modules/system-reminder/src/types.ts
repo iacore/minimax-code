@@ -137,7 +137,7 @@ export interface AgentEnv {
   isDefaultWorkspace?: boolean | undefined;
   agentConfigDir: string;
   agentName: string;
-  /** User-facing display name (from identity.display_name). Surfaces in <agent-context> as `agent: <displayName>`. */
+  /** User-facing display name (from identity.display_name). Surfaces in <section is="agent-context"> as `agent: <displayName>`. */
   displayName?: string | undefined;
   /** User-configured name the model should use when addressing the user. */
   userConfiguredName?: string | undefined;
@@ -167,7 +167,7 @@ export interface AgentEnv {
    * Runtime scene the env was produced in.
    * - 'local' (default) — local runtime path.
    * - 'cloud'           — cloud-runtime path; activates cloud-tailored variants
-   *   of <agent-context> (no `agentName:` line, no `isDefaultWorkspace`, no
+   *   of <section is="agent-context"> (no `agentName:` line, no `isDefaultWorkspace`, no
    *   `agentConfigDir`).
    */
   scene?: 'cloud' | 'local' | undefined;
@@ -187,7 +187,7 @@ export interface AgentEnv {
   /**
    * Absolute path to the shared root-session scratchpad file. Inherited by
    * child sessions from their root, so both Main and Branch sessions see
-   * the same path. Surfaces in `<agent-context>` as `scratchpad: ...`
+   * the same path. Surfaces in `<section is="agent-context">` as `scratchpad: ...`
    * and is also exported as `MAVIS_SCRATCHPAD` in the agent's shells.
    */
   scratchpadPath?: string | undefined;
@@ -197,7 +197,7 @@ export interface AgentEnv {
    * Browser bridge availability snapshot for the agent's profile.
    * Present only when the Chrome extension's native host is currently connected.
    *
-   * This belongs in `<agent-context>` rather than a one-shot reminder because
+   * This belongs in `<section is="agent-context">` rather than a one-shot reminder because
    * it is dynamic ambient state: the extension may connect/disconnect between
    * user messages, and the next user-message context should reflect that.
    */
@@ -214,7 +214,7 @@ export interface AgentIdentity {
   display_name?: string | undefined;
 }
 
-/** Skill entry for <available_skills> injection. */
+/** Skill entry for <section is="available_skills"> injection. */
 export interface SkillEntry {
   name: string;
   description: string;

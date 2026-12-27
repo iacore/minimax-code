@@ -80,7 +80,7 @@ export const SAFETY_SCENE = {
   // One content-safety scene for all user-controllable persisted config writes:
   // agent display name / description / persona / system prompt / avatar, user
   // skill name / description / content, and the session title. These values
-  // flow into the `<agent-context>` block / skill roster / session list that
+  // flow into the `<section is="agent-context">` block / skill roster / session list that
   // peer-agent LLMs read, so they are a cross-agent prompt-injection vector and
   // are gated at the owning Agent runtime service boundary and skill surfaces.
   // Reuses IDL `MavisSafetyScene` 205

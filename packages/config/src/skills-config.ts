@@ -60,7 +60,7 @@ export interface SkillsExternalConfig {
 export interface SkillsConfig {
   external: SkillsExternalConfig;
   /**
-   * Freeze `<available_skills>` for a context window (session start or a committed
+   * Freeze `<section is="available_skills">` for a context window (session start or a committed
    * compaction until the next compaction); later changes reach the model as a
    * skill-availability update. `false` rolls back to a fresh catalog every Turn;
    * absent means on.

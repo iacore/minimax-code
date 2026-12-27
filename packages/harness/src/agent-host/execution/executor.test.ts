@@ -744,7 +744,7 @@ describe('LocalRuntimeTurnExecutor', () => {
     await sessionEndCleanup?.();
     expect(clearPluginHookSessionPermissions).toHaveBeenCalledWith('session-1');
     expect(captured?.userMessage.text).toContain(
-      '<plugin-hook-context>\ninitialized context\n</plugin-hook-context>',
+      '<section is="plugin-hook-context">\ninitialized context\n</section>',
     );
     expect(captured?.toolContext).toHaveProperty('pluginSubagentLifecycle');
     const lifecycle = Reflect.get(captured?.toolContext ?? {}, 'pluginSubagentLifecycle') as {
@@ -1588,7 +1588,10 @@ describe('LocalRuntimeTurnExecutor lightweight context mode', () => {
       }),
     );
     const catalogs = providerMessages.map(
-      (request) => request.filter((message) => message.includes('<deferred-tool-catalog>')).length,
+      (request) =>
+        request.filter((message) =>
+          message.replaceAll('\\"', '"').includes('<section is="deferred-tool-catalog">'),
+        ).length,
     );
     expect(catalogs).toEqual([1, 0]);
   });
@@ -2853,7 +2856,7 @@ describe('LocalRuntimeTurnExecutor user query provenance', () => {
 
   it('marks a known-empty query at the end without copying query text', async () => {
     let captured: LocalRuntimeTurnRunnerInput<LocalToolContext> | undefined;
-    const internalPrompt = '<background-task-finished>task-1</background-task-finished>';
+    const internalPrompt = '<section is="background-task-finished">task-1</section>';
     const base = executionInput();
     const executor = new LocalRuntimeTurnExecutor(
       options(async (runInput) => {
@@ -3862,8 +3865,8 @@ describe('LocalRuntimeTurnExecutor Plugin lifecycle closure hooks', () => {
     const messages = await captured?.getSteeringMessages?.();
     expect(messages).toHaveLength(2);
     expect(JSON.stringify(messages?.[0])).toContain('Plugin Hook rejected');
-    expect(JSON.stringify(messages?.[1])).toContain(
-      '<plugin-hook-context>\\nsteering context\\n</plugin-hook-context>',
+    expect(JSON.stringify(messages?.[1]).replaceAll('\\"', '"')).toContain(
+      '<section is="plugin-hook-context">\\nsteering context\\n</section>',
     );
     expect(registerCanonicalUserMessageIds).toHaveBeenCalledWith(['msg-user-v1-accepted']);
 
@@ -4211,7 +4214,7 @@ describe('LocalRuntimeTurnExecutor Plugin tool-boundary decisions', () => {
         { type: 'text', text: '{"status":"rewritten"}' },
         {
           type: 'text',
-          text: '<plugin-hook-context>\npre-tool context\npost-tool context\n</plugin-hook-context>',
+          text: '<section is="plugin-hook-context">\npre-tool context\npost-tool context\n</section>',
         },
       ],
     });
@@ -4587,7 +4590,7 @@ describe('LocalRuntimeTurnExecutor after-tool context and ordering', () => {
     expect(afterToolDecision).toEqual({
       content: [
         { type: 'text', text: 'original tool output' },
-        { type: 'text', text: '<plugin-hook-context>\nhook context\n</plugin-hook-context>' },
+        { type: 'text', text: '<section is="plugin-hook-context">\nhook context\n</section>' },
         { type: 'text', text: 'tail content' },
       ],
     });
@@ -5041,7 +5044,7 @@ describe('LocalRuntimeTurnExecutor input and tool safety', () => {
 
 describe('LocalRuntimeTurnExecutor session id reminder context', () => {
   const withSessionId = (sessionId: string) =>
-    `<output is="system-reminder">\n<agent-context>\n  sessionId: ${sessionId}\n</agent-context>\n</output>\n\nhi`;
+    `<output is="system-reminder">\n<section is="agent-context">\n  sessionId: ${sessionId}\n</section>\n</output>\n\nhi`;
   it.each([
     ['first turn (empty history)', () => [], false],
     [
@@ -5706,10 +5709,11 @@ describe('LocalRuntimeTurnExecutor Tool Search context with first-request compac
     expect(providerMessages).toHaveLength(1);
     const request = providerMessages[0]!;
     expect(request[0]).toContain('Earlier work was summarized.');
-    expect(request[1]).toContain('<deferred-tool-catalog>');
-    expect(request.filter((message) => message.includes('<deferred-tool-catalog>'))).toHaveLength(
-      1,
-    );
+    const decodedRequest = request.map((message) => message.replaceAll('\\"', '"'));
+    expect(decodedRequest[1]).toContain('<section is="deferred-tool-catalog">');
+    expect(
+      decodedRequest.filter((message) => message.includes('<section is="deferred-tool-catalog">')),
+    ).toHaveLength(1);
     const currentUsers = request.filter((message) => message.includes('hello'));
     expect(currentUsers).toHaveLength(1);
     expect(request.at(-1)).toBe(currentUsers[0]);
@@ -5718,7 +5722,9 @@ describe('LocalRuntimeTurnExecutor Tool Search context with first-request compac
     const history = vi
       .mocked(input.onHistoryChanged)
       .mock.calls.flatMap(([change]) => change.messages);
-    expect(JSON.stringify(history)).not.toContain('<deferred-tool-catalog>');
+    expect(JSON.stringify(history).replaceAll('\\"', '"')).not.toContain(
+      '<section is="deferred-tool-catalog">',
+    );
   });
 });
 
@@ -5791,7 +5797,7 @@ describe('LocalRuntimeTurnExecutor beforeLlmCall and reconcile', () => {
     await expect(decision.afterCommit?.()).resolves.toEqual({
       role: 'custom',
       customType: 'plugin_hook_context',
-      content: '<plugin-hook-context>\ncontext after compaction\n</plugin-hook-context>',
+      content: '<section is="plugin-hook-context">\ncontext after compaction\n</section>',
       display: false,
       timestamp: expect.any(Number),
     });

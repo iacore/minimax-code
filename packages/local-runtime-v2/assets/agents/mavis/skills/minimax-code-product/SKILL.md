@@ -33,7 +33,7 @@ descriptions:
 
 ## Official source discovery
 
-For every product question, first identify the runtime `region` from `Environment` or `<agent-context>`:
+For every product question, first identify the runtime `region` from `Environment` or `<section is="agent-context">`:
 
 - `region: cn` means the current app/account is China. Prefer China-region MiniMax Code and Open
   Platform official documentation.

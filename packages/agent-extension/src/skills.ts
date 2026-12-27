@@ -5,14 +5,14 @@
  * 与 §4.3 表的偏差：设计文档表里 skills 用 `registerTool` 指的是 host 侧的
  * `skill` 文件读工具（读 SKILL.md）；catalog 渲染是 adapter 层增加的
  * `contributeSystemPrompt` 贡献，不在 §4.3 表原本列出的表面上——因为 host 的
- * `<available_skills>` 段落在装配时已由 host 手工拼装 system prompt，本 extension
+ * `<section is="available_skills">` 段落在装配时已由 host 手工拼装 system prompt，本 extension
  * 只是把这一段 declarative 部分迁到 SPI 里。`skill` IO 工具本身住 host 因为它涉及
  * 文件读，不属于 pure declarative；将来完整迁移时会通过 `pi.registerTool` 补上。
  *
  * adapter 职责最小化：
  *   1. 每 turn 拿 `SkillRegistry.getSnapshot()` 用 `renderAvailableSkillsCatalog`
  *      渲染 catalog 文本，通过 `pi.contributeSystemPrompt` 注入到 system prompt。
- *      这跟 host 现在的 catalog 拼接 (`<available_skills>` 段)行为一致——默认 wrapper
+ *      这跟 host 现在的 catalog 拼接 (`<section is="available_skills">` 段)行为一致——默认 wrapper
  *      跟 `packages/agent-modules/context-manager/src/skill-catalog.ts` 产出格式逐字节对齐。
  *   2. 可选 `registerReminderProvider`：当 host 传入 `matcher(userInput, snapshot)
  *      => Reminder | null` 时，per-turn 计算是否触发 skill-match reminder（现有
@@ -63,7 +63,7 @@ export interface SkillsExtensionOptions {
   /**
    * When the rendered catalog is embedded into the system prompt, wrap it in
    * this header. Contract:
-   *   - default (undefined) → wraps in `<available_skills>\n...\n</available_skills>`
+   *   - default (undefined) → wraps in `<section is="available_skills">\n...\n</section>`
    *     (matches `packages/agent-modules/context-manager/src/skill-catalog.ts` legacy shape).
    *   - `null` → no wrapper; raw catalog text.
    *   - string → **must be `<tagName>` form**. The close tag is derived by
@@ -82,8 +82,8 @@ export interface SkillsExtensionOptions {
   readonly matchProviderName?: string;
 }
 
-const DEFAULT_HEADER = '<available_skills>';
-const DEFAULT_HEADER_CLOSE = '</available_skills>';
+const DEFAULT_HEADER = '<section is="available_skills">';
+const DEFAULT_HEADER_CLOSE = '</section>';
 
 function wrapCatalog(catalog: string, header: string | null | undefined): string {
   if (catalog.length === 0) return '';

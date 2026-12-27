@@ -68,7 +68,7 @@ export const TITLE_PROVIDER_RETRY_DELAYS_MS: readonly number[] = [500, 2_000];
 const INJECTED_TAG_RE =
   /<(agent-message|agent-context|system-reminder|peer-memory-path|engine-message|inbound-context|html-selection-context|user-provided-context|mavis-chat-context|deployed-website-context)\b[^>]*>[\s\S]*?<\/\1>/g;
 const XHTML_INJECTED_TAG_RE =
-  /<output\s+is="(?:agent-context|system-reminder|runtime-data-context)"[^>]*>[\s\S]*?<\/output>/g;
+  /<(output|section)\s+is="(?:agent-context|system-reminder|runtime-data-context|available_skills|deferred-tool-catalog|loaded-deferred-tools|plugin-hook-context|background-task-finished)"[^>]*>[\s\S]*?<\/\1>/g;
 
 export interface SessionTitleModelInput {
   readonly session: SessionRecord;

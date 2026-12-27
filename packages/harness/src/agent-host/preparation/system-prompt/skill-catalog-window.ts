@@ -63,7 +63,7 @@ interface SkillCatalogWindowLogger {
 }
 
 /**
- * The `<available_skills>` text of one prompt build: frozen for the context window on
+ * The `<section is="available_skills">` text of one prompt build: frozen for the context window on
  * a real Turn (`commit`), read-only for side calls such as manual compaction, title or
  * advisor builds. A window start or resync is reported once, by the Turn that commits it.
  */
@@ -115,7 +115,7 @@ async function planTurnSkillCatalog(input: {
 }
 
 /**
- * The Turn's `<available_skills>` planned from its system prompt facts, and the
+ * The Turn's `<section is="available_skills">` planned from its system prompt facts, and the
  * availability update a real Turn (`commit`) appends; side builds only read the window.
  */
 export async function planPromptSkillCatalog(
