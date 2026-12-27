@@ -1,4 +1,3 @@
-import { formatTuiEffortLabel } from '../../../application/model-effort.js';
 import { formatContextWindow } from '../../features/model/context-window.js';
 import type {
   TuiAdvisor,
@@ -200,11 +199,6 @@ export class TuiFeatureFlow {
   private compacting = false;
   private pendingCompact: { readonly instructions: string } | undefined;
   private stopped = false;
-  /** Also carry an in-flight welcome choice into the first Session before its
-   * Turn is admitted; the global default is persisted by the same selection. */
-  private pendingSessionModelSelection:
-    | { readonly model: TuiModel; readonly effort: string }
-    | undefined;
   private welcomeModelSelectionSettlement: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: TuiFeatureFlowOptions) {
@@ -237,10 +231,6 @@ export class TuiFeatureFlow {
 
   selectedModel(): TuiModel | undefined {
     return this.modelState.selected();
-  }
-
-  selectedEffort(): string | undefined {
-    return this.modelState.selectedEffort();
   }
 
   /**
@@ -313,25 +303,9 @@ export class TuiFeatureFlow {
     } while (settlement !== this.welcomeModelSelectionSettlement);
   }
 
-  /** Applies the parked effort after Session creation and before the first
-   * Turn. A rejected write keeps the choice pending for a retry. */
-  async applyPendingModelSelection(sessionId: string): Promise<void> {
+  /** Waits for an in-flight welcome-screen model selection before Session creation. */
+  async applyPendingModelSelection(_sessionId: string): Promise<void> {
     await this.waitForWelcomeModelSelection();
-    const pending = this.pendingSessionModelSelection;
-    if (!pending) return;
-    const result = await this.modelState.select(
-      { ...pending.model, thinking: { effort: pending.effort } },
-      sessionId,
-      { immediate: true },
-    );
-    if (result.status !== 'selected') {
-      throw new Error(
-        `Runtime rejected the pending model effort before the first message (${result.status}).`,
-      );
-    }
-    if (this.pendingSessionModelSelection === pending) {
-      this.pendingSessionModelSelection = undefined;
-    }
   }
 
   private currentSessionId(): string | undefined {
@@ -448,7 +422,6 @@ export class TuiFeatureFlow {
     this.setCompacting(false);
     this.modelState.reset();
     this.advisorFlow.reset();
-    this.pendingSessionModelSelection = undefined;
     this.welcomeModelSelectionSettlement = Promise.resolve();
     this.closeFeatureSurfaces();
     this.options.onChanged();
@@ -817,7 +790,7 @@ export class TuiFeatureFlow {
     const normalizedQuery = query.trim();
     const picker = new TuiModelPicker(
       models,
-      (model, effort) => {
+      (model) => {
         if (
           this.modelPicker !== picker ||
           !this.isCurrentSessionRequest(sessionId, sessionGeneration, loadSequence)
@@ -826,16 +799,8 @@ export class TuiFeatureFlow {
         }
         this.options.surface.close(picker);
         this.modelPicker = undefined;
-        const chosenEffort = effort?.trim() || undefined;
-        if (!sessionId) this.pendingSessionModelSelection = undefined;
         const selection = this.modelState
-          .select(
-            {
-              ...model,
-              thinking: chosenEffort ? { effort: chosenEffort } : undefined,
-            },
-            sessionId,
-          )
+          .select(model, sessionId)
           .then((result) => {
             if (result.status === 'latched') {
               this.options.append(
@@ -856,22 +821,14 @@ export class TuiFeatureFlow {
             const contextLabel = model.contextLimit
               ? ` · Context ${formatContextWindow(model.contextLimit)}`
               : '';
-            const effortLabel = chosenEffort
-              ? ` · Effort ${formatTuiEffortLabel(chosenEffort)}`
-              : '';
-            const thinking = chosenEffort ? undefined : resolveTuiThinkingChoice(model);
+            const thinking = resolveTuiThinkingChoice(model);
             const variant =
-              thinking === undefined && !chosenEffort && model.variant ? `#${model.variant}` : '';
+              thinking === undefined && model.variant ? `#${model.variant}` : '';
             const thinkingLabel = thinking ? ` · Thinking ${thinking === 'on' ? 'On' : 'Off'}` : '';
-            // Persist the global default now and also apply the welcome choice
-            // to the first Session before its Turn.
-            const parked = Boolean(chosenEffort) && !sessionId;
-            this.pendingSessionModelSelection =
-              parked && chosenEffort ? { model: result.model, effort: chosenEffort } : undefined;
             this.options.append(
-              `Model selected: ${model.providerId}/${model.modelId}${variant}${thinkingLabel}${effortLabel}${contextLabel}${
+              `Model selected: ${model.providerId}/${model.modelId}${variant}${thinkingLabel}${contextLabel}${
                 sessionId ? ' for this session and saved as the default' : ' as the default'
-              }.${parked ? ' Think effort applies before the first message is sent.' : ''}`,
+              }.`,
             );
             this.warnModelCacheImpact(
               models.find((candidate) => candidate.selected),
@@ -956,7 +913,6 @@ export class TuiFeatureFlow {
           ? { unavailableHint: OFFICIAL_MODEL_LOGIN_HINT }
           : {}),
       },
-      this.modelState.selectedEffort(),
       normalizedQuery,
     );
     this.closeModelPicker();
@@ -1144,9 +1100,6 @@ export class TuiFeatureFlow {
           }
         }
         await this.providerApplication.remove(providerId);
-        if (this.pendingSessionModelSelection?.model.providerId === providerId) {
-          this.pendingSessionModelSelection = undefined;
-        }
       },
       onSetMiniMaxApiKey: (apiKey) => this.providerApplication.setMiniMaxApiKey(apiKey),
       onSetMiniMaxSource: (source) =>
@@ -1346,7 +1299,6 @@ export class TuiFeatureFlow {
         const presentation = {
           version: this.options.version ?? MINIMAX_CODE_VERSION,
           model: this.selectedModel(),
-          effort: this.selectedEffort(),
           workspaceDir,
           permissionMode,
           session,

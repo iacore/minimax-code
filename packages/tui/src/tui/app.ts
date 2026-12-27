@@ -38,7 +38,6 @@ import { TuiInteractionFlow } from './controller/interaction/interaction-flow.js
 import { TuiFeatureFlow } from './controller/product/feature-flow.js';
 import { TuiRuntimeEventFlow } from './controller/runtime/runtime-event-flow.js';
 import { TuiQueueFlow } from './controller/run/queue-flow.js';
-import { resolveTuiEffortChoice } from './features/model/effort.js';
 import { TuiSessionFlow } from './controller/session-flow.js';
 import { TuiCommandFlow } from './controller/product/command-flow.js';
 import { TuiInputFlow } from './controller/interaction/input-flow.js';
@@ -672,15 +671,10 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     selectedModel: () => {
       const model = featureFlow.selectedModel();
       if (!model) return undefined;
-      // Resolve rather than echo, so the queued request carries the same level
-      // the status line shows. A Session that stored no effort would otherwise
-      // send a bare `thinking` variant, which makes Runtime drop the effort.
-      const effort = resolveTuiEffortChoice(model, featureFlow.selectedEffort())?.trim();
       return {
         providerId: model.providerId,
         modelId: model.modelId,
         ...(model.variant !== undefined ? { variant: model.variant } : {}),
-        ...(effort ? { thinking: { effort } } : {}),
       };
     },
     adoptRuntimeTurn: (sessionId, turnId, acceptedAtMs) =>
@@ -1053,7 +1047,6 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     expandedDraft: () => editor.getExpandedText(),
     inputCommands: () => [...commandFlow.catalog.inputCommands, ...featureFlow.skillCommands()],
     selectedModel: () => featureFlow.selectedModel(),
-    selectedEffort: () => featureFlow.selectedEffort(),
     selectedAdvisor: () => featureFlow.selectedAdvisor(),
     permissionMode: () => permissionModeFlow.snapshot(),
     planMode: () => planModeFlow.snapshot(),

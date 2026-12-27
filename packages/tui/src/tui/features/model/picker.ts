@@ -16,14 +16,6 @@ import {
   resolveTuiThinkingChoice,
   type TuiThinkingChoice,
 } from './thinking.js';
-import {
-  cycleTuiEffort,
-  formatTuiEffortLabel,
-  normalizeTuiEffortOptions,
-  resolveTuiEffortChoice,
-  supportsTuiEffort,
-} from './effort.js';
-
 import { contextWindowOptions, formatContextWindow } from './context-window.js';
 
 const modelPickerTheme = {
@@ -58,7 +50,6 @@ export class TuiModelPicker implements Component, Focusable {
   private readonly searchInput = new Input({ prompt: '' });
   private readonly thinkingDrafts = new Map<ModelKey, TuiThinkingChoice>();
   private readonly contextDrafts = new Map<ModelKey, number>();
-  private readonly effortDrafts = new Map<ModelKey, string>();
   private readonly modelByKey = new Map<ModelKey, TuiModel>();
   /** Models in the fallback list, in display order; new entries go last. */
   private fallbackKeys: ModelKey[];
@@ -71,7 +62,7 @@ export class TuiModelPicker implements Component, Focusable {
 
   constructor(
     private readonly models: readonly TuiModel[],
-    private readonly onSelectModel: (model: TuiModel, effort?: string) => void,
+    private readonly onSelectModel: (model: TuiModel) => void,
     private readonly onCancel: () => void,
     private readonly availability: {
       isUnavailable?: (model: TuiModel) => boolean;
@@ -105,8 +96,6 @@ export class TuiModelPicker implements Component, Focusable {
       /** Drops the add-provider and Codex rows when the picker only chooses among configured models. */
       hideProviderActions?: boolean;
     } = {},
-    /** Think effort already stored for the current Session, when known. */
-    private readonly selectedEffort?: string,
     initialQuery = '',
   ) {
     this.fallbackKeys = models
@@ -177,10 +166,6 @@ export class TuiModelPicker implements Component, Focusable {
     // the footer hint even while a search query is active. Models without one
     // fall through, so the keys still move the search cursor.
     if (model && (matchesKey(data, 'left') || matchesKey(data, 'right'))) {
-      if (supportsTuiEffort(model)) {
-        this.moveEffort(model, matchesKey(data, 'left') ? -1 : 1);
-        return;
-      }
       if (model.thinkingConfig?.mode === 'switchable') {
         this.toggleThinking(model);
         return;
@@ -418,11 +403,6 @@ export class TuiModelPicker implements Component, Focusable {
     ];
   }
 
-  private moveEffort(model: TuiModel, direction: -1 | 1): void {
-    const next = cycleTuiEffort(model.effortOptions, this.effortChoice(model), direction);
-    if (next) this.effortDrafts.set(modelKey(model), next);
-  }
-
   private toggleThinking(model: TuiModel): void {
     const current = this.thinkingChoice(model) ?? 'off';
     this.thinkingDrafts.set(modelKey(model), current === 'on' ? 'off' : 'on');
@@ -430,16 +410,6 @@ export class TuiModelPicker implements Component, Focusable {
 
   private thinkingChoice(model: TuiModel): TuiThinkingChoice | undefined {
     return this.thinkingDrafts.get(modelKey(model)) ?? resolveTuiThinkingChoice(model);
-  }
-
-  private effortChoice(model: TuiModel): string | undefined {
-    const draft = this.effortDrafts.get(modelKey(model));
-    if (draft) return draft;
-    const thinking = this.thinkingDrafts.get(modelKey(model));
-    const candidate = thinking ? applyTuiThinkingChoice(model, thinking) : model;
-    // Only the selected row carries saved effort; every other row
-    // starts from the configured default.
-    return resolveTuiEffortChoice(candidate, model.selected ? this.selectedEffort : undefined);
   }
 
   private createList(): SelectList {
@@ -532,10 +502,8 @@ export class TuiModelPicker implements Component, Focusable {
         this.availability.onUnavailable?.(model);
         return;
       }
-      const effort = this.effortChoice(model);
       const choice =
-        this.thinkingDrafts.get(modelKey(model)) ??
-        (effort ? undefined : this.thinkingChoice(model));
+        this.thinkingDrafts.get(modelKey(model)) ?? this.thinkingChoice(model);
       const contextLimit = this.contextChoice(model);
       const withContext =
         contextLimit === model.contextLimit
@@ -545,9 +513,7 @@ export class TuiModelPicker implements Component, Focusable {
               ...(contextLimit === undefined ? {} : { contextLimit }),
             };
       const applied = choice ? applyTuiThinkingChoice(withContext, choice) : withContext;
-      // Models without effort levels keep the single-argument contract.
-      if (effort) this.onSelectModel(applied, effort);
-      else this.onSelectModel(applied);
+      this.onSelectModel(applied);
     };
     list.onCancel = this.onCancel;
 
@@ -608,51 +574,21 @@ export class TuiModelPicker implements Component, Focusable {
       !this.searchInput.getValue().trim()
         ? ' · alt+↑/↓ reorder'
         : '';
-    if (supportsTuiEffort(model)) {
-      return `↑↓ select · type to search · ←/→ effort · enter apply${contextHint}${fallbackHint}${reorderHint} · esc cancel`;
-    }
     return switchable
       ? `↑↓ select · type to search · ←/→ thinking · enter apply${contextHint}${fallbackHint}${reorderHint} · esc cancel`
       : `↑↓ select · type to search · enter apply${contextHint}${fallbackHint}${reorderHint} · esc cancel`;
   }
 
 
-  private renderEffortControl(): string[] {
-    const model = this.focusedModel();
-    if (!model) return [];
-    const options = normalizeTuiEffortOptions(model.effortOptions);
-    const choice = this.effortChoice(model);
-    if (options.length === 0) {
-      return choice
-        ? ['', chalk.hex(colors.muted)(`Effort ${formatTuiEffortLabel(choice)} (fixed)`)]
-        : [];
-    }
-    return [
-      '',
-      `${chalk.hex(colors.muted)('Think effort')} ${chalk.hex(colors.dim)('(←/→ to switch)')}`,
-      options
-        .map((option) => {
-          const label = formatTuiEffortLabel(option);
-          return option === choice
-            ? chalk.bold.hex(colors.signal)(`[ ${label} ]`)
-            : chalk.hex(colors.text)(label);
-        })
-        .join('  '),
-    ];
-  }
-
   private renderModelControl(): string[] {
     const hasModelControls = this.models.some(
       (model) =>
         contextWindowOptions(model).length > 1 ||
-        supportsTuiEffort(model) ||
-        resolveTuiEffortChoice(model) !== undefined ||
         resolveTuiThinkingChoice(model) !== undefined,
     );
     if (!hasModelControls) return [];
     const control = [
       ...this.renderContextControl(),
-      ...this.renderEffortControl(),
       ...this.renderThinkingControl(),
     ];
     return [
@@ -664,8 +600,6 @@ export class TuiModelPicker implements Component, Focusable {
   private renderThinkingControl(): string[] {
     const model = this.focusedModel();
     if (!model) return [];
-    if (supportsTuiEffort(model)) return [];
-    if (model.thinkingConfig?.mode !== 'switchable' && this.effortChoice(model)) return [];
     const choice = this.thinkingChoice(model);
     if (!choice) return [];
     if (model.thinkingConfig?.mode !== 'switchable') {
@@ -743,12 +677,10 @@ function groupModels(models: readonly TuiModel[]): ModelGroup[] {
 }
 
 function formatModelDescription(model: TuiModel, unavailable: boolean): string {
-  const efforts = normalizeTuiEffortOptions(model.effortOptions);
   return [
     sanitizeTerminalText(`${model.providerId}/${model.modelId}`),
     unavailable ? 'Login required' : undefined,
     model.variant && model.variant !== 'thinking' ? sanitizeTerminalText(model.variant) : undefined,
-    efforts.length > 0 ? `${String(efforts.length)} efforts` : undefined,
     model.contextLimit ? `${formatContextWindow(model.contextLimit)} ctx` : undefined,
   ]
     .filter((value): value is string => Boolean(value))

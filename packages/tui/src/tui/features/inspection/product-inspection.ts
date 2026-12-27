@@ -19,7 +19,6 @@ import {
 import { sanitizeTerminalText } from '../../rendering/terminal-text.js';
 import { sanitizeTuiUrl } from '../../rendering/url.js';
 import { resolveTuiThinkingChoice } from '../model/thinking.js';
-import { resolveTuiEffortChoice } from '../model/effort.js';
 import { resolveTuiSessionCacheMetrics } from '../../../application/session-cache-metrics.js';
 import type {
   TranscriptContextVisualization,
@@ -38,8 +37,6 @@ export interface TuiStatusPresentationOptions {
   readonly version?: string;
   readonly accountLoading?: boolean;
   readonly model?: TuiModel;
-  /** Session-scoped think effort; falls back to the configured default level. */
-  readonly effort?: string;
   readonly workspaceDir?: string;
   readonly permissionMode?: TuiPermissionMode;
   readonly session?: TuiSession;
@@ -80,12 +77,9 @@ export function createTuiAccountStatusInspection(
           : status === 'warning'
             ? 'Connected with warnings'
             : 'MiniMax account unavailable';
-  const sessionEffort = sessionModel
-    ? resolveTuiEffortChoice(sessionModel, options.effort)
-    : undefined;
   const model = sessionModel
     ? `${safeInline(sessionModel.providerId)}/${safeInline(sessionModel.modelId)}${
-        sessionModel.variant && !sessionEffort ? `#${safeInline(sessionModel.variant)}` : ''
+        sessionModel.variant ? `#${safeInline(sessionModel.variant)}` : ''
       }`
     : safe(account?.defaultModel ?? 'not selected');
   const sections: Array<TranscriptInspectionReport['sections'][number]> = [
@@ -127,14 +121,10 @@ export function createTuiAccountStatusInspection(
     title: 'Model',
     rows: [
       { label: 'Model', value: model, tone: sessionModel ? 'accent' : 'neutral' },
-      ...(sessionEffort
-        ? [{ label: 'Think effort', value: sessionEffort }]
-        : [
-            {
-              label: 'Thinking',
-              value: formatThinkingStatus(sessionModel),
-            },
-          ]),
+      {
+        label: 'Thinking',
+        value: formatThinkingStatus(sessionModel),
+      },
       {
         label: 'Source',
         value: sessionModel && options.session ? 'session selection' : 'configured default',

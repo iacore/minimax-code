@@ -10,7 +10,6 @@ import { tuiAccountNeedsLoginPrompt } from '../../../application/login-gate.js';
 import type { TuiPermissionModeSnapshot } from '../interaction/permission-mode-flow.js';
 import { isTuiDelegatedSession } from '../../../runtime/delegation.js';
 import { resolveTuiThinkingChoice } from '../../features/model/thinking.js';
-import { resolveTuiEffortChoice } from '../../features/model/effort.js';
 import type { TuiPlanModeSnapshot } from '../interaction/plan-mode-flow.js';
 import type { TuiLlmRetryEvent } from '../../../types/runtime-events.js';
 import {
@@ -48,8 +47,6 @@ export interface ResolveTuiVisiblePresentationInput {
   readonly workspace: string;
   readonly homeDir?: string;
   readonly selectedModel?: TuiModel;
-  /** Session-scoped think effort; the roster never reports the chosen level. */
-  readonly selectedEffort?: string;
   /** The current Session's advisor, or the new-conversation default on welcome. */
   readonly selectedAdvisor?: TuiAdvisor;
   readonly permissionMode?: TuiPermissionModeSnapshot;
@@ -403,7 +400,7 @@ function resolveStableShell(input: ResolveTuiVisiblePresentationInput): TuiShell
     parentSessionTitle: delegatedSession
       ? (parentSession?.title ?? delegatedSession.parentSessionId)
       : undefined,
-    ...resolveAccountShellState(input.snapshot.account, input.selectedModel, input.selectedEffort),
+    ...resolveAccountShellState(input.snapshot.account, input.selectedModel),
     ...resolveAdvisorShellState(input.selectedAdvisor),
     sessionCount: input.snapshot.sessions.length,
     sessionCacheReadRatio: sessionCacheMetrics?.cacheReadRatio,
@@ -422,16 +419,12 @@ function resolveStableShell(input: ResolveTuiVisiblePresentationInput): TuiShell
 function resolveAccountShellState(
   account: TuiAccountStatus | undefined,
   selectedModel: TuiModel | undefined,
-  selectedEffort: string | undefined,
 ): Partial<TuiShellState> {
   const tokenPlan = account?.modelSource === 'token-plan';
   const selectedModelLabel = selectedModel
     ? selectedModel.displayName?.trim() || `${selectedModel.providerId}/${selectedModel.modelId}`
     : undefined;
-  const effort = selectedModel ? resolveTuiEffortChoice(selectedModel, selectedEffort) : undefined;
-  const thinking = selectedModel && !effort ? resolveTuiThinkingChoice(selectedModel) : undefined;
-  // Resolve rather than echo: Thinking Off suppresses effort; otherwise use
-  // the saved selection, catalog default, then the catalog midpoint.
+  const thinking = selectedModel ? resolveTuiThinkingChoice(selectedModel) : undefined;
   const variant =
     selectedModel?.variant && selectedModel.variant !== 'thinking'
       ? `#${selectedModel.variant}`
@@ -439,7 +432,6 @@ function resolveAccountShellState(
   return {
     model: selectedModel ? `${selectedModelLabel}${variant}` : account?.defaultModel,
     ...(thinking ? { thinking } : {}),
-    ...(effort ? { effort } : {}),
     accountStatus: resolveWelcomeAccountStatus(account),
     tokenPlanQuotaState: tokenPlan
       ? (account.tokenPlanQuotaState ?? (account.tokenPlanQuota ? 'available' : 'unavailable'))

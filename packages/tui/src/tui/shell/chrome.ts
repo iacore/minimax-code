@@ -1,7 +1,6 @@
 import type { TuiCustomStatusLineConfig } from '@mavis/config';
 import { getRuntimeLocaleLanguage } from '@mavis/shared/runtime-i18n';
 import { formatContextWindow } from '../../application/context-window.js';
-import { formatTuiEffortLabel } from '../../application/model-effort.js';
 import type { Component } from '../rendering/component.js';
 import { stripAnsi, truncateToWidth, visibleWidth } from '../rendering/text.js';
 import {
@@ -417,23 +416,17 @@ function renderStatusIdentity(
 ): string {
   const model = formatStatusContextLabel(state.model ?? 'no model');
   const thinking =
-    density === 'minimal' || !state.thinking || state.effort
+    density === 'minimal' || !state.thinking
       ? undefined
       : density === 'compact'
         ? `Think ${state.thinking === 'on' ? 'On' : 'Off'}`
         : `Thinking ${state.thinking === 'on' ? 'On' : 'Off'}`;
-  const effort =
-    density === 'minimal' || !state.effort
-      ? undefined
-      : density === 'compact'
-        ? `Eff ${formatTuiEffortLabel(state.effort)}`
-        : `Effort ${formatTuiEffortLabel(state.effort)}`;
   // The advisor yields with the other details: minimal keeps only the model.
   const advisor =
     density === 'minimal' || !state.advisor
       ? undefined
       : `adv ${sanitizeTerminalText(formatStatusContextLabel(state.advisor))}`;
-  const detail = [thinking, effort, advisor]
+  const detail = [thinking, advisor]
     .filter((part): part is string => Boolean(part))
     .map((part) => `${statusDot()}${chalk.hex(colors.muted)(part)}`)
     .join('');

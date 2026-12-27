@@ -798,43 +798,26 @@ describe("visible presentation selector", () => {
     ).not.toHaveProperty("thinking");
   });
 
-  it("projects Session effort only while thinking is enabled", () => {
+  it("never projects a think effort, only the thinking switch", () => {
     const model = {
       providerId: "custom_provider:byok",
       modelId: "byok-large-5",
       displayName: "byok-large-5",
       selected: true,
       effortOptions: ["low", "medium", "high", "xhigh", "max"],
+      defaultEffort: "max",
       variant: "",
       thinkingConfig: { mode: "switchable", defaultValue: "false" },
     };
 
-    expect(
-      resolve({
-        selectedModel: { ...model, variant: "thinking" },
-        selectedEffort: "max",
-      }).shell,
-    ).toMatchObject({
-      model: "byok-large-5",
-      effort: "max",
-    });
-    const off = resolve({ selectedModel: model, selectedEffort: "max" }).shell;
+    const on = resolve({ selectedModel: { ...model, variant: "thinking" } }).shell;
+    expect(on).toMatchObject({ model: "byok-large-5", thinking: "on" });
+    expect(on).not.toHaveProperty("effort");
+    const off = resolve({ selectedModel: model }).shell;
     expect(off).toMatchObject({ thinking: "off" });
     expect(off).not.toHaveProperty("effort");
-    expect(resolve({ selectedModel: model }).shell).toMatchObject({
-      thinking: "off",
-    });
-    expect(resolve({ selectedModel: model }).shell).not.toHaveProperty(
-      "effort",
-    );
-  });
-
-  it("omits think effort for models that expose no levels", () => {
     expect(
-      resolve({
-        selectedModel: { providerId: "minimax", modelId: "MiniMax-M3" },
-        selectedEffort: "high",
-      }).shell,
+      resolve({ selectedModel: { providerId: "minimax", modelId: "MiniMax-M3" } }).shell,
     ).not.toHaveProperty("effort");
   });
 

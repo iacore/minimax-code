@@ -76,7 +76,6 @@ export class TuiChromeFlow {
       readonly expandedDraft: () => string;
       readonly inputCommands?: () => readonly TuiCommand[];
       readonly selectedModel: () => TuiModel | undefined;
-      readonly selectedEffort?: () => string | undefined;
       readonly selectedAdvisor?: () => TuiAdvisor | undefined;
       readonly permissionMode: () => TuiPermissionModeSnapshot | undefined;
       readonly planMode?: () => TuiPlanModeSnapshot;
@@ -213,7 +212,6 @@ export class TuiChromeFlow {
       workspace,
       homeDir: this.options.homeDir,
       selectedModel: this.options.selectedModel(),
-      selectedEffort: this.options.selectedEffort?.(),
       selectedAdvisor: this.options.selectedAdvisor?.(),
       permissionMode: this.options.permissionMode(),
       planMode: this.options.planMode?.() ?? {

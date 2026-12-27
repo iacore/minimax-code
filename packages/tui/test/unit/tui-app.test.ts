@@ -11409,7 +11409,7 @@ describe("createTuiApp", () => {
     await app.stop();
   });
 
-  it("queues a thinking-on model with the configured effort even when the Session stored none", async () => {
+  it("queues a thinking-on model without a think effort even when the Session stored none", async () => {
     const terminal = new FakeTerminal();
     const runtime = createRuntime();
     let finishTurn: (() => void) | undefined;
@@ -11448,9 +11448,8 @@ describe("createTuiApp", () => {
     );
     await app.submit("Queued turn");
 
-    // The Session echo carries no stored effort, so the per-Turn selection has to
-    // resolve the configured level. Sending only `variant: thinking` makes Runtime
-    // drop the effort and the provider apply its own default.
+    // Effort is not user-selectable: the queued selection carries the model
+    // variant but never a thinking effort.
     expect(runtime.enqueueMessage).toHaveBeenCalledWith(
       "session-1",
       "Queued turn",
@@ -11459,17 +11458,20 @@ describe("createTuiApp", () => {
           providerId: "minimax",
           modelId: "deep-reasoner-1",
           variant: "thinking",
-          thinking: { effort: "xhigh" },
         }),
       }),
     );
+    const queued = vi.mocked(runtime.enqueueMessage).mock.calls[0]?.[2] as
+      | { model?: Record<string, unknown> }
+      | undefined;
+    expect(queued?.model).not.toHaveProperty("thinking");
 
     finishTurn?.();
     await first;
     await app.stop();
   });
 
-  it("applies a welcome-screen effort to the new Session before sending its first message", async () => {
+  it("applies a welcome-screen model pick without a think effort before the first message", async () => {
     const terminal = new FakeTerminal();
     const runtime = createRuntime();
     vi.mocked(runtime.listModels).mockResolvedValue([
@@ -11483,81 +11485,6 @@ describe("createTuiApp", () => {
         effortOptions: ["low", "medium", "high"],
       },
     ]);
-    let releaseDefaultSelection: ((selected: boolean) => void) | undefined;
-    let releaseSessionSelection: ((selected: boolean) => void) | undefined;
-    vi.mocked(runtime.selectModel)
-      .mockImplementationOnce(
-        async () =>
-          await new Promise<boolean>((resolve) => {
-            releaseDefaultSelection = resolve;
-          }),
-      )
-      .mockImplementationOnce(
-        async () =>
-          await new Promise<boolean>((resolve) => {
-            releaseSessionSelection = resolve;
-          }),
-      );
-    const app = createTuiApp({
-      runtime,
-      terminal,
-      version: "0.1.0",
-      workspaceDir: "/workspace",
-    });
-
-    app.start();
-    await app.ready;
-    await app.submit("/model");
-    terminal.input?.("\u001b[C");
-    terminal.input?.("\r");
-
-    const firstTurn = app.submit("First turn");
-    await vi.waitFor(() =>
-      expect(runtime.selectModel).toHaveBeenNthCalledWith(
-        1,
-        expect.objectContaining({ thinking: { effort: "high" }, variant: "" }),
-        undefined,
-      ),
-    );
-    expect(runtime.selectModel).toHaveBeenCalledOnce();
-    expect(runtime.sendMessage).not.toHaveBeenCalled();
-
-    releaseDefaultSelection?.(true);
-    await vi.waitFor(() =>
-      expect(runtime.selectModel).toHaveBeenNthCalledWith(
-        2,
-        expect.objectContaining({ thinking: { effort: "high" }, variant: "" }),
-        "session-1",
-      ),
-    );
-    expect(runtime.sendMessage).not.toHaveBeenCalled();
-
-    releaseSessionSelection?.(true);
-    await firstTurn;
-
-    expect(runtime.sendMessage).toHaveBeenCalledOnce();
-    expect(runtime.selectModel.mock.invocationCallOrder[1]).toBeLessThan(
-      runtime.sendMessage.mock.invocationCallOrder[0] ??
-        Number.POSITIVE_INFINITY,
-    );
-    await app.stop();
-  });
-
-  it("does not send the first message when Runtime rejects its pending effort", async () => {
-    const terminal = new FakeTerminal();
-    const runtime = createRuntime();
-    vi.mocked(runtime.listModels).mockResolvedValue([
-      {
-        providerId: "custom_provider:byok",
-        modelId: "byok-large-5",
-        displayName: "BYOK Large 5",
-        selected: true,
-        effortOptions: ["low", "medium", "high"],
-      },
-    ]);
-    vi.mocked(runtime.selectModel)
-      .mockResolvedValueOnce(true)
-      .mockResolvedValueOnce(false);
     const app = createTuiApp({
       runtime,
       terminal,
@@ -11570,11 +11497,19 @@ describe("createTuiApp", () => {
     await app.submit("/model");
     terminal.input?.("\r");
     await vi.waitFor(() => expect(runtime.selectModel).toHaveBeenCalledOnce());
+    const [selection, sessionId] = runtime.selectModel.mock.calls[0]!;
+    expect(selection).toEqual(
+      expect.objectContaining({
+        providerId: "custom_provider:byok",
+        modelId: "byok-large-5",
+        variant: "",
+      }),
+    );
+    expect(selection).not.toHaveProperty("thinking");
+    expect(sessionId).toBeUndefined();
 
     await app.submit("First turn");
-
-    expect(runtime.selectModel).toHaveBeenCalledTimes(2);
-    expect(runtime.sendMessage).not.toHaveBeenCalled();
+    expect(runtime.sendMessage).toHaveBeenCalledOnce();
     await app.stop();
   });
 

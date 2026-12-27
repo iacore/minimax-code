@@ -40,8 +40,6 @@ export interface TuiShellState {
   parentSessionTitle?: string;
   model?: string;
   thinking?: 'on' | 'off';
-  /** Think effort level of the selected model; absent when it exposes none. */
-  effort?: string;
   /** Advisor model as `provider/model` while the advisor is on; absent when it is off. */
   advisor?: string;
   accountStatus?: string;

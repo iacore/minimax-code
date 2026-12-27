@@ -8,7 +8,6 @@ import type { Component } from '../../rendering/component.js';
 import type { TuiInteractionSurface } from '../../shell/interaction-surface.js';
 import { TuiModelPicker } from '../../features/model/picker.js';
 import { contextWindowOptions, formatContextWindow } from '../../features/model/context-window.js';
-import { formatTuiEffortLabel, normalizeTuiEffortOptions } from '../../features/model/effort.js';
 import { formatTuiActionFailure } from '../../../user-facing-failure.js';
 
 type AdvisorRuntime = Pick<
@@ -217,7 +216,7 @@ export class TuiAdvisorFlow {
       this.picker === picker && this.isCurrentSession(sessionId, generation);
     const picker: TuiModelPicker = new TuiModelPicker(
       projectAdvisorRoster(models, advisor),
-      (model, effort) => {
+      (model) => {
         if (!isCurrentPicker()) return;
         this.closePicker();
         const contextLimit =
@@ -227,9 +226,8 @@ export class TuiAdvisorFlow {
             enabled: true,
             providerId: model.providerId,
             modelId: model.modelId,
-            // A pick without an effort clears the stored one, as the desktop selector does: the
-            // row may run without thinking, where Runtime would drop a kept effort anyway.
-            thinking: effort?.trim() ? { effort: effort.trim() } : {},
+            // Effort is not user-selectable: clear any stored effort on pick.
+            thinking: {},
             ...(contextLimit !== undefined ? { contextLimit } : {}),
           },
           {
@@ -271,7 +269,6 @@ export class TuiAdvisorFlow {
           ? { unavailableHint: this.options.officialModelLoginHint }
           : {}),
       },
-      undefined,
       filterQuery,
     );
     this.picker = picker;
@@ -393,7 +390,6 @@ function storedSelection(advisor: TuiAdvisor): TuiAdvisorSelection {
     ...(advisor.providerId && advisor.modelId
       ? { providerId: advisor.providerId, modelId: advisor.modelId }
       : {}),
-    ...(advisor.thinking?.effort ? { thinking: { effort: advisor.thinking.effort } } : {}),
     ...(advisor.contextLimit !== undefined ? { contextLimit: advisor.contextLimit } : {}),
   };
 }
@@ -418,11 +414,6 @@ export function projectAdvisorRoster(
     if (advisor?.providerId !== model.providerId || advisor.modelId !== model.modelId) return row;
     if (advisor.enabled) row.selected = true;
     if (advisor.contextLimit !== undefined) row.contextLimit = advisor.contextLimit;
-    const effort = advisor.thinking?.effort;
-    // The picker starts a row at its default effort; for this row that is the stored one.
-    if (effort && normalizeTuiEffortOptions(row.effortOptions).includes(effort)) {
-      row.defaultEffort = effort;
-    }
     return row;
   });
 }
@@ -466,12 +457,9 @@ function describeSwitchChange(enabled: boolean, advisor: TuiAdvisor | undefined)
 function describeAdvisorChange(advisor: TuiAdvisor, sessionId: string | undefined): string {
   const scope = sessionId ? ' for this session and saved as the default' : ' as the default';
   if (!advisor.enabled || !advisor.providerId || !advisor.modelId) return `Advisor off${scope}.`;
-  const effort = advisor.thinking?.effort
-    ? ` · Effort ${formatTuiEffortLabel(advisor.thinking.effort)}`
-    : '';
   const context = advisor.contextLimit
     ? ` · Context ${formatContextWindow(advisor.contextLimit)}`
     : '';
   // Said on every enable: the advisor receives what the main model sees, not a summary.
-  return `Advisor on: ${advisor.providerId}/${advisor.modelId}${effort}${context}${scope}.${ADVISOR_SENDS_CONVERSATION}`;
+  return `Advisor on: ${advisor.providerId}/${advisor.modelId}${context}${scope}.${ADVISOR_SENDS_CONVERSATION}`;
 }

@@ -115,14 +115,14 @@ describe('TuiAdvisorFlow', () => {
           enabled: true,
           providerId: 'custom_provider:acme',
           modelId: 'critic',
-          thinking: { effort: 'medium' },
+          thinking: {},
         },
         'session-a',
       ),
     );
     await waitFor(() =>
       expect(harness.append).toHaveBeenCalledWith(
-        'Advisor on: custom_provider:acme/critic · Effort medium for this session and saved as the default. The full conversation, including tool results and images, is sent to this model.',
+        'Advisor on: custom_provider:acme/critic for this session and saved as the default. The full conversation, including tool results and images, is sent to this model.',
       ),
     );
     expect(harness.flow.selected()).toMatchObject({ enabled: true, modelId: 'critic' });
@@ -184,7 +184,7 @@ describe('TuiAdvisorFlow', () => {
     );
     expect(pickedFromOff.append).toHaveBeenCalledWith('Advisor turned on for all sessions.');
     expect(pickedFromOff.append).toHaveBeenCalledWith(
-      'Advisor on: custom_provider:acme/critic · Effort medium for this session and saved as the default. The full conversation, including tool results and images, is sent to this model.',
+      'Advisor on: custom_provider:acme/critic for this session and saved as the default. The full conversation, including tool results and images, is sent to this model.',
     );
 
     const canceledWhenAlreadyOn = createHarness({ switchOn: true });
@@ -305,7 +305,7 @@ describe('TuiAdvisorFlow', () => {
     expect(harness.flow.selected()).toEqual({ enabled: false });
   });
 
-  it("starts the advisor's row from its own saved effort and window, not the main model's", async () => {
+  it("starts the advisor's row from its own saved window, not the main model's", async () => {
     const harness = createHarness({
       advisor: {
         enabled: true,
@@ -318,13 +318,14 @@ describe('TuiAdvisorFlow', () => {
     harness.runtime.selectAdvisor.mockImplementationOnce(async (selection) => ({
       ...selection,
       enabled: true,
-      thinking: { effort: 'low' },
     }));
 
     await harness.flow.show('');
     const picker = harness.shown[0];
-    // An advisor stores effort and window only, so the main model's Thinking switch is gone.
-    expect(render(picker)).not.toContain('Thinking');
+    // An advisor stores no user-selectable effort, and its Thinking state is fixed (read only).
+    expect(render(picker)).toContain('Thinking On');
+    expect(render(picker)).not.toContain('←/→ thinking');
+    expect(render(picker)).not.toContain('Think effort');
     picker?.handleInput(ENTER);
 
     await waitFor(() =>
@@ -333,7 +334,7 @@ describe('TuiAdvisorFlow', () => {
           enabled: true,
           providerId: 'minimax',
           modelId: 'MiniMax-M3',
-          thinking: { effort: 'low' },
+          thinking: {},
           contextLimit: 512_000,
         },
         'session-a',
@@ -341,7 +342,7 @@ describe('TuiAdvisorFlow', () => {
     );
     await waitFor(() =>
       expect(harness.append).toHaveBeenCalledWith(
-        'Advisor on: minimax/MiniMax-M3 · Effort low · Context 512K for this session and saved as the default. The full conversation, including tool results and images, is sent to this model.',
+        'Advisor on: minimax/MiniMax-M3 · Context 512K for this session and saved as the default. The full conversation, including tool results and images, is sent to this model.',
       ),
     );
   });
@@ -357,7 +358,15 @@ describe('TuiAdvisorFlow', () => {
     const withModel = createHarness({ advisor: saved });
     await withModel.flow.copyDefaultToSession('session-new');
     expect(withModel.runtime.getAdvisor).toHaveBeenCalledWith();
-    expect(withModel.runtime.selectSessionAdvisor).toHaveBeenCalledWith(saved, 'session-new');
+    expect(withModel.runtime.selectSessionAdvisor).toHaveBeenCalledWith(
+      {
+        enabled: false,
+        providerId: 'custom_provider:acme',
+        modelId: 'critic',
+        contextLimit: 200_000,
+      },
+      'session-new',
+    );
     expect(withModel.runtime.selectAdvisor).not.toHaveBeenCalled();
 
     const noModel = createHarness({ advisor: { enabled: false } });

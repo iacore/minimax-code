@@ -3,62 +3,26 @@ import { describe, expect, it, vi } from "vitest";
 import { TuiModelPicker } from "../../src/tui/features/model/picker.js";
 
 describe("TuiModelPicker", () => {
-  it("selects each declared Kimi K3 effort without inventing a medium level", () => {
+  it("does not offer effort controls; left/right leave the selection unchanged", () => {
     const onSelect = vi.fn();
     const model = {
       providerId: "custom_provider:moonshotai",
       modelId: "kimi-k3",
       selected: true,
       effortOptions: ["low", "high", "max"],
-    };
-    const picker = new TuiModelPicker([model], onSelect, vi.fn());
-    expect(stripAnsi(picker.render(80).join("\n"))).toContain("[ high ]");
-    for (const [key, effort] of [
-      ["\u001b[D", "low"],
-      ["\u001b[C", "high"],
-      ["\u001b[C", "max"],
-    ] as const) {
-      picker.handleInput(key);
-      expect(stripAnsi(picker.render(80).join("\n"))).toContain(`[ ${effort} ]`);
-      picker.handleInput("\r");
-      expect(onSelect).toHaveBeenLastCalledWith(model, effort);
-    }
-  });
-
-  it("renders the provider-default effort as (default) while selecting the raw keyword", () => {
-    const onSelect = vi.fn();
-    const model = {
-      providerId: "custom_provider:fireworks-ai",
-      modelId: "auto",
-      selected: true,
-      effortOptions: ["default", "low", "high"],
+      defaultEffort: "high",
     };
     const picker = new TuiModelPicker([model], onSelect, vi.fn());
     const rendered = stripAnsi(picker.render(80).join("\n"));
-    expect(rendered).toContain("(default)");
-    expect(rendered).not.toContain("[ default ]");
+    expect(rendered).not.toContain("Think effort");
+    expect(rendered).not.toContain("Effort");
+    expect(rendered).not.toContain("←/→ effort");
     picker.handleInput("\u001b[D");
-    expect(stripAnsi(picker.render(80).join("\n"))).toContain("[ (default) ]");
+    picker.handleInput("\u001b[C");
     picker.handleInput("\r");
-    expect(onSelect).toHaveBeenLastCalledWith(model, "default");
+    expect(onSelect).toHaveBeenCalledWith(model);
   });
 
-  it("renders the none effort as off while selecting the raw keyword", () => {
-    const onSelect = vi.fn();
-    const model = {
-      providerId: "custom_provider:gemini",
-      modelId: "gemini-3.5-flash",
-      selected: true,
-      effortOptions: ["none", "low", "high"],
-    };
-    const picker = new TuiModelPicker([model], onSelect, vi.fn());
-    expect(stripAnsi(picker.render(80).join("\n"))).toContain("off");
-    expect(stripAnsi(picker.render(80).join("\n"))).not.toContain("none");
-    picker.handleInput("\u001b[D");
-    expect(stripAnsi(picker.render(80).join("\n"))).toContain("[ off ]");
-    picker.handleInput("\r");
-    expect(onSelect).toHaveBeenLastCalledWith(model, "none");
-  });
 
   it("switches M3 context independently of thinking and restores the saved choice", () => {
     const model = {
@@ -95,13 +59,12 @@ describe("TuiModelPicker", () => {
     expect(stripAnsi(reopened.render(100).join("\n"))).toContain("[ 512K ]");
   });
 
-  it("keeps context drafts while filtering, preserves effort and discards cancelled changes", () => {
+  it("keeps context drafts while filtering and discards cancelled changes", () => {
     const model = {
       providerId: "minimax",
       modelId: "MiniMax-M3",
       contextLimit: 512_000,
       contextWindowOptions: [512_000, 1_000_000],
-      effortOptions: ["low", "high"],
     };
     const onSelect = vi.fn();
     const onCancel = vi.fn();
@@ -115,7 +78,6 @@ describe("TuiModelPicker", () => {
     picker.handleInput("\r");
     expect(onSelect).toHaveBeenCalledWith(
       expect.objectContaining({ contextLimit: 1_000_000 }),
-      "high",
     );
     const cancelled = new TuiModelPicker([model], onSelect, onCancel);
     cancelled.handleInput("\t");
@@ -135,8 +97,6 @@ describe("TuiModelPicker", () => {
       contextLimit: 512_000,
       defaultContextLimit: 400_000,
       contextWindowOptions: [400_000, 1_000_000],
-      effortOptions: ["default", "low", "high"],
-      defaultEffort: "default",
     };
     const picker = new TuiModelPicker([poisonedM4], onSelect, vi.fn());
     const rendered = stripAnsi(picker.render(100).join("\n"));
@@ -146,7 +106,6 @@ describe("TuiModelPicker", () => {
     picker.handleInput("\r");
     expect(onSelect).toHaveBeenLastCalledWith(
       expect.objectContaining({ contextLimit: 400_000 }),
-      "default",
     );
     picker.handleInput("\t");
     expect(stripAnsi(picker.render(100).join("\n"))).toContain("[ 1M ]");
@@ -652,40 +611,7 @@ describe("TuiModelPicker", () => {
     );
   });
 
-  it("keeps think effort as a draft until Enter applies it", () => {
-    const onSelect = vi.fn();
-    const picker = new TuiModelPicker(
-      [
-        {
-          providerId: "custom_provider:byok",
-          modelId: "byok-large-5",
-          displayName: "byok-large-5",
-          selected: true,
-          effortOptions: ["low", "medium", "high", "xhigh", "max"],
-        },
-      ],
-      onSelect,
-      vi.fn(),
-    );
-
-    // Middle level mirrors what Runtime applies without an explicit choice.
-    expect(stripAnsi(picker.render(80).join("\n"))).toContain("Think effort");
-    expect(stripAnsi(picker.render(80).join("\n"))).toContain("[ high ]");
-
-    picker.handleInput("\u001b[C");
-
-    expect(onSelect).not.toHaveBeenCalled();
-    expect(stripAnsi(picker.render(80).join("\n"))).toContain("[ xhigh ]");
-
-    picker.handleInput("\r");
-
-    expect(onSelect).toHaveBeenCalledWith(
-      expect.objectContaining({ modelId: "byok-large-5" }),
-      "xhigh",
-    );
-  });
-
-  it("starts the selected row from the Session effort and clamps at the ends", () => {
+  it("never renders or applies a think effort", () => {
     const onSelect = vi.fn();
     const picker = new TuiModelPicker(
       [
@@ -695,219 +621,19 @@ describe("TuiModelPicker", () => {
           displayName: "byok-large-5",
           selected: true,
           effortOptions: ["low", "medium", "high"],
-        },
-      ],
-      onSelect,
-      vi.fn(),
-      {},
-      "low",
-    );
-
-    expect(stripAnsi(picker.render(80).join("\n"))).toContain("[ low ]");
-    picker.handleInput("\u001b[D");
-    expect(stripAnsi(picker.render(80).join("\n"))).toContain("[ low ]");
-
-    picker.handleInput("\r");
-
-    expect(onSelect).toHaveBeenCalledWith(
-      expect.objectContaining({ modelId: "byok-large-5" }),
-      "low",
-    );
-  });
-
-  it("uses effort as the only control when legacy metadata also exposes Thinking", () => {
-    const onSelect = vi.fn();
-    const picker = new TuiModelPicker(
-      [
-        {
-          providerId: "custom_provider:byok",
-          modelId: "byok-large-5",
-          displayName: "byok-large-5",
-          selected: true,
-          variant: "",
-          thinkingConfig: { mode: "switchable", defaultValue: "false" },
-          effortOptions: ["low", "medium", "high"],
+          defaultEffort: "high",
         },
       ],
       onSelect,
       vi.fn(),
     );
-
     const rendered = stripAnsi(picker.render(90).join("\n"));
-    expect(rendered).toContain("←/→ effort");
-    expect(rendered).not.toContain("t thinking");
-    expect(rendered).not.toContain("Thinking (");
-    expect(rendered).not.toContain("[ Off ]");
-
-    picker.handleInput("\u001b[D");
-    expect(stripAnsi(picker.render(90).join("\n"))).toContain("[ low ]");
-
-    picker.handleInput("\r");
-
-    expect(onSelect).toHaveBeenCalledWith(
-      expect.objectContaining({ modelId: "byok-large-5", variant: "" }),
-      "low",
-    );
-  });
-
-  it("applies the configured effort when a thinking-on model is confirmed without touching effort", () => {
-    const onSelect = vi.fn();
-    const picker = new TuiModelPicker(
-      [
-        {
-          providerId: "minimax",
-          modelId: "deep-reasoner-1",
-          displayName: "deep-reasoner-1",
-          variant: "thinking",
-          thinkingConfig: { mode: "switchable", defaultValue: "true" },
-          effortOptions: ["xhigh"],
-        },
-      ],
-      onSelect,
-      vi.fn(),
-    );
-
-    picker.handleInput("\r");
-
-    // Thinking is already on, so the Run must carry the configured level. Sending
-    // the model without an effort lets the provider fall back to its own default.
-    expect(onSelect).toHaveBeenCalledWith(
-      expect.objectContaining({ modelId: "deep-reasoner-1" }),
-      "xhigh",
-    );
-  });
-
-  it("applies the configured effort when a forced-on model is confirmed", () => {
-    const onSelect = vi.fn();
-    const picker = new TuiModelPicker(
-      [
-        {
-          providerId: "minimax",
-          modelId: "deep-reasoner-1",
-          displayName: "deep-reasoner-1",
-          variant: "thinking",
-          thinkingConfig: { mode: "forced_on" },
-          effortOptions: ["xhigh"],
-        },
-      ],
-      onSelect,
-      vi.fn(),
-    );
-
-    picker.handleInput("\r");
-
-    expect(onSelect).toHaveBeenCalledWith(
-      expect.objectContaining({ modelId: "deep-reasoner-1" }),
-      "xhigh",
-    );
-  });
-
-  it("keeps an explicit legacy variant when Enter is pressed without choosing effort", () => {
-    const onSelect = vi.fn();
-    const picker = new TuiModelPicker(
-      [
-        {
-          providerId: "custom_provider:byok",
-          modelId: "byok-large-5",
-          displayName: "byok-large-5",
-          selected: true,
-          variant: "",
-          thinkingConfig: { mode: "switchable", defaultValue: "false" },
-          effortOptions: ["low", "medium", "high"],
-        },
-      ],
-      onSelect,
-      vi.fn(),
-    );
-
-    const rendered = stripAnsi(picker.render(90).join("\n"));
-    expect(rendered).not.toMatch(/\[\s*(?:low|medium|high)\s*\]/u);
-
-    picker.handleInput("\r");
-
-    expect(onSelect).toHaveBeenCalledWith(
-      expect.objectContaining({ modelId: "byok-large-5", variant: "" }),
-    );
-  });
-
-  it("shows a fixed catalog effort without offering editable levels", () => {
-    const onSelect = vi.fn();
-    const model = {
-      providerId: "minimax",
-      modelId: "fixed",
-      defaultEffort: "max",
-      thinkingConfig: { mode: "forced_on" },
-    };
-    const picker = new TuiModelPicker([model], onSelect, vi.fn());
-    const rendered = stripAnsi(picker.render(100).join("\n"));
-    expect(rendered).toContain("Effort max (fixed)");
-    expect(rendered).not.toContain("Thinking On");
-    expect(rendered).not.toContain("←/→ effort");
-    picker.handleInput("\r");
-    expect(onSelect).toHaveBeenCalledWith(model, "max");
-  });
-
-  it("keeps the thinking switch usable alongside a fixed default effort", () => {
-    const onSelect = vi.fn();
-    const model = {
-      providerId: "minimax",
-      modelId: "fixed-switchable",
-      defaultEffort: "max",
-      thinkingConfig: { mode: "switchable", defaultValue: "true" },
-    };
-    const picker = new TuiModelPicker([model], onSelect, vi.fn());
-    expect(stripAnsi(picker.render(100).join("\n"))).toContain(
-      "Effort max (fixed)",
-    );
-    picker.handleInput("\x1b[C");
-    expect(stripAnsi(picker.render(100).join("\n"))).not.toContain(
-      "Effort max",
-    );
-    picker.handleInput("\r");
-    expect(onSelect).toHaveBeenCalledWith({ ...model, variant: "" });
-
-    const offModel = { ...model, variant: "" };
-    const enable = new TuiModelPicker([offModel], onSelect, vi.fn());
-    enable.handleInput("\x1b[C");
-    expect(stripAnsi(enable.render(100).join("\n"))).toContain(
-      "Effort max (fixed)",
-    );
-    enable.handleInput("\r");
-    expect(onSelect).toHaveBeenLastCalledWith(
-      { ...model, variant: "thinking" },
-      "max",
-    );
-  });
-
-  it("leaves models without effort levels untouched", () => {
-    const onSelect = vi.fn();
-    const picker = new TuiModelPicker(
-      [
-        {
-          providerId: "minimax",
-          modelId: "MiniMax-M3",
-          displayName: "MiniMax-M3",
-          selected: true,
-          variant: "thinking",
-          thinkingConfig: { mode: "switchable", defaultValue: "true" },
-        },
-      ],
-      onSelect,
-      vi.fn(),
-      {},
-      "high",
-    );
-
-    const rendered = stripAnsi(picker.render(80).join("\n"));
     expect(rendered).not.toContain("Think effort");
-    expect(rendered).toContain("←/→ thinking");
-
-    picker.handleInput("\u001b[D");
+    expect(rendered).not.toContain("[ high ]");
+    expect(rendered).not.toContain("efforts");
     picker.handleInput("\r");
-
-    expect(onSelect).toHaveBeenCalledWith(
-      expect.objectContaining({ variant: "" }),
-    );
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ modelId: "byok-large-5" }));
+    expect(onSelect.mock.calls[0]).toHaveLength(1);
   });
 });
 
