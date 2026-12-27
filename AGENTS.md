@@ -14,6 +14,11 @@ Port TypeScript & Civet to Lean when theorem is needed.
 
 all external I/O MUST be virtualized, including (not limited to) FS & Network
 
+rationale: the point of virtualizing network access is that its trace is
+checkable — every access goes through a recorded seam, so verification can
+assert what was reached, with what payload, and what came back; nothing
+talks to the real network where the trace would be invisible
+
 in-memory state does NOT need virtualizing: a real in-memory implementation
 (in-memory sqlite/duckdb, in-process locks and queues) is preferred over shimming
 
