@@ -24,13 +24,16 @@ in-memory state does NOT need virtualizing: a real in-memory implementation
 
 ## Database
 
-- no synchronous DB operation: the DB access layer is async only
-- the engine is DuckDB through the official `@duckdb/node-api` package, wrapped
-  in Effect (`packages/shared/src/effect-duckdb.ts`); the server model keeps the
-  engine in a long-lived owner process and clients await async responses
-- on-disk compatibility: legacy SQLite files are read and written through
-  DuckDB's sqlite extension (`ATTACH ... (TYPE sqlite)`), so existing databases
-  keep their file format
+- never block the main thread with a DB operation: the DB access layer is
+  async only on the main thread
+- both engines may be used against the same on-disk SQLite files
+- `bun:sqlite` for transactional point reads/writes: it is synchronous by
+  nature, so it runs only inside the long-lived engine owner process (a
+  dedicated thread), never on the main thread; clients await async responses
+- DuckDB through the official `@duckdb/node-api` package, wrapped in Effect
+  (`packages/shared/src/effect-duckdb.ts`), for analytical/bulk queries: it
+  reads and writes the same SQLite files via its sqlite extension
+  (`ATTACH ... (TYPE sqlite)`)
 
 theorem >> proptest >> unittest
 
