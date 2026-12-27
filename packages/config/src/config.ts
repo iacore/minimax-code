@@ -944,12 +944,12 @@ export interface DailyDigestConfig {
 
 export interface ContextManagementConfig {
   /**
-   * Models for which the per-message `<system-reminder>` injection is fully
+   * Models for which the per-message `<output is="system-reminder">` injection is fully
    * disabled.
    *
    * Used by models with very tight context budgets where repeated SR
    * injection is too costly (e.g. minimax M2.7). Each turn the daemon would
-   * normally append a `<system-reminder>` block to the user message; for
+   * normally append a `<output is="system-reminder">` block to the user message; for
    * listed models the block is skipped entirely.
    *
    * Format: array of `"providerID/modelID"` strings.

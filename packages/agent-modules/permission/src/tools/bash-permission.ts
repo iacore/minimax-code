@@ -1281,7 +1281,7 @@ function evaluateSingleSubcommand(
   // bypass modes). Unbounded whole-disk traversals (`find /` with no
   // -maxdepth, `grep -r /`, `du /`, `ls -R /`, Windows `dir /s C:\`) are not
   // dangerous but routinely run for many minutes and surface to the user as a
-  // stuck turn. We `deny` outright with a <system-reminder> steering the model
+  // stuck turn. We `deny` outright with a <output is="system-reminder"> steering the model
   // to a narrower / faster command.
   //
   // Placed in the COMMON layer (before the bypass early-exit) on purpose: this
@@ -1297,7 +1297,7 @@ function evaluateSingleSubcommand(
       verdict: 'deny',
       reason: {
         type: 'safetyCheck',
-        description: `<system-reminder>\n${slowHit.guidance}\n</system-reminder>`,
+        description: `<output is="system-reminder">\n${slowHit.guidance}\n</output>`,
         category: slowHit.category,
       },
     });

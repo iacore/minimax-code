@@ -420,8 +420,10 @@ export function createHostedAgentCapabilities(
 function asSingleReminderBlock(text: string): string {
   const normalized = text
     .trim()
+    .replaceAll(/<\s*output\s+is="system-reminder"\s*>/giu, '')
+    .replaceAll(/<\s*\/\s*output\s*>/giu, '')
     .replaceAll(/<\s*system-reminder\s*>/giu, '')
     .replaceAll(/<\s*\/\s*system-reminder\s*>/giu, '')
     .trim();
-  return normalized ? ['<system-reminder>', normalized, '</system-reminder>'].join('\n') : '';
+  return normalized ? ['<output is="system-reminder">', normalized, '</output>'].join('\n') : '';
 }

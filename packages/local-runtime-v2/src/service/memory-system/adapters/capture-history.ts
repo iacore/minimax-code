@@ -245,9 +245,15 @@ function genuineUserText(message: Record<string, unknown>): string | undefined {
 
 function stripGeneratedBlocks(content: string): string {
   return content
-    .replace(/<system-reminder\b[^>]*>[\s\S]*?<\/system-reminder>/giu, '')
+    .replace(
+      /<output\s+is="system-reminder"[^>]*>[\s\S]*?<\/output>|<system-reminder\b[^>]*>[\s\S]*?<\/system-reminder>/giu,
+      '',
+    )
     .replace(/<background-task-finished\b[^>]*>[\s\S]*?<\/background-task-finished>/giu, '')
-    .replace(/<(?:system-reminder|background-task-finished)\b[^>]*\/>/giu, '')
+    .replace(
+      /<(?:system-reminder|background-task-finished)\b[^>]*\/>|<output\s+is="system-reminder"[^>]*\/>/giu,
+      '',
+    )
     .trim();
 }
 

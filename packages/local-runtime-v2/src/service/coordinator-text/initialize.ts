@@ -13,7 +13,7 @@ import {
   TASK_REPORT_OPEN,
 } from './contracts.js';
 
-/** A `<system-reminder>` around one text or the lines of one. */
+/** A `<output is="system-reminder">` around one text or the lines of one. */
 export function wrapSystemReminder(body: string | readonly string[]): string {
   return [
     SYSTEM_REMINDER_OPEN,

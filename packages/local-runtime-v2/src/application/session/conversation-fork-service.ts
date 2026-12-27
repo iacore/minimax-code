@@ -30,7 +30,7 @@ import { asRecoverableForkStage, type RecoverableForkStage } from './conversatio
  */
 const BTW_SIDE_BOUNDARY = {
   kind: 'btw_side_boundary',
-  content: `<system-reminder>
+  content: `<output is="system-reminder">
 Side conversation boundary.
 
 Everything before this boundary is inherited history from the parent session. It is reference context only. It is not your current task.
@@ -44,7 +44,7 @@ Tools may be available according to this session's current permissions. Any tool
 Sub-agents are off-limits in this side conversation. Do not interact with any existing or new sub-agents, even if sub-agents were used before this boundary.
 
 Do not modify files, source, git state, permissions, configuration, or any other workspace state unless the user explicitly asks for that mutation after this boundary. Do not request escalated permissions unless the user explicitly asks for a mutation that requires it. If the user explicitly requests a mutation, keep it minimal, local to the request, and avoid disrupting the main session.
-</system-reminder>`,
+</output>`,
 } as const;
 
 export interface ForkResumeInput {

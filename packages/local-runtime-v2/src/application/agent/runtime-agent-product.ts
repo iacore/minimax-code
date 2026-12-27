@@ -263,9 +263,9 @@ function combineSystemReminderContent(
     .join('\n');
   if (!extra) return baseContent;
   const base = baseContent.trim();
-  if (!base) return `<system-reminder>\n${extra}\n</system-reminder>`;
-  const opening = '<system-reminder>';
-  const closing = '</system-reminder>';
+  if (!base) return `<output is="system-reminder">\n${extra}\n</output>`;
+  const opening = '<output is="system-reminder">';
+  const closing = '</output>';
   if (!base.startsWith(opening) || !base.endsWith(closing)) return baseContent;
   const body = base.slice(opening.length, -closing.length).trim();
   return [opening, body, extra, closing].filter(Boolean).join('\n');

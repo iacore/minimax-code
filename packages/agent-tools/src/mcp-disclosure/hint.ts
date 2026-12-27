@@ -17,7 +17,7 @@ export interface McpToolSearchHintOptions {
 export function renderMcpToolSearchHintBlock(options: McpToolSearchHintOptions = {}): string {
   const builtinNames = options.builtinToolNames ?? [];
   return [
-    '<system-reminder>',
+    '<output is="system-reminder">',
     'Use `tool_search` to discover permitted on-demand tools for scheduled tasks, session management, Space files, and MCP integrations.',
     ...(builtinNames.length > 0
       ? [
@@ -35,6 +35,6 @@ export function renderMcpToolSearchHintBlock(options: McpToolSearchHintOptions =
           '`mcp_invoke` with the exact `tool_name` and `arguments`. Availability follows the current Agent.',
         ]),
     'Keep using direct tools when they cover the task; search results supply the definitions of additional tools.',
-    '</system-reminder>',
+    '</output>',
   ].join('\n');
 }

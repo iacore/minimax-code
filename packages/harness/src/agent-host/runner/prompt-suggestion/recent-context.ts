@@ -245,7 +245,7 @@ function blankLineStart(value: string, from: number): { start: number; end: numb
 
 function cleanUserText(value: string): string {
   let text = removeTaggedBlocks(
-    removeTaggedBlocks(value, '<system-reminder>', '</system-reminder>'),
+    removeTaggedBlocks(value, '<output is="system-reminder">', '</output>'),
     '<questionnaire-response>',
     '</questionnaire-response>',
   );

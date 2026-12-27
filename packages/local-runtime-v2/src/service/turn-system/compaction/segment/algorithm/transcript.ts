@@ -25,7 +25,8 @@ const QUESTIONNAIRE_RESPONSE = /<questionnaire-response\b/u;
 
 const WAKE_LINE = /^<wake\b[^>]*\/>\s*$/u;
 /** Host reminder blocks the Host puts in front of a user's text. */
-const LEADING_HOST_REMINDERS = /^(?:\s*<system-reminder>[\s\S]*?<\/system-reminder>)+\s*/u;
+const LEADING_HOST_REMINDERS =
+  /^(?:\s*(?:<output is="system-reminder">[\s\S]*?<\/output>|<system-reminder\b[^>]*>[\s\S]*?<\/system-reminder>))+\s*/u;
 const ATTACHMENT_TAG =
   /<attachment name="([^"]*)" mime="[^"]*" path="([^"]*)"[^>]*kind="(image|video|text|file)"[^>]*>/gu;
 

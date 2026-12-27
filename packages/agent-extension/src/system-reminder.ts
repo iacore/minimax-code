@@ -4,7 +4,7 @@
  * `pi.registerReminderProvider`.
  *
  * `SystemReminderService` already owns a `SystemReminderRegistry` chain; `buildReminder` assembles
- * one `<system-reminder>` block. This adapter registers that aggregated block as one reminder
+ * one `<output is="system-reminder">` block. This adapter registers that aggregated block as one reminder
  * emission rather than a user prompt prefix, honoring `Reminder.content`'s complete-block contract.
  * Hosts consuming `AssemblyResult.reminders` inject blocks in assembler order without adding
  * wrappers.
@@ -69,7 +69,7 @@ export function systemReminderExtension(options: SystemReminderExtensionOptions)
   const id = options.id ?? 'system-reminder';
   const description =
     options.description ??
-    'Emit an aggregated <system-reminder> block each turn via SystemReminderService.';
+    'Emit an aggregated <output is="system-reminder"> block each turn via SystemReminderService.';
   return {
     id,
     description,

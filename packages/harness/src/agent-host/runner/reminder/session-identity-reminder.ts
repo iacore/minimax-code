@@ -21,7 +21,7 @@ export function createSessionIdentityReminderHook(
     const marker = {
       role: 'custom' as const,
       customType: SESSION_IDENTITY_REMINDER_CUSTOM_TYPE,
-      content: `<system-reminder>\nsessionId: ${input.sessionId}\n</system-reminder>`,
+      content: `<output is="system-reminder">\nsessionId: ${input.sessionId}\n</output>`,
       display: false as const,
       timestamp: Date.now(),
     };

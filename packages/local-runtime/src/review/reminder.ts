@@ -13,22 +13,22 @@ export function buildInlineReviewReminder(
   delivery: ReviewContextDelivery = 'full',
 ): string {
   return [
-    '<system-reminder>',
+    '<output is="system-reminder">',
     '<code-review-instructions>',
     escapeReminderClosingTags(prepared.reviewPrompt),
     '</code-review-instructions>',
     delivery === 'git-discovery'
       ? buildGitDiscoveryScopeBlock()
       : buildReviewContextBlock(prepared),
-    '</system-reminder>',
+    '</output>',
   ].join('\n');
 }
 
 export function buildSubagentReviewUserMessage(prepared: PreparedReview): string {
   return [
-    '<system-reminder>',
+    '<output is="system-reminder">',
     buildReviewContextBlock(prepared),
-    '</system-reminder>',
+    '</output>',
     '',
     prepared.request,
   ].join('\n');

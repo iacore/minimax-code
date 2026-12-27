@@ -168,7 +168,7 @@ export type UserPromptContributor = PromptContributor<TurnAssemblyCtx>;
 
 export interface Reminder {
   /**
-   * Exactly one non-empty rendered `<system-reminder>...</system-reminder>`
+   * Exactly one non-empty rendered `<output is="system-reminder">...</output>`
    * block. Raw, nested (including self-closing/attributed same-name tags),
    * prefixed, suffixed, or multiple blocks are malformed.
    * The host preserves provider order and must not add another wrapper.

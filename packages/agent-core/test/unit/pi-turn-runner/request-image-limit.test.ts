@@ -50,7 +50,7 @@ function attachmentTag(path: string, inline: boolean): string {
 function userWithImages(turn: number, imageCount: number, withReminder = true): UserMessage {
   const paths = Array.from({ length: imageCount }, (_, index) => `/tmp/shots/turn${turn}-${index + 1}.png`);
   const reminder = withReminder
-    ? `<system-reminder>\n${paths.map((path) => attachmentTag(path, true)).join("\n")}\n</system-reminder>\n`
+    ? `<output is="system-reminder">\n${paths.map((path) => attachmentTag(path, true)).join("\n")}\n</output>\n`
     : "";
   return {
     role: "user",

@@ -20,10 +20,10 @@ const OUTPUT_REVISION_PROMPT_KEY = 'desktop-task/output-revision/system.md';
 export const RETRY_CONTINUATION_PROMPT_KEY = 'desktop-task/retry/continuation.md';
 
 export const DEFAULT_RETRY_CONTINUATION_PROMPT = [
-  '<system-reminder>',
+  '<output is="system-reminder">',
   'The previous assistant turn did not deliver a completed response (aborted, errored, or stalled while streaming).',
   "Continue working on the user's outstanding request from the last completed action. Do not restart, do not greet the user, and do not ask what to do next — resume the task in progress.",
-  '</system-reminder>',
+  '</output>',
 ].join('\n');
 
 /**
@@ -31,10 +31,10 @@ export const DEFAULT_RETRY_CONTINUATION_PROMPT = [
  * the Agent to keep going without adding a user turn to the transcript.
  */
 export const DEFAULT_CONTINUE_TURN_PROMPT = [
-  '<system-reminder>',
+  '<output is="system-reminder">',
   "The user asked you to continue without writing a message. Continue working on the user's outstanding request from the last completed action.",
   'Pick the next unfinished step, make concrete progress and verify it. Do not restart, do not greet the user, and do not ask what to do next — resume the task in progress.',
-  '</system-reminder>',
+  '</output>',
 ].join('\n');
 
 export const DEFAULT_OUTPUT_REVISION_INSTRUCTION =

@@ -165,12 +165,12 @@ export function buildLocalAttachmentSystemReminder(input: {
   }
   if (lines.length === 0) return '';
   return [
-    '<system-reminder>',
+    '<output is="system-reminder">',
     'The user provided local attachments for this turn. Use the file paths below whenever a tool or file read needs the attachment bytes. Do not guess attachment filenames.',
     "When an attachment also includes desktop_path, that is the user's original source location before asset registration. Use it when the request refers to the original file or folder.",
     'Text attachments are not inlined into this prompt; read the file path if you need their contents.',
     ...lines,
-    '</system-reminder>',
+    '</output>',
   ].join('\n');
 }
 

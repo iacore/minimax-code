@@ -95,14 +95,14 @@ export async function buildAgentGreetingReminder(
       `persona_present: ${profile.persona?.trim() ? 'true' : 'false'}`,
     ].filter((value): value is string => Boolean(value));
     return [
-      '<system-reminder>',
+      '<output is="system-reminder">',
       'Reply in the user interface language when it is clear from context.',
       '',
       "## What's already set on you",
       ...facts,
       '',
       template,
-      '</system-reminder>',
+      '</output>',
     ].join('\n');
   };
   if (promptRead) return render(promptRead);

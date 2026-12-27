@@ -1,8 +1,8 @@
 /** One assignment delivery can contain several reports, each with its own model-only reminders. */
 export const TASK_REPORT_OPEN = '<task-report>';
 export const TASK_REPORT_CLOSE = '</task-report>';
-export const SYSTEM_REMINDER_OPEN = '<system-reminder>';
-export const SYSTEM_REMINDER_CLOSE = '</system-reminder>';
+export const SYSTEM_REMINDER_OPEN = '<output is="system-reminder">';
+export const SYSTEM_REMINDER_CLOSE = '</output>';
 
 export const TASK_REPORT_FIELDS = {
   task: '任务：',

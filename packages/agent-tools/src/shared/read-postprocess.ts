@@ -20,7 +20,7 @@
  *   chars (OpenCode/Kimi convention) keeps the rest of the file readable.
  *
  * - Empty file reminder: an empty tool result is a known model-confuser;
- *   reference CLI replaces it with an explicit `<system-reminder>` warning.
+ *   reference CLI replaces it with an explicit `<output is="system-reminder">` warning.
  *   We do the same at the wrapper level.
  *
  * Deviation from reference CLI, on purpose: cc normalizes CRLF→LF (and strips
@@ -39,7 +39,7 @@ export const READ_LINE_TRUNCATED_SUFFIX = '... (line truncated)';
 
 /** Copied from reference CLI FileReadTool mapToolResultToToolResultBlockParam. */
 export const READ_EMPTY_FILE_REMINDER =
-  '<system-reminder>Warning: the file exists but the contents are empty.</system-reminder>';
+  '<output is="system-reminder">Warning: the file exists but the contents are empty.</output>';
 
 /**
  * Prefix `content` lines with 1-indexed line numbers, cat -n style.

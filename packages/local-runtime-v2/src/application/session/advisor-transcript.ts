@@ -32,7 +32,7 @@ export interface AdvisorTranscriptOptions {
   /**
    * Keeps the transcript within `maxTokens`. The system prompt and the latest message always
    * stay, then the task: the first user message with the user messages before it that hold only
-   * `<system-reminder>` blocks (catalog, notices), or the first user message alone when that
+   * `<output is="system-reminder">` blocks (catalog, notices), or the first user message alone when that
    * whole head does not fit. Then the most recent messages that fit; one marker counts every
    * message left out. Absent forwards everything.
    */
@@ -238,10 +238,11 @@ function keepWithinBudget(
   return pickKeptMessages(costs, available, taskHeadCount(input.messages));
 }
 
-const SYSTEM_REMINDER_BLOCK = /<system-reminder\b[^>]*>[\s\S]*?<\/system-reminder>/giu;
+const SYSTEM_REMINDER_BLOCK =
+  /<output\s+is="system-reminder"[^>]*>[\s\S]*?<\/output>|<system-reminder\b[^>]*>[\s\S]*?<\/system-reminder>/giu;
 
 /**
- * A user message holding only `<system-reminder>` blocks (catalog, notice), not the user's words.
+ * A user message holding only `<output is="system-reminder">` blocks (catalog, notice), not the user's words.
  * Any other text, such as a `<wake …>` delta, makes it a user message like any other.
  */
 function isReminderOnlyUser(message: Message | undefined): boolean {

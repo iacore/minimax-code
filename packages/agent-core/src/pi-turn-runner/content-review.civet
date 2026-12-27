@@ -80,7 +80,7 @@ export function newContentReviewTurnState(options)
 
 /**
  * 包在主调用 StreamFn 外层（llm-retry 之外、只对真实 provider 调用），只改写重发的那次请求：
- * 加 `X-Mavis-Regenerate-Of` / `X-Mavis-Regenerate-Attempt`，引导词包在 `<system-reminder>` 里作为新的
+ * 加 `X-Mavis-Regenerate-Of` / `X-Mavis-Regenerate-Attempt`，引导词包在 `<output is="system-reminder">` 里作为新的
  * text 块追加到最后一条 user 消息末尾；不改系统提示词、不碰 transcript。其余调用原样透传。
  * 改写挂在宿主 onPayload 之后，llm-retry 的物理重试复用同一份 options，所以同一次重发被重试时还会再带。
  */
@@ -119,7 +119,7 @@ function regenerationHeaders(regeneration)
  * 引导词包在 system-reminder 里：网关做输入审核时会剥掉这类块，不会把引导词当成用户的话再审一遍。
  */
 function guideReminder(guidePrompt)
-  return `<system-reminder>\n${guidePrompt}\n</system-reminder>`
+  return `<output is="system-reminder">\n${guidePrompt}\n</output>`
 
 /**
  * 把文字作为新的 text 块追加到请求体最后一条 role=user 消息（tool_result 也是 user 消息）末尾。

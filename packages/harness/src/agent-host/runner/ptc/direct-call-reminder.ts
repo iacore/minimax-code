@@ -19,9 +19,9 @@ export function renderDirectCallReminder(toolNames: readonly string[]): string {
       : `await tools[${JSON.stringify(first)}]({ ... })`;
   const pronoun = names.length === 1 ? 'it' : 'them';
   return [
-    '<system-reminder>',
+    '<output is="system-reminder">',
     `Do not call ${joinNames(names)} directly in this turn. Call ${pronoun} inside run_code: ${example}. Put your next tool calls in one run_code program.`,
-    '</system-reminder>',
+    '</output>',
   ].join('\n');
 }
 

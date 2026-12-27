@@ -28,7 +28,7 @@ export function buildSlashSkillReminder(
   }
   return name
     ? [
-        '<system-reminder>',
+        '<output is="system-reminder">',
         `The user referenced the \`${name}\` skill via \`/${name}\`.`,
         'Treat this as an explicit request to use that skill, not as plain slash-command text.',
         '',
@@ -36,7 +36,7 @@ export function buildSlashSkillReminder(
         'Do NOT respond based on the description in `<available_skills>` alone — the description only summarizes when to use it; the SKILL.md contains the actual workflow, constraints, and required outputs.',
         '',
         "If after loading the skill you genuinely need clarification, ask AFTER you've read the skill, not before.",
-        '</system-reminder>',
+        '</output>',
       ].join('\n')
     : '';
 }
@@ -46,7 +46,7 @@ export function optionalReminderBlock(owner: string, content: string): string {
   if (!block) return '';
   if (!isCompleteSystemReminderBlock(block)) {
     throw new TypeError(
-      `Local Turn ${owner} reminder owner must return one complete <system-reminder> block or an empty string.`,
+      `Local Turn ${owner} reminder owner must return one complete <output is="system-reminder"> block or an empty string.`,
     );
   }
   return block;

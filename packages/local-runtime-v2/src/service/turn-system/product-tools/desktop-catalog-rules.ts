@@ -64,7 +64,7 @@ export const desktopPromptBlocks: HostPromptBlocks = ({ tools, childTools }) => 
   if (!topLevel && !childTools.some(isComputerUse)) return [];
   return [
     [
-      '<system-reminder>',
+      '<output is="system-reminder">',
       topLevel
         ? 'Computer Use is enabled for this task. Use only the current computer_* tool schemas.'
         : 'Computer Use is enabled for this task. Call computer_* tools inside run_code with await tools.computer_<action>(args); use only the current computer_* tool schemas.',
@@ -75,7 +75,7 @@ export const desktopPromptBlocks: HostPromptBlocks = ({ tools, childTools }) => 
         : []),
       'Inspect the actual application and window before acting; do not guess app identifiers or shortcuts.',
       'Verify the resulting UI before claiming success. Report actual tool failures without inventing tool aliases.',
-      '</system-reminder>',
+      '</output>',
     ].join('\n'),
   ];
 };

@@ -1,5 +1,5 @@
-const OPEN_TAG = '<system-reminder>'
-const CLOSE_TAG = '</system-reminder>'
+const OPEN_TAG = '<output is="system-reminder">'
+const CLOSE_TAG = '</output>'
 
 export function wrapSystemReminderBlocks(blocks)
   `${OPEN_TAG}\n${blocks.join('\n\n')}\n${CLOSE_TAG}`

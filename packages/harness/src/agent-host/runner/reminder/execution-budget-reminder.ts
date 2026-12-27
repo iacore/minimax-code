@@ -8,7 +8,7 @@ import type { ExecutionBudgetReminderAdmission } from '../../execution/contracts
 
 const EXECUTION_BUDGET_REMINDER_CUSTOM_TYPE = 'execution_budget_reminder';
 const LIFTED_REMINDER =
-  '<system-reminder>No execution time limit applies to this turn. Earlier execution time limits applied only to their own turns.</system-reminder>';
+  '<output is="system-reminder">No execution time limit applies to this turn. Earlier execution time limits applied only to their own turns.</output>';
 
 type HistoryMessage = PiBeforeLlmCallHookInput['canonicalMessages'][number];
 
@@ -232,5 +232,5 @@ function formatBudgetReminder(
       : `${Math.max(10, Math.round(totalMs / 10_000) * 10)} seconds`;
   const scope = first ? ' Model generation, tools, and waiting all count against it.' : '';
   const replaces = replacesEarlier ? ' This replaces any earlier execution time limit.' : '';
-  return `<system-reminder>Execution time remaining for this turn: ${remaining} of ${total} total.${scope}${replaces}</system-reminder>`;
+  return `<output is="system-reminder">Execution time remaining for this turn: ${remaining} of ${total} total.${scope}${replaces}</output>`;
 }

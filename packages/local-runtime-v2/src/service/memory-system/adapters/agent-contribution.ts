@@ -95,11 +95,11 @@ export class MemoryAgentContributionAdapter implements MemoryAgentContribution {
       return {
         status: 'ready',
         content: [
-          '<system-reminder>',
+          '<output is="system-reminder">',
           '<memory-v2-summary>',
           encodeUntrustedSummary(summary.markdown),
           '</memory-v2-summary>',
-          '</system-reminder>',
+          '</output>',
         ].join('\n'),
       };
     } catch {
@@ -156,7 +156,7 @@ function extractUsageMarker(text: string): {
 
 /**
  * Encode untrusted summary content to prevent prompt injection via closing tags,
- * including a forged `</system-reminder>`.
+ * including a forged `</output>`.
  */
 function encodeUntrustedSummary(raw: string): string {
   return raw.replace(/</g, '&lt;').replace(/>/g, '&gt;');

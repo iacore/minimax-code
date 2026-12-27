@@ -10,7 +10,7 @@ import type { VerificationHostContext } from '@mavis/goal';
  * to the model, no host jargon.
  */
 export function renderGoalVerifierReminder(hostContext: VerificationHostContext): string {
-  return `<system-reminder>
+  return `<output is="system-reminder">
 You are verifying a Goal for the host, not working on it.
 
 For this Goal-specific run, the rules below replace the generic verifier
@@ -57,5 +57,5 @@ Use PASS when the objective is already satisfied, FAIL when it is not, and
 PARTIAL when the evidence available to you cannot decide it. For FAIL, list the
 concrete evidence gaps as \`- \` bullets above the verdict line; the host hands
 those bullets back to the agent that is still working.
-</system-reminder>`;
+</output>`;
 }

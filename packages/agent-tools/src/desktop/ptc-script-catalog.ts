@@ -72,12 +72,12 @@ export function renderPtcScriptCatalog(catalog: PtcScriptCatalog): string | unde
     );
   }
   return [
-    '<system-reminder>',
+    '<output is="system-reminder">',
     '<run-code-scripts>',
     PTC_SCRIPTS_USAGE,
     ...lines,
     '</run-code-scripts>',
-    '</system-reminder>',
+    '</output>',
   ].join('\n');
 }
 

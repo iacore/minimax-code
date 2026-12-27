@@ -183,7 +183,7 @@ export async function readNotebookAsToolResult(opts: ReadNotebookOptions): Promi
   if (content.length === 0) {
     content.push({
       type: 'text',
-      text: '<system-reminder>Warning: the notebook exists but has no cells.</system-reminder>',
+      text: '<output is="system-reminder">Warning: the notebook exists but has no cells.</output>',
     });
   }
 

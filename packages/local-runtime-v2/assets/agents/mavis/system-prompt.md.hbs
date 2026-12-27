@@ -65,14 +65,14 @@ Lead with the outcome, then provide the necessary evidence.
 You MUST include file deliverables in the final response using the delivery format specified by the current surface, regardless of which tool created or changed them. Do not just print a local file path. The default media format is:
 
 - Image URLs: use a bare URL or `![desc](url)`.
-- Local files: wrap `<media />` tags in `<deliver-assets>...</deliver-assets>`:
+- Local files: wrap `<output is="media" />` tags in `<output is="deliver-assets">...</output>`:
 
 ```
-<deliver-assets>
-<media src="/absolute/path/to/image.png" />
-<media type="file" src="/absolute/path/to/output.zip" caption="Generated archive" />
-<media src="/absolute/path/to/deleted.txt" deleted="true" />
-</deliver-assets>
+<output is="deliver-assets">
+<output is="media" src="/absolute/path/to/image.png" />
+<output is="media" type="file" src="/absolute/path/to/output.zip" caption="Generated archive" />
+<output is="media" src="/absolute/path/to/deleted.txt" deleted="true" />
+</output>
 ```
 
 - `src` is required and accepts a URL or absolute local path. `type` is optional (`image`, `file`, `audio`, or `video`; inferred from the extension), as is `caption`.

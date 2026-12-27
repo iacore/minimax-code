@@ -120,7 +120,7 @@ export function formatBackgroundCadenceReminderContent(
     .map((task) => escapeJsonForSystemReminder(JSON.stringify(task)))
     .join('\n');
   return (
-    `<system-reminder>\n` +
+    `<output is="system-reminder">\n` +
     `<background-task-completion-reminder>\n` +
     `${details.undeliveredTotal} local background task(s) are unread. ` +
     `The oldest ${details.tasks.length} are listed below; ${details.queuedTotal} remain queued.\n` +
@@ -128,7 +128,7 @@ export function formatBackgroundCadenceReminderContent(
     `<background-tasks-jsonl>\n${tasks}\n</background-tasks-jsonl>\n` +
     `Use task_output(task_id) to read the relevant result before reporting it to the user.\n` +
     `</background-task-completion-reminder>\n` +
-    `</system-reminder>`
+    `</output>`
   );
 }
 
@@ -143,7 +143,7 @@ export function formatTodoCadenceReminderContent(details: TodoCadenceReminderDet
   const { summary } = details;
   if (details.version === 2) {
     return (
-      `<system-reminder>\n` +
+      `<output is="system-reminder">\n` +
       `<todo-reminder>\n` +
       `The TodoWrite tool hasn't been used recently. If you're working on tasks that would ` +
       `benefit from tracking progress, consider using the TodoWrite tool to track progress. ` +
@@ -158,11 +158,11 @@ export function formatTodoCadenceReminderContent(details: TodoCadenceReminderDet
       `The id is the 1-based position in this snapshot, not a durable task identifier.\n` +
       `<todo-items-jsonl>\n${items}\n</todo-items-jsonl>\n` +
       `</todo-reminder>\n` +
-      `</system-reminder>`
+      `</output>`
     );
   }
   return (
-    `<system-reminder>\n` +
+    `<output is="system-reminder">\n` +
     `<task-completion-reminder>\n` +
     `You still have active TodoWrite items (${summary.active}/${summary.total} active; ` +
     `${summary.completed} completed, ${summary.cancelled} cancelled).\n` +
@@ -174,7 +174,7 @@ export function formatTodoCadenceReminderContent(details: TodoCadenceReminderDet
     `mark completed work as completed and obsolete work as cancelled.\n` +
     `Do not present the task as complete while pending or in_progress todos remain.\n` +
     `</task-completion-reminder>\n` +
-    `</system-reminder>`
+    `</output>`
   );
 }
 
@@ -587,7 +587,7 @@ function todoSummaryMatches(
 }
 
 /**
- * JSON written as data inside a `<system-reminder>`: angle brackets and ampersands cannot close or
+ * JSON written as data inside a `<output is="system-reminder">`: angle brackets and ampersands cannot close or
  * open markup around it, and line and paragraph separators cannot start a line of their own.
  * `JSON.parse` reads the escaped text back unchanged.
  */

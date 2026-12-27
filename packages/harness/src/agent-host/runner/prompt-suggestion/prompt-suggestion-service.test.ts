@@ -902,7 +902,7 @@ function recentFixture(result: () => Promise<AssistantMessage>, mainInputTokens 
       messages: [
         {
           role: 'user',
-          content: '修复这个 bug 并跑测试<system-reminder>internal</system-reminder>',
+          content: '修复这个 bug 并跑测试<output is="system-reminder">internal</output>',
           timestamp: 0,
         },
         replyWith(

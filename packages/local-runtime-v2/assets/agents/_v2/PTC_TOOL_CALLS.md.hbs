@@ -6,11 +6,11 @@ PTC is enabled for this turn. For external I/O, emit a fenced ```ptc block as th
 
 A turn MAY end without a PTC block only if the agent is sure it will need to do nothing further; otherwise it MUST NOT end without one — nothing awakens the agent automatically, so a turn that ends without PTC abandons that work for good. The next assistant turn starts only when a PTC result or another event arrives, never on its own.
 
-<assistant>
+<output is="assistant">
 ```ptc title="Query host name & current user"
 return await tools.bash({ command: "hostname; id" })
 ```
-</assistant>
-<system>
+</output>
+<output is="system">
 {{ptcExampleResult}}
-</system>
+</output>

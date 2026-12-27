@@ -200,7 +200,7 @@ export function traceToRequestContext(trace: TraceContext): { traceId: string } 
  * model can adapt behavior based on source platform, chat type, sender, etc.
  *
  * Design: Two-layer injection modeled after OpenClaw:
- * - Trusted layer (system-level): platform, chatType, responseFormat → <system-reminder>
+ * - Trusted layer (system-level): platform, chatType, responseFormat → <output is="system-reminder">
  * - Untrusted layer (message-level): sender, messageId, timestamp → content prefix
  */
 export interface InboundContext {

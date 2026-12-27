@@ -2,7 +2,7 @@
  * System-reminder injected dependencies.
  *
  * The block assembly logic (registry / providers / blocks / service) lives in
- * this package and produces a `<system-reminder>` text block from a
+ * this package and produces a `<output is="system-reminder">` text block from a
  * `SystemReminderInput` payload. The host owns the IO-heavy data collection
  * (reading stores, scanning filesystem) and the cross-cutting runtime
  * collaborators (logger, request context, config, date formatting); it supplies
@@ -101,7 +101,7 @@ export interface ReminderConfig {
 export type DateFormatter = (ts: number | Date) => string;
 
 /**
- * Per-provider diagnostic emitted alongside the assembled `<system-reminder>`
+ * Per-provider diagnostic emitted alongside the assembled `<output is="system-reminder">`
  * when diagnostics are explicitly requested via the `withDiagnostic` option.
  */
 export interface ProviderDiagnostic {

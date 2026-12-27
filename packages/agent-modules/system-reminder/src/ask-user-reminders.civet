@@ -71,7 +71,7 @@ export function decideAskUserReminders(input)
     ...(injectGuidance ? [buildAskUserGuidanceBlock()] : []),
     ...(injectPolicy ? [buildAskUserPolicyBlock(effective)] : []),
   ]
-  const reminder = blocks.length > 0 ? ['<system-reminder>', ...blocks, '</system-reminder>'].join('\n') : undefined
+  const reminder = blocks.length > 0 ? ['<output is="system-reminder">', ...blocks, '</output>'].join('\n') : undefined
   return {
     ...(reminder ? { reminder } : {}),
     policy: {

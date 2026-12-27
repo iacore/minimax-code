@@ -5226,6 +5226,7 @@
     "scripts/check-lean.mjs",
     "scripts/check-standalone-boundary.mjs",
     "scripts/check-windows-source-location.mjs",
+    "scripts/check-xhtml-templates.mjs",
     "scripts/ci-changes.mjs",
     "scripts/civet-preload.ts",
     "scripts/export-source-preview.mjs",

@@ -425,7 +425,7 @@ function appendSteeringReplyReminder(
     // toPiUserMessage creates this text block before any attachments.
     const text = user.content[0];
     if (typeof text !== 'string' && text?.type === 'text') {
-      text.text += `\n\n<system-reminder>${reminder}</system-reminder>`;
+      text.text += `\n\n<output is="system-reminder">${reminder}</output>`;
     }
   }
 }

@@ -27,7 +27,7 @@ const BINDING = {
   contextWindow: 200_000,
   maxOutputTokens: 32_000,
 };
-const REQUEST_ONLY_REMINDER = '<system-reminder>request-only reminder</system-reminder>';
+const REQUEST_ONLY_REMINDER = '<output is="system-reminder">request-only reminder</output>';
 
 function model(id: string, provider: string): Model<Api> {
   return {

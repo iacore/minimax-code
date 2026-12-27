@@ -49,7 +49,7 @@ export function renderAgentRuntimeReminders(reminders: readonly ReminderEmission
       const content = reminder.content.trim();
       if (!isCompleteSystemReminderBlock(content)) {
         throw new Error(
-          `AgentRuntime reminder provider '${providerName}' must emit one non-empty complete <system-reminder> block.`,
+          `AgentRuntime reminder provider '${providerName}' must emit one non-empty complete <output is="system-reminder"> block.`,
         );
       }
       return content;

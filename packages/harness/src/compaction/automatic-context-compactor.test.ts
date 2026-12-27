@@ -255,7 +255,7 @@ describe('AutomaticContextCompactor request filtering', () => {
     };
     const user = {
       role: 'user' as const,
-      content: 'SideChat mode <system-reminder>sidechat_mode</system-reminder>',
+      content: 'SideChat mode <output is="system-reminder">sidechat_mode</output>',
       timestamp: 2,
     };
     const visibleCustom = { ...mode, display: true };

@@ -231,7 +231,7 @@ async function readPlanModeGuidance(
 }
 
 export function renderPlanModeReminder(canonicalPath: string): string {
-  return `<system-reminder>
+  return `<output is="system-reminder">
 Plan Mode is active. Your task is to investigate and produce an
 implementation-ready plan. Do not implement the plan.
 
@@ -318,7 +318,7 @@ to confirm the Plan before you implement it. If a decision that shapes the
 Plan still needs the user, ask it through an available question tool, then
 update the Plan and call ExitPlanMode after the answer is incorporated. Do
 not begin implementation after calling ExitPlanMode.
-</system-reminder>`;
+</output>`;
 }
 
 type PlanLifecycleToolName = 'EnterPlanMode' | 'ExitPlanMode';

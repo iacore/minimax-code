@@ -90,7 +90,7 @@ export function steerFileReadTurns(input: {
     turns.push({
       role: 'custom',
       customType: STEER_FILE_READ_CALL_TYPE,
-      content: `<ptc>\n${program}\n</ptc>`,
+      content: `<section is="ptc">\n${program}\n</section>`,
       display: false,
       timestamp: input.timestamp,
     });

@@ -160,7 +160,7 @@ function formatSafetyDecisionReason(
   lang: Lang,
 ): string {
   if (
-    /^(<system-reminder|Allowed|Blocked|Needs confirmation|Auto classifier|LLM classifier|No LLM client|⚠️|已允许|已拒绝|需要确认|⚠️ )/.test(
+    /^(<output is="system-reminder">|<system-reminder|Allowed|Blocked|Needs confirmation|Auto classifier|LLM classifier|No LLM client|⚠️|已允许|已拒绝|需要确认|⚠️ )/.test(
       description,
     )
   ) {

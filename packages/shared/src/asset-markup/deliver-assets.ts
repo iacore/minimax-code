@@ -195,10 +195,15 @@ export function isBlobUrl(path: string): boolean {
   return path.trim().startsWith('blob:');
 }
 
-const DELIVER_ASSETS_RE = /<(deliver-assets|deliver_assets)\b[^>]*>([\s\S]*?)<\/\1>/g;
-const DELIVER_ASSETS_TAG_RE = /<\/?deliver[-_]assets\b[^>]*>/g;
+// Markup is XHTML: semantic elements carry the custom name in `is`. Legacy
+// custom-element spellings stay accepted so existing transcripts still parse.
+const DELIVER_ASSETS_RE =
+  /<(?:(deliver-assets|deliver_assets)\b[^>]*>([\s\S]*?)<\/\1>|output\s+is="(?:deliver-assets|deliver_assets)"[^>]*>([\s\S]*?)<\/output>)/g;
+const DELIVER_ASSETS_TAG_RE =
+  /<(?:(?:deliver-assets|deliver_assets)\b[^>]*|output\s+is="(?:deliver-assets|deliver_assets)"[^>]*)>/g;
 const ITEM_RE = /<item>([\s\S]*?)<\/item>/g;
-const MEDIA_TAG_RE = /<media\s+([^>]*?)\/>/g;
+const MEDIA_TAG_RE = /<(?:media\s|output\s+is="media"\s+)([^>]*?)\/>/g;
+const MEDIA_OPEN_RE = /<(?:media\s|output\s+is="media"\s)/;
 const INTERNAL_ARTIFACT_WRAPPER_RE = /<\/?publish[_-]artifact\b[^>]*>/gi;
 const PREVIEW_CARD_RE = /<preview_card\b[^>]*>([\s\S]*?)<\/preview_card>/gi;
 const PREVIEW_CARD_LABEL_RE = /^\s*preview_cards?:\s*$/gim;
@@ -231,7 +236,7 @@ function filePathFromNestedCitation(attributes: string, body: string): string {
  * persisted messages from older runtimes can still contain this shape.
  */
 export function normalizeNestedFilePathMediaSources(content: string): string {
-  return replaceMarkdownOutsideProtected(content, /<media\b[\s\S]*?\/>/giu, (tag) =>
+  return replaceMarkdownOutsideProtected(content, /<(?:media\s|output\s+is="media"\s)[\s\S]*?\/>/giu, (tag) =>
     tag.replace(
       /\bsrc\s*=\s*"<filepath\b([^>]*)>([\s\S]*?)<\/filepath>"/giu,
       (_match, attributes: string, body: string) => {
@@ -272,7 +277,7 @@ function isCloudDriveMediaSource(src: string, cloudDrivePathDetection: boolean):
 
 function buildDeliverAssetsMarkup(item: DeliverAssetItem): string {
   return [
-    '<deliver-assets>',
+    '<output is="deliver-assets">',
     '<item>',
     item.artifactId
       ? `<artifact_id>${escapeAssetMarkupText(item.artifactId)}</artifact_id>`
@@ -280,7 +285,7 @@ function buildDeliverAssetsMarkup(item: DeliverAssetItem): string {
     item.name ? `<name>${escapeAssetMarkupText(item.name)}</name>` : '',
     item.type ? `<type>${escapeAssetMarkupText(item.type)}</type>` : '',
     '</item>',
-    '</deliver-assets>',
+    '</output>',
   ]
     .filter(Boolean)
     .join('\n');
@@ -329,7 +334,9 @@ function normalizeInternalAssetMarkup(content: string): string {
     if (
       trimmedBody.includes('<deliver-assets>') ||
       trimmedBody.includes('<deliver_assets>') ||
-      /<media\s+/u.test(trimmedBody)
+      trimmedBody.includes('is="deliver-assets"') ||
+      trimmedBody.includes('is="deliver_assets"') ||
+      MEDIA_OPEN_RE.test(trimmedBody)
     ) {
       return trimmedBody;
     }
@@ -455,24 +462,20 @@ function stripDelimitedBlocks(content: string, openTag: string, closeTag: string
 function stripSelfClosingMediaTags(content: string): string {
   let out = '';
   let pos = 0;
+  const openRe = /<(?:media\s|output\s+is="media"\s)/g;
   while (pos < content.length) {
-    const openIdx = content.indexOf('<media', pos);
-    if (openIdx === -1) break;
-    const afterName = content[openIdx + 6];
-    if (afterName === undefined || !/\s/u.test(afterName)) {
-      out += content.slice(pos, openIdx + 6);
-      pos = openIdx + 6;
-      continue;
-    }
-    const gt = content.indexOf('>', openIdx + 7);
+    openRe.lastIndex = pos;
+    const open = openRe.exec(content);
+    if (!open) break;
+    const openIdx = open.index;
+    const gt = content.indexOf('>', openIdx + open[0].length);
     if (gt === -1) break;
     if (content[gt - 1] === '/') {
       out += content.slice(pos, openIdx);
-      pos = gt + 1;
     } else {
       out += content.slice(pos, gt + 1);
-      pos = gt + 1;
     }
+    pos = gt + 1;
   }
   return pos === 0 ? content : out + content.slice(pos);
 }
@@ -587,7 +590,8 @@ export function parseDeliverAssetsContent(
   if (
     !normalizedContent.includes('deliver-assets') &&
     !normalizedContent.includes('deliver_assets') &&
-    !normalizedContent.includes('<media')
+    !normalizedContent.includes('<media') &&
+    !normalizedContent.includes('is="media"')
   ) {
     return [{ type: 'text', content: normalizedContent }];
   }
@@ -602,7 +606,7 @@ export function parseDeliverAssetsContent(
     }
     return false;
   })();
-  const hasMediaTags = !hasDeliverAssets && /<media\s+/.test(searchableContent);
+  const hasMediaTags = !hasDeliverAssets && MEDIA_OPEN_RE.test(searchableContent);
 
   if (!hasDeliverAssets && !hasMediaTags) {
     return [{ type: 'text', content: normalizedContent }];
@@ -635,8 +639,8 @@ export function parseDeliverAssetsContent(
     const before = normalizedContent.slice(cursor, match.index).trim();
     pushText(before);
 
-    const deliverAssetsBody = match[2];
-    const mediaAttrs = match[3];
+    const deliverAssetsBody = match[2] ?? match[3];
+    const mediaAttrs = match[4];
 
     if (typeof deliverAssetsBody === 'string') {
       const items = parseDeliverAssetsBlock(deliverAssetsBody, cloudDrivePathDetection);

@@ -124,7 +124,7 @@ export function buildLegacyContextBoundary(timestamp: number): CanonicalHistoryM
     content: [
       {
         type: 'text',
-        text: `<system-reminder>\n${LEGACY_CONTEXT_BOUNDARY_SUMMARY}\n</system-reminder>`,
+        text: `<output is="system-reminder">\n${LEGACY_CONTEXT_BOUNDARY_SUMMARY}\n</output>`,
       },
     ],
     timestamp,

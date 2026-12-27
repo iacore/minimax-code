@@ -154,9 +154,9 @@ export async function assertOverwriteAllowed(
 }
 
 const NOT_READ_REMINDER =
-  '<system-reminder>Read the file with the read tool first (a partial read with offset/limit is enough), then call write again. Do not switch to shell commands to write this file.</system-reminder>';
+  '<output is="system-reminder">Read the file with the read tool first (a partial read with offset/limit is enough), then call write again. Do not switch to shell commands to write this file.</output>';
 const STALE_READ_REMINDER =
-  '<system-reminder>The file changed after your last read. Read it again, keep changes you did not make, then call write again. Do not switch to shell commands to overwrite it.</system-reminder>';
+  '<output is="system-reminder">The file changed after your last read. Read it again, keep changes you did not make, then call write again. Do not switch to shell commands to overwrite it.</output>';
 
 export function writeGuardRejectedResult(
   toolName: string,

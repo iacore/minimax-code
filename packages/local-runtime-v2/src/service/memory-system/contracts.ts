@@ -1035,7 +1035,7 @@ export interface MemoryAgentContribution {
   }>;
 
   /**
-   * 当前摘要的模型可见形态：完整的 `<system-reminder>` 块，正文已转义。
+   * 当前摘要的模型可见形态：完整的 `<output is="system-reminder">` 块，正文已转义。
    * Turn 系统每个 Turn 调用一次（§2.5）：同一上下文窗口内已有摘要消息时原样冻结，
    * 没有时放入 `ready` 的正文；`none`（尚未生成或存储读取失败）不放入也不撤下；
    * `disabled`（无召回权限，含 Reset 前创建的会话）时从模型请求中撤下已有摘要。

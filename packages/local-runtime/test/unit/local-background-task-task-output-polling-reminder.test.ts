@@ -34,10 +34,10 @@ import {
   createProductionAgentPreparation,
 } from '../../../local-runtime-v2/src/service/turn-system/production-composition.js';
 
-const TASK_OUTPUT_POLLING_REMINDER = `<system-reminder>
+const TASK_OUTPUT_POLLING_REMINDER = `<output is="system-reminder">
 Three consecutive reads of the same background task have occurred. Stop polling and wait for the automatic completion notification.
 This reminder applies only to the current Turn. Do not save or generalize it into Memory, Skills, or other persistent instructions.
-</system-reminder>`;
+</output>`;
 
 interface TaskOutputState {
   readonly taskId: string;

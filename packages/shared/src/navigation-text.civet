@@ -19,7 +19,9 @@ const EMPHASIS_PATTERNS = buildEmphasisPatterns()
 
 const CHAT_CONTEXT_BLOCK_RE = /<(user-provided-context|mavis-chat-context|html-selection-context)\b[^>]*>([\s\S]*?)(?:<\/\1\s*>|$)/giu
 const NAVIGATION_BLOCK_RE = /<(agent-message|agent-context|system-reminder|peer-memory-path|deployed-website-context|engine-message|inbound-context|archon_internal_context|locale-context|runtime-data-context|permission-ask|permission-response|questionnaire-ask|questionnaire-response|deliver-assets|deliver_assets|mavis-thinking)\b[^>]*>[\s\S]*?<\/\1\s*>/giu
-const MEDIA_TAG_RE = /<media\b[^>]*\/?\s*>/giu
+const XHTML_NAVIGATION_BLOCK_RE =
+  /<output\s+is="(?:agent-context|system-reminder|runtime-data-context|deliver-assets|deliver_assets|mavis-thinking)"[^>]*>[\s\S]*?<\/output>/giu
+const MEDIA_TAG_RE = /<(?:media\b|output\s+is="media"\b)[^>]*\/?\s*>/giu
 const UNICODE_WHITESPACE_RE = /\s+/gu
 const USER_COMMENT_MARKER_RE = /^User comment \(requested change\):[ \t]*(.*)$/u
 const USER_REQUESTED_EDIT_MARKER_RE = /^Requested edit for this selected PPT region:[ \t]*(.*)$/u
@@ -92,6 +94,6 @@ export function toNavigationPlainText(content: string | undefined): string
 
   contextMatches := Array.from(content.matchAll(CHAT_CONTEXT_BLOCK_RE)).filter(isTransportContextMatch)
   contextComments := contextMatches.flatMap((match) => extractUserComments(match[2] ?? ''))
-  visibleBody := markdownToPlainText(stripContextMatches(content, contextMatches).replace(NAVIGATION_BLOCK_RE, '').replace(MEDIA_TAG_RE, ''))
+  visibleBody := markdownToPlainText(stripContextMatches(content, contextMatches).replace(XHTML_NAVIGATION_BLOCK_RE, '').replace(NAVIGATION_BLOCK_RE, '').replace(MEDIA_TAG_RE, ''))
 
   return markdownToPlainText([...contextComments, visibleBody].filter(Boolean).join('\n'))

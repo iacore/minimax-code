@@ -74,9 +74,9 @@ export async function renderAgentSkillPreload(input: AgentSkillPreloadInput): Pr
       ? ''
       : [
           [
-            '<system-reminder>',
+            '<output is="system-reminder">',
             `This conversation preloads these skills: ${loaded.map(({ name }) => name).join(', ')}. Their full instructions follow. Apply them when relevant; do not load them again with the skill tool.`,
-            '</system-reminder>',
+            '</output>',
           ].join('\n'),
           ...loaded.map(({ name, text: skill }) =>
             [

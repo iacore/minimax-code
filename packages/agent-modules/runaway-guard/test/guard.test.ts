@@ -390,10 +390,10 @@ describe('trusted task_output polling in the shared Guard', () => {
     );
 
     expect(reminder?.observation).toMatchObject({ signalKind: 'polling_repeat', occurrences: 3 });
-    expect(reminder?.content).toBe(`<system-reminder>
+    expect(reminder?.content).toBe(`<output is="system-reminder">
 Three consecutive reads of the same background task have occurred. Stop polling and wait for the automatic completion notification.
 This reminder applies only to the current Turn. Do not save or generalize it into Memory, Skills, or other persistent instructions.
-</system-reminder>`);
+</output>`);
   });
 
   it('tracks alternating active tasks independently without clearing the other task streak', () => {

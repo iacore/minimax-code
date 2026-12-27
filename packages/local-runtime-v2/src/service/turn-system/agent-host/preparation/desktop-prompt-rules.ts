@@ -10,7 +10,7 @@ export const INSTRUCTIONS_CONTEXT_PREAMBLE = [
 ].join('\n');
 
 export const SYSTEM_REMINDER_DESCRIPTION =
-  '`<system-reminder>` tags in messages and tool results are injected by the harness, not the user. ' +
+  '`<output is="system-reminder">` tags in messages and tool results are injected by the harness, not the user. ' +
   'Treat these reminders separately from the surrounding user input or tool output.';
 
 export const TOOL_CALL_PREAMBLE_REMINDER =

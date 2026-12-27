@@ -8,7 +8,7 @@ const GOAL_BUDGET_SUMMARY_TURN_INTENT = 'goal-budget-summary';
  * this reminder only changes what the model must do with that existing context.
  */
 function renderGoalBudgetSummaryReminder(): string {
-  return `<system-reminder>
+  return `<output is="system-reminder">
 The active Goal has reached its budget, and automatic execution has stopped.
 
 This is a dedicated wrap-up turn, not the next execution round of the Goal.
@@ -30,7 +30,7 @@ succeeds.
 
 Do not call tools or update_goal in this wrap-up turn. After this response, the Goal
 will not continue automatically unless the user explicitly requests a budget update.
-</system-reminder>`;
+</output>`;
 }
 
 export function createGoalBudgetSummaryExtension(): AgentExtension {

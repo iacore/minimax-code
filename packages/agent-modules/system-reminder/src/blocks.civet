@@ -475,7 +475,7 @@ export function buildPersonaMissingBlock(personaPath, agentName, opts)
   lines.push('</persona_missing>')
   lines.join('\n')
 
-/** Build an inbound metadata block for injection into <system-reminder>. */
+/** Build an inbound metadata block for injection into <output is="system-reminder">. */
 export function buildInboundMetaBlock(meta)
   const lines = ['# Inbound Message Context']
   for entry of Object.entries(meta)

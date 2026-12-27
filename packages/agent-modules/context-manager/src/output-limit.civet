@@ -87,4 +87,4 @@ const TOOL_CALL_PROMPT = wrapSystemReminder(TOOL_CALL_HINT)
 const DISCARDED_REASONING_PROMPT = wrapSystemReminder(DISCARDED_REASONING_HINT)
 
 function wrapSystemReminder(body)
-  `<system-reminder>\n${body}\n</system-reminder>`
+  `<output is="system-reminder">\n${body}\n</output>`

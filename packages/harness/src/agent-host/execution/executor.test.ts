@@ -123,14 +123,14 @@ const assembly = (): AssemblyResult => ({
     {
       providerName: 'urgent',
       reminder: {
-        content: '<system-reminder>urgent reminder</system-reminder>',
+        content: '<output is="system-reminder">urgent reminder</output>',
         priority: 100,
       },
     },
     {
       providerName: 'normal',
       reminder: {
-        content: '<system-reminder>normal reminder</system-reminder>',
+        content: '<output is="system-reminder">normal reminder</output>',
         priority: 1,
       },
     },
@@ -1799,8 +1799,8 @@ describe('LocalRuntimeTurnExecutor', () => {
       systemPrompt: 'extension system\n\nbase system',
       userMessage: {
         text:
-          'extension user\n\n<system-reminder>urgent reminder</system-reminder>' +
-          '\n\n<system-reminder>normal reminder</system-reminder>\n\nhello',
+          'extension user\n\n<output is="system-reminder">urgent reminder</output>' +
+          '\n\n<output is="system-reminder">normal reminder</output>\n\nhello',
       },
       reviewUserInput: 'hello',
       llm: { apiKey: 'credential' },
@@ -2128,7 +2128,7 @@ describe('LocalRuntimeTurnExecutor Agent reference canonical history', () => {
 
   it('appends the planned skill availability update to the Turn user message', async () => {
     const notice =
-      '<system-reminder>\n<skill-availability-update>\nAdded: pdf\n</skill-availability-update>\n</system-reminder>';
+      '<output is="system-reminder">\n<skill-availability-update>\nAdded: pdf\n</skill-availability-update>\n</output>';
     let captured: LocalRuntimeTurnRunnerInput<LocalToolContext> | undefined;
     const executor = new LocalRuntimeTurnExecutor(
       options(async (runInput) => {
@@ -2153,7 +2153,7 @@ describe('LocalRuntimeTurnExecutor Agent reference canonical history', () => {
 
   it('sends no skill availability update to a lightweight root Session', async () => {
     const notice =
-      '<system-reminder>\n<skill-availability-update>\nAdded: pdf\n</skill-availability-update>\n</system-reminder>';
+      '<output is="system-reminder">\n<skill-availability-update>\nAdded: pdf\n</skill-availability-update>\n</output>';
     let captured: LocalRuntimeTurnRunnerInput<LocalToolContext> | undefined;
     const executor = new LocalRuntimeTurnExecutor(
       options(async (runInput) => {
@@ -2777,7 +2777,7 @@ describe('LocalRuntimeTurnExecutor prompt suggestion for coordinators', () => {
 describe('LocalRuntimeTurnExecutor user query provenance', () => {
   it('marks the exact query suffix after assembling the final initial prompt', async () => {
     let captured: LocalRuntimeTurnRunnerInput<LocalToolContext> | undefined;
-    const query = '<system-reminder>user-authored tag</system-reminder> explain it';
+    const query = '<output is="system-reminder">user-authored tag</output> explain it';
     const base = executionInput();
     const executor = new LocalRuntimeTurnExecutor(
       options(async (runInput) => {
@@ -2799,8 +2799,8 @@ describe('LocalRuntimeTurnExecutor user query provenance', () => {
 
     const text = [
       'extension user',
-      '<system-reminder>urgent reminder</system-reminder>',
-      '<system-reminder>normal reminder</system-reminder>',
+      '<output is="system-reminder">urgent reminder</output>',
+      '<output is="system-reminder">normal reminder</output>',
       query,
     ].join('\n\n');
     expect(captured?.userMessage).toMatchObject({
@@ -3191,7 +3191,7 @@ describe('LocalRuntimeTurnExecutor live message control', () => {
   it('stamps an active steer after preparation and projects it through AgentCore', async () => {
     let captured: LocalRuntimeTurnRunnerInput<LocalToolContext> | undefined;
     const query = 'review the attached report';
-    const preparedText = `<system-reminder>attachment facts</system-reminder>\n\n${query}`;
+    const preparedText = `<output is="system-reminder">attachment facts</output>\n\n${query}`;
     const prepareSteering = vi.fn(async () => ({
       userMessage: { text: preparedText },
       genuineUserQueryText: query,
@@ -3322,8 +3322,9 @@ describe('LocalRuntimeTurnExecutor exit-boundary steering', () => {
         assembly: { ...base.assembly, tools: hasTool ? [ptcChildTool('send_to_user')] : [] },
       });
       const text = JSON.stringify(await captured?.getSteeringMessages?.({ interruptionPoint: 'mid-turn' }));
-      if (useSendToUser) expect(text).toContain('<system-reminder>First use send_to_user');
-      else expect(text).not.toContain('<system-reminder>');
+      if (useSendToUser)
+        expect(text).toContain('<output is=\\"system-reminder\\">First use send_to_user');
+      else expect(text).not.toContain('<output is=\\"system-reminder\\">');
     },
   );
 
@@ -3337,8 +3338,9 @@ describe('LocalRuntimeTurnExecutor exit-boundary steering', () => {
       ...base,
       assembly: { ...base.assembly, tools: [ptcChildTool('send_to_user')] },
     });
-    const text = JSON.stringify(await captured?.getSteeringMessages?.({ interruptionPoint: 'mid-turn' }));
-    expect(text.match(/<system-reminder>First use send_to_user/g)).toHaveLength(1);
+    const text = JSON.stringify(await captured?.getSteeringMessages?.({ interruptionPoint: 'mid-turn' }))
+      .replaceAll('\\"', '"');
+    expect(text.match(/<output is="system-reminder">First use send_to_user/g)).toHaveLength(1);
   });
 
   it('leaves user steering unconsumed at the exit boundary while non-user producers inject', async () => {
@@ -3598,7 +3600,7 @@ describe('LocalRuntimeTurnExecutor live message recovery', () => {
     const result = await captured?.getSteeringMessages?.({ interruptionPoint: 'mid-turn' });
     expect(result).toHaveLength(3);
     // Outside Bunny's main conversation a steered message stays a plain user message.
-    expect(JSON.stringify(result)).not.toContain('<system-reminder>');
+    expect(JSON.stringify(result)).not.toContain('<output is="system-reminder">');
     expect(ackSteering).toHaveBeenCalledWith([claim, members[2]]);
     const first = result?.[0] as { hostMetadata?: { immediateSendBatchId?: string } };
     expect(first.hostMetadata?.immediateSendBatchId).toEqual(expect.any(String));
@@ -5039,7 +5041,7 @@ describe('LocalRuntimeTurnExecutor input and tool safety', () => {
 
 describe('LocalRuntimeTurnExecutor session id reminder context', () => {
   const withSessionId = (sessionId: string) =>
-    `<system-reminder>\n<agent-context>\n  sessionId: ${sessionId}\n</agent-context>\n</system-reminder>\n\nhi`;
+    `<output is="system-reminder">\n<agent-context>\n  sessionId: ${sessionId}\n</agent-context>\n</output>\n\nhi`;
   it.each([
     ['first turn (empty history)', () => [], false],
     [
@@ -5144,9 +5146,9 @@ describe('LocalRuntimeTurnExecutor execution budget reminders', () => {
         [0, 'about 10 minutes of 10 minutes total. Model generation'],
         [1_000, undefined],
         [299_999, undefined],
-        [300_000, 'about 5 minutes of 10 minutes total.</system-reminder>'],
+        [300_000, 'about 5 minutes of 10 minutes total.</output>'],
         [400_000, undefined],
-        [450_000, 'about 2 minutes of 10 minutes total.</system-reminder>'],
+        [450_000, 'about 2 minutes of 10 minutes total.</output>'],
         [479_999, undefined],
         [480_000, 'about 120 seconds of 10 minutes total.'],
         [485_000, 'about 110 seconds of 10 minutes total.'],
@@ -5157,7 +5159,7 @@ describe('LocalRuntimeTurnExecutor execution budget reminders', () => {
       durationMs: 120_000,
       steps: [
         [0, 'about 120 seconds of 120 seconds total. Model generation'],
-        [1, 'about 110 seconds of 120 seconds total.</system-reminder>'],
+        [1, 'about 110 seconds of 120 seconds total.</output>'],
         [90_000, 'about 30 seconds of 120 seconds total.'],
       ],
     },
@@ -5198,7 +5200,7 @@ describe('LocalRuntimeTurnExecutor execution budget reminders', () => {
               customType: EXECUTION_BUDGET_REMINDER_CUSTOM_TYPE,
               display: false,
               content: expect.stringContaining(
-                `<system-reminder>Execution time remaining for this turn: ${expected}`,
+                `<output is="system-reminder">Execution time remaining for this turn: ${expected}`,
               ),
             },
           });
@@ -5679,7 +5681,7 @@ describe('LocalRuntimeTurnExecutor Tool Search context with first-request compac
     const identity = {
       role: 'custom' as const,
       customType: 'session_identity_reminder',
-      content: '<system-reminder>sessionId: session-1</system-reminder>',
+      content: '<output is="system-reminder">sessionId: session-1</output>',
       display: false as const,
       timestamp: 6,
     };
@@ -5711,7 +5713,7 @@ describe('LocalRuntimeTurnExecutor Tool Search context with first-request compac
     const currentUsers = request.filter((message) => message.includes('hello'));
     expect(currentUsers).toHaveLength(1);
     expect(request.at(-1)).toBe(currentUsers[0]);
-    expect(request.at(-2)).toContain(identity.content);
+    expect(request.at(-2)).toContain(identity.content.replaceAll('"', '\\"'));
     expect(request).toHaveLength(4);
     const history = vi
       .mocked(input.onHistoryChanged)
@@ -6111,7 +6113,7 @@ describe('LocalRuntimeTurnExecutor beforeLlmCall compaction hooks', () => {
 
 describe('LocalRuntimeTurnExecutor request-only assignment reminders', () => {
   it('keeps snapshot and agreement out of history/userMessage and projects them after the last user only for the request', async () => {
-    const content = '<system-reminder>\n<mcode-state>current</mcode-state>\n</system-reminder>';
+    const content = '<output is="system-reminder">\n<mcode-state>current</mcode-state>\n</output>';
     const executorOptions = options(async (runInput) => {
       expect(runInput.userMessage.text).not.toContain('<mcode-state>');
       expect(JSON.stringify(runInput.history)).not.toContain('<mcode-state>');
@@ -6233,7 +6235,7 @@ describe('LocalRuntimeTurnExecutor failure handling', () => {
     });
 
     await expect(runner.execute(input)).rejects.toThrow(
-      "AgentRuntime reminder provider 'raw-provider' must emit one non-empty complete <system-reminder> block.",
+      `AgentRuntime reminder provider 'raw-provider' must emit one non-empty complete <output is="system-reminder"> block.`,
     );
     expect(runTurn).not.toHaveBeenCalled();
   });
@@ -6254,7 +6256,7 @@ describe('LocalRuntimeTurnExecutor failure handling', () => {
     });
 
     await expect(runner.execute(input)).rejects.toThrow(
-      "AgentRuntime reminder provider 'empty-provider' must emit one non-empty complete <system-reminder> block.",
+      `AgentRuntime reminder provider 'empty-provider' must emit one non-empty complete <output is="system-reminder"> block.`,
     );
     expect(runTurn).not.toHaveBeenCalled();
   });
@@ -7149,7 +7151,7 @@ describe('LocalRuntimeTurnExecutor memory summary placement', () => {
   const memoryMarker = {
     role: 'custom' as const,
     customType: 'memory_v2_summary',
-    content: '<system-reminder>\n<memory-v2-summary>\nv2\n</memory-v2-summary>\n</system-reminder>',
+    content: '<output is="system-reminder">\n<memory-v2-summary>\nv2\n</memory-v2-summary>\n</output>',
     display: false as const,
     timestamp: 1,
   };

@@ -71,14 +71,14 @@ same response. Don't serialize unnecessarily.
 - Start with the highest-signal independent checks first, then expand only if needed.
 - Gather evidence in parallel when safe, but synthesize it into one conclusion before responding.
 
-<example>
+<section is="example">
 <!-- GOOD: parallel calls -->
 user: Check git status and run tests
 assistant: [Calls git status AND npm test in parallel in one response]
 
 <!-- BAD: sequential when parallel is possible -->
 assistant: [Calls git status, waits, then calls npm test]
-</example>
+</section>
 
 ### Avoid Redundant Reads
 
@@ -135,11 +135,11 @@ Edit, Apply Patch, or any other method.
 1. **Image URL**: Include image URLs in your response — either as a bare URL or Markdown
    format `![description](url)`. The system auto-detects and sends as native image messages.
 
-2. **Local file**: Use a `<media />` tag:
+2. **Local file**: Use a `<output is="media" />` tag:
 
 ```
-<media src="/absolute/path/to/image.png" />
-<media type="file" src="/absolute/path/to/output.zip" caption="Generated archive" />
+<output is="media" src="/absolute/path/to/image.png" />
+<output is="media" type="file" src="/absolute/path/to/output.zip" caption="Generated archive" />
 ```
 
 Attributes:
@@ -149,9 +149,9 @@ Attributes:
 
 Rules:
 - Only send files you just created or modified as deliverables — never send files you merely read for context
-- Before emitting a local `<media />` tag, the referenced file MUST already exist on disk and be the result of a create/modify operation in this turn
-- For a new deliverable, write the file first, then verify it exists before sending the `<media />` tag. Use a file existence check or read the file back with the tools available in the current environment
-- Never send planned, guessed, requested, stale, or unverified paths. If the file was not created or verification failed, say that directly and do not emit a `<media />` tag
+- Before emitting a local `<output is="media" />` tag, the referenced file MUST already exist on disk and be the result of a create/modify operation in this turn
+- For a new deliverable, write the file first, then verify it exists before sending the `<output is="media" />` tag. Use a file existence check or read the file back with the tools available in the current environment
+- Never send planned, guessed, requested, stale, or unverified paths. If the file was not created or verification failed, say that directly and do not emit a `<output is="media" />` tag
 - Use absolute paths only
-- The `<media />` tag is automatically stripped from the text the user sees
+- The `<output is="media" />` tag is automatically stripped from the text the user sees
 - You do not need any special tools or permissions to send files

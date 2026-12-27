@@ -17,8 +17,8 @@ function response(stopReason: string, content: Block[]): AssistantMessage {
 }
 
 function expectSystemReminder(prompt: string): void {
-  expect(prompt.startsWith('<system-reminder>\n')).toBe(true);
-  expect(prompt.endsWith('\n</system-reminder>')).toBe(true);
+  expect(prompt.startsWith('<output is="system-reminder">\n')).toBe(true);
+  expect(prompt.endsWith('\n</output>')).toBe(true);
 }
 
 describe('decideOutputLimitRecovery', () => {

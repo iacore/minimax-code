@@ -503,17 +503,17 @@ describe('BuiltinAgentCatalog', () => {
     const desktop = await catalog.renderSharedBaseParts(input, 'orchestrator', {
       includeAllLayer: false,
     });
-    expect(desktop.core).toContain('<genui-terminal');
+    expect(desktop.core).toContain('<output is="genui-terminal"');
     expect(desktop.core).toContain('secret-env=');
     for (const surface of ['cli', 'task-child'] as const) {
       expect(
         (await catalog.renderSharedBaseParts({ ...input, surface }, 'orchestrator')).core,
-      ).not.toContain('<genui-terminal');
+      ).not.toContain('<output is="genui-terminal"');
     }
     expect(
       (await catalog.renderSharedBaseParts({ ...input, inlineActions: false }, 'orchestrator'))
         .core,
-    ).not.toContain('<genui-terminal');
+    ).not.toContain('<output is="genui-terminal"');
   });
 
   it('keeps managed Prompt keys POSIX-normalized on Windows', async () => {
@@ -1605,8 +1605,8 @@ describe('BuiltinAgentCatalog citation surfaces', () => {
         expect(prompt.indexOf('## Media Output')).toBeGreaterThan(
           prompt.indexOf('# Communication & Delivery'),
         );
-        expect(media).toContain('<deliver-assets>');
-        expect(media).toContain('<media type="file"');
+        expect(media).toContain('<output is="deliver-assets">');
+        expect(media).toContain('<output is="media" type="file"');
         expect(media).toContain('absolute local path');
         expect(media).toContain('created or modified files must exist');
         expect(media).toContain('file existed before this turn and is now absent');
@@ -1827,14 +1827,14 @@ describe('BuiltinAgentCatalog PTC section', () => {
       '',
       'A turn MAY end without a PTC block only if the agent is sure it will need to do nothing further; otherwise it MUST NOT end without one — nothing awakens the agent automatically, so a turn that ends without PTC abandons that work for good. The next assistant turn starts only when a PTC result or another event arrives, never on its own.',
       '',
-      '<assistant>',
+      '<output is="assistant">',
       '```ptc title="Query host name & current user"',
       'return await tools.bash({ command: "hostname; id" })',
       '```',
-      '</assistant>',
-      '<system>',
+      '</output>',
+      '<output is="system">',
       ptcExampleSystemTurn(),
-      '</system>',
+      '</output>',
     ].join('\n');
     expect(await catalog.renderPtcSection(tui)).toBe(expected);
     // Tool switches and the optional store no longer change the section: PTC is

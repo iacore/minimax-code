@@ -403,7 +403,7 @@ const SILENT_ENDING_RETRY = {
   type: 'retry',
   reason: 'silent_ending_before_reply',
   prompt:
-    '<system-reminder>Your latest user input has not received a reply. The attempted ending did not run. Send a visible reply with send_to_user and non-empty content before ending. Finish any pending work after sending the reply.</system-reminder>',
+    '<output is="system-reminder">Your latest user input has not received a reply. The attempted ending did not run. Send a visible reply with send_to_user and non-empty content before ending. Finish any pending work after sending the reply.</output>',
 } as const;
 const MISSING_USER_REPLY = { type: 'fail', reason: 'Bunny did not send a reply.' } as const;
 

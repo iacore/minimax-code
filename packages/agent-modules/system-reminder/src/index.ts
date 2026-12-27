@@ -1,5 +1,5 @@
 /**
- * System-reminder module — framework-agnostic `<system-reminder>` injection.
+ * System-reminder module — framework-agnostic `<output is="system-reminder">` injection.
  *
  * Architecture: chain-of-responsibility pattern.
  *

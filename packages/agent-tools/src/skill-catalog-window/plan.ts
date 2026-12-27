@@ -103,7 +103,7 @@ export interface SkillCatalogWindowOutcome {
 export interface SkillCatalogWindowPlan {
   /** Text for the system prompt: the frozen catalog, or a fresh render. */
   readonly catalog: string;
-  /** The `<system-reminder>` skill-availability update to append to the current user message; absent when nothing new is due. */
+  /** The `<output is="system-reminder">` skill-availability update to append to the current user message; absent when nothing new is due. */
   readonly notice?: string;
   readonly render: LocalSkillsCatalogRenderResult;
   readonly outcome: SkillCatalogWindowOutcome;

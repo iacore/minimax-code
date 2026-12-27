@@ -35,6 +35,7 @@
     "test:sandbox": "bun scripts/run-vitest-suite.mjs sandbox",
     "test:status-contract": "bun scripts/run-vitest-suite.mjs status-contract",
     "check:source": "bun scripts/source-inventory.mjs",
+    "check:xhtml": "node scripts/check-xhtml-templates.mjs",
     "check:plugin": "bun tools/plugins/validate-plugin.mjs",
     "test:capabilities": "bun scripts/run-vitest-suite.mjs capability",
     "test:code-sdk": "bun scripts/run-vitest-suite.mjs code-sdk",

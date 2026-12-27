@@ -4,7 +4,9 @@ const INTERNAL_USER_SOURCES = new Set(['system', 'communication', 'team-engine']
 const SYNTHETIC_RESPONSE_RE = /<(questionnaire|permission)-response\b/u;
 const NAVIGATION_BLOCK_RE =
   /<(agent-message|agent-context|system-reminder|peer-memory-path|engine-message|inbound-context|html-selection-context|archon_internal_context|locale-context|runtime-data-context|permission-ask|permission-response|questionnaire-ask|questionnaire-response|deliver-assets|deliver_assets|mavis-thinking)\b[^>]*>[\s\S]*?<\/\1\s*>/giu;
-const MEDIA_TAG_RE = /<media\b[^>]*\/?\s*>/giu;
+const XHTML_NAVIGATION_BLOCK_RE =
+  /<output\s+is="(?:agent-context|system-reminder|runtime-data-context|deliver-assets|deliver_assets|mavis-thinking)"[^>]*>[\s\S]*?<\/output>/giu;
+const MEDIA_TAG_RE = /<(?:media\b|output\s+is="media"\b)[^>]*\/?\s*>/giu;
 const UNICODE_WHITESPACE_RE = /\s+/gu;
 
 export function isNavigableUserInput(message: AgentMessage): boolean {
@@ -16,6 +18,7 @@ export function isNavigableUserInput(message: AgentMessage): boolean {
 export function projectNavigationText(content: string | undefined): string {
   if (!content) return '';
   return content
+    .replace(XHTML_NAVIGATION_BLOCK_RE, '')
     .replace(NAVIGATION_BLOCK_RE, '')
     .replace(MEDIA_TAG_RE, '')
     .trim()

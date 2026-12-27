@@ -35,7 +35,7 @@ describe('steer @path PTC read turns', () => {
         display: false,
         timestamp: 123,
       });
-      expect(String(turns[0]?.content)).toContain('<ptc>');
+      expect(String(turns[0]?.content)).toContain('<section is="ptc">');
       expect(String(turns[0]?.content)).toContain('tools.read');
       expect(turns[1]).toMatchObject({
         role: 'custom',

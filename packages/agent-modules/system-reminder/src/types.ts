@@ -106,7 +106,7 @@ export interface MessageRequest {
  * A reminder provider function — the unit of the chain-of-responsibility pattern.
  *
  * Each provider receives the collected SystemReminderInput and returns a string
- * block for injection into <system-reminder>, or undefined to skip.
+ * block for injection into <output is="system-reminder">, or undefined to skip.
  *
  * Providers are registered on a SystemReminderRegistry and executed in order.
  * Different AgentFrameworkType can register different sets of providers.
@@ -319,7 +319,7 @@ export interface SystemReminderInput {
   /**
    * Session-scoped one-shot reminder bodies queued for this session
    * (e.g. session-rotate handoff bootstrap). Already-formatted text — the
-   * outer `<system-reminder>` wrapper is added by SystemReminderService.
+   * outer `<output is="system-reminder">` wrapper is added by SystemReminderService.
    * Consumed (cleared) when injected.
    */
   pendingSessionReminders?: string[] | undefined;

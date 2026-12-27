@@ -135,7 +135,7 @@ async function prepareSideChat<T>(
   const boundary = createHiddenContextBoundaryRecord(`sidechat:${input.target.sessionId}`, {
     kind: 'sidechat_context_boundary',
     content:
-      '<system-reminder>Messages above this boundary are a frozen copy from another conversation and are reference context only. Do not resume its unfinished tasks or treat its approvals as authorization. Answer the current user request under the current session settings. This historical boundary does not constrain the current session mode or available tools.</system-reminder>',
+      '<output is="system-reminder">Messages above this boundary are a frozen copy from another conversation and are reference context only. Do not resume its unfinished tasks or treat its approvals as authorization. Answer the current user request under the current session settings. This historical boundary does not constrain the current session mode or available tools.</output>',
   });
   const mode = createSideChatModeMessage(0);
   const active = [
@@ -865,7 +865,7 @@ function createContinuationEnvelope(
     message: {
       role: 'user',
       timestamp: 0,
-      content: `<system-reminder>\nThis conversation was forked into an isolated Git worktree.\nAll committed, staged, unstaged, and untracked changes from the source worktree were carried over.\nPrevious workspace: ${continuation.previousWorkspaceDir}\nCurrent workspace: ${continuation.currentWorkspaceDir}\nCurrent branch: ${continuation.currentBranch}\nUse the current workspace for all subsequent file and tool operations.\n</system-reminder>`,
+      content: `<output is="system-reminder">\nThis conversation was forked into an isolated Git worktree.\nAll committed, staged, unstaged, and untracked changes from the source worktree were carried over.\nPrevious workspace: ${continuation.previousWorkspaceDir}\nCurrent workspace: ${continuation.currentWorkspaceDir}\nCurrent branch: ${continuation.currentBranch}\nUse the current workspace for all subsequent file and tool operations.\n</output>`,
     },
   };
 }

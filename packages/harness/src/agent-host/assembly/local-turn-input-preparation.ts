@@ -856,10 +856,10 @@ function buildAttachmentReminder(
   };
   const lines = entries.map((entry) => renderAttachmentElement(entry, context));
   return [
-    '<system-reminder>',
+    '<output is="system-reminder">',
     ...attachmentReminderLeadLines(entries),
     ...lines,
-    '</system-reminder>',
+    '</output>',
   ].join('\n');
 }
 

@@ -67,6 +67,8 @@ export const TITLE_ATTEMPTS = 2;
 export const TITLE_PROVIDER_RETRY_DELAYS_MS: readonly number[] = [500, 2_000];
 const INJECTED_TAG_RE =
   /<(agent-message|agent-context|system-reminder|peer-memory-path|engine-message|inbound-context|html-selection-context|user-provided-context|mavis-chat-context|deployed-website-context)\b[^>]*>[\s\S]*?<\/\1>/g;
+const XHTML_INJECTED_TAG_RE =
+  /<output\s+is="(?:agent-context|system-reminder|runtime-data-context)"[^>]*>[\s\S]*?<\/output>/g;
 
 export interface SessionTitleModelInput {
   readonly session: SessionRecord;
@@ -458,7 +460,9 @@ function replaceSessionReferenceBlocks(input: string): string {
 export function stripSessionTitleInjectedTags(input: string): string {
   // Project the visible Session name before model prompting or fallback truncation.
   const withoutSessionReferences = replaceSessionReferenceBlocks(input);
-  const withoutInjectedTags = withoutSessionReferences.replace(INJECTED_TAG_RE, '');
+  const withoutInjectedTags = withoutSessionReferences
+    .replace(XHTML_INJECTED_TAG_RE, '')
+    .replace(INJECTED_TAG_RE, '');
   return parseAgentReferences(withoutInjectedTags)
     .segments.map((segment) =>
       segment.type === 'agent-reference' ? `@${segment.reference.displayName}` : segment.content,

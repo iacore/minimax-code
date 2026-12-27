@@ -599,7 +599,7 @@ function reviewMarker(
 
 /**
  * Tags in the advice are quoted text: a closing tag cannot end the block it is quoted in, and a
- * `<system-reminder>` the advisor quotes from a file or page cannot pose as a runtime reminder.
+ * `<output is="system-reminder">` the advisor quotes from a file or page cannot pose as a runtime reminder.
  * The rule is the one every reminder shares (harness `system-reminder-tags.ts`).
  */
 function escapeReviewTags(text: string): string {

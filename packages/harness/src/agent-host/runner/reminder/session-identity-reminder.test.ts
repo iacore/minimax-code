@@ -33,7 +33,7 @@ function user(text: string, timestamp: number): AgentMessage {
 }
 
 const idBearingUser = user(
-  `<system-reminder>\n  sessionId: ${SESSION_ID}\n</system-reminder>\nfirst ask`,
+  `<output is="system-reminder">\n  sessionId: ${SESSION_ID}\n</output>\nfirst ask`,
   1,
 );
 const checkpoint = message({
@@ -42,7 +42,7 @@ const checkpoint = message({
   tokensBefore: 100,
   timestamp: 2,
 });
-const currentUserWithoutId = user('<system-reminder>\n  date: today\n</system-reminder>\nnext', 3);
+const currentUserWithoutId = user('<output is="system-reminder">\n  date: today\n</output>\nnext', 3);
 
 function hookInput(
   messages: AgentMessage[],

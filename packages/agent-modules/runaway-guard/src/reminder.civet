@@ -62,7 +62,7 @@ function reminderContent(signalKind, occurrences)
   if !occurrences then return undefined
   if signalKind === 'polling_repeat'
     const count = occurrences === 3 ? 'Three' : String(occurrences)
-    return `<system-reminder>\n${count} consecutive reads of the same background task have occurred. Stop polling and wait for the automatic completion notification.\nThis reminder applies only to the current Turn. Do not save or generalize it into Memory, Skills, or other persistent instructions.\n</system-reminder>`
+    return `<output is="system-reminder">\n${count} consecutive reads of the same background task have occurred. Stop polling and wait for the automatic completion notification.\nThis reminder applies only to the current Turn. Do not save or generalize it into Memory, Skills, or other persistent instructions.\n</output>`
   const guidance = GUIDANCE[signalKind]
   if !guidance then return undefined
   return guidance(occurrences) + TEMPORARY_NOTE

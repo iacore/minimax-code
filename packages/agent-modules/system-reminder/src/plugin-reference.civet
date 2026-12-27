@@ -49,7 +49,7 @@ export function buildPluginReferenceReminder(plugins, unavailablePluginIds = [],
   const hasAppCli = plugins.some(pluginHasAppCli)
   const hasDeferred = plugins.some(pluginHasDeferredTools)
   const lines = [
-    '<system-reminder>',
+    '<output is="system-reminder">',
     'The user explicitly selected the following Plugin capabilities for this request.',
     'Prefer them when relevant; other tools remain available if needed.',
     '',
@@ -75,7 +75,7 @@ export function buildPluginReferenceReminder(plugins, unavailablePluginIds = [],
   lines.push(
     'Before following a listed Skill, call the `skill` tool with its exact name.',
     'The existing tool schemas and loaded SKILL.md content are authoritative.',
-    '</system-reminder>',
+    '</output>',
   )
   lines.join('\n')
 

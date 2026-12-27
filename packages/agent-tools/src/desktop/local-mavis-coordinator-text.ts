@@ -125,10 +125,10 @@ const TURN_ONLY_REMINDER =
  * before the Turn delivered anything through send_to_user.
  */
 export const PLAIN_TEXT_ENDING_FOLLOW_UP = [
-  '<system-reminder>',
+  '<output is="system-reminder">',
   'Your last reply used plain text without send_to_user. The user cannot see it and the turn is still open. Call send_to_user with non-empty content now. Use the reply guidance in <replies>. Keep a list or ready-to-copy passage in one message. Preserve clickable links. Set end_turn=true on the final delivery. Finish any outstanding work, including a promised dispatch.',
   TURN_ONLY_REMINDER,
-  '</system-reminder>',
+  '</output>',
 ].join('\n');
 
 /**
@@ -137,10 +137,10 @@ export const PLAIN_TEXT_ENDING_FOLLOW_UP = [
  * response is discarded and its tool calls never run, so the model writes it again.
  */
 export const TEXT_BEFORE_SEND_TO_USER_RETRY = [
-  '<system-reminder>',
+  '<output is="system-reminder">',
   'Your last reply wrote text outside send_to_user and called other tools before this turn sent anything through send_to_user. The user sees only what send_to_user delivers, so that text never reached them. The reply was discarded and its tool calls did not run. Follow <first_reply>: send the opening message with send_to_user as its own step, then continue the work.',
   TURN_ONLY_REMINDER,
-  '</system-reminder>',
+  '</output>',
 ].join('\n');
 
 /**
@@ -151,10 +151,10 @@ export const TEXT_BEFORE_SEND_TO_USER_RETRY = [
  */
 export function plainTextEndingFollowUpAfterDelivery(delivered: number): string {
   return [
-    '<system-reminder>',
+    '<output is="system-reminder">',
     `Your last reply was plain text. You can see it; the user cannot. The user has received ${delivered} message${delivered === 1 ? '' : 's'} through send_to_user this turn. Compare the plain-text reply with that delivered message. If it contains anything new for the user, pass the entire reply to send_to_user as written, including the task link, status, location and any question. There is no need to look up the same result again. Set end_turn=true on the last delivery. If you have already told the user everything and no work remains, call send_to_user with end_turn=true and omit content to end the turn silently (do not send “无”). Carry out any work you still owe.`,
     TURN_ONLY_REMINDER,
-    '</system-reminder>',
+    '</output>',
   ].join('\n');
 }
 
@@ -166,5 +166,5 @@ export function emptyEndingFollowUp(delivered: number): string {
   const body = delivered
     ? `Your last reply was empty and used no tools. The turn is still open. You already delivered ${delivered} messages. If the work and all deliveries are complete, call send_to_user with end_turn=true and omit content to end silently (do not send “无”). If anything remains, such as dispatching after an opening message or delivering a conclusion, finish it and use send_to_user for the result. Set end_turn=true on the final delivery.`
     : 'Your last reply was empty and used no tools. The latest user input still needs a reply. Finish the work and call send_to_user with non-empty content, setting end_turn=true on the final delivery.';
-  return ['<system-reminder>', body, TURN_ONLY_REMINDER, '</system-reminder>'].join('\n');
+  return ['<output is="system-reminder">', body, TURN_ONLY_REMINDER, '</output>'].join('\n');
 }

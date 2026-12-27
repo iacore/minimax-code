@@ -9,7 +9,8 @@
  */
 function tagPattern(names: readonly string[]): string {
   const alternatives = names.map((name) => name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('|');
-  return String.raw`<(\s*\/?\s*(?:${alternatives}))(?=[\s/>]|$)`;
+  // XHTML spells a custom element as `<tag is="name">`; legacy `<name>` stays inert too.
+  return String.raw`<((?:\s*\/?\s*(?:${alternatives}))|(?:\s*output\s+is="(?:${alternatives})")|(?:\s*\/\s*output))(?=[\s/>]|$)`;
 }
 
 const SYSTEM_REMINDER_TAG = tagPattern(['system-reminder']);
@@ -24,10 +25,10 @@ export function escapeQuotedTags(text: string, names: readonly string[]): string
 }
 
 
-/** One `<system-reminder>` block with text and no other system-reminder tag inside. */
+/** One `<output is="system-reminder">` block with text and no other system-reminder tag inside. */
 export function isCompleteSystemReminderBlock(content: string): boolean {
-  const opening = '<system-reminder>';
-  const closing = '</system-reminder>';
+  const opening = '<output is="system-reminder">';
+  const closing = '</output>';
   if (!content.startsWith(opening) || !content.endsWith(closing)) return false;
   const body = content.slice(opening.length, -closing.length);
   return Boolean(body.trim()) && !new RegExp(SYSTEM_REMINDER_TAG, 'iu').test(body);
