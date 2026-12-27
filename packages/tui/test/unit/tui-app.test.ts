@@ -7116,7 +7116,7 @@ describe("createTuiApp", () => {
     expect(app.editor.getText()).toBe("");
     await app.stop();
   });
-("resumes Desktop history, supports rename, and executes the files-unchanged fork flow", async () => {
+  it("resumes Desktop history, supports rename, and executes the files-unchanged fork flow", async () => {
     const terminal = new FakeTerminal();
     const runtime = createRuntime();
     vi.mocked(runtime.listSessions).mockResolvedValue([
