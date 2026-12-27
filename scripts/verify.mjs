@@ -159,7 +159,7 @@ function printGateOutput(step, result) {
 }
 
 const started = performance.now();
-const revisionResult = Bun.spawnSync(["git", ["rev-parse", "HEAD"]], {
+const revisionResult = Bun.spawnSync(["git", "rev-parse", "HEAD"], {
   cwd: root,
   stdout: "pipe",
   stderr: "pipe",
