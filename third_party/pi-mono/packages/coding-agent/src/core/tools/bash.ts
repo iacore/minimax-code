@@ -11,6 +11,7 @@ import { theme } from "../../modes/interactive/theme/theme.ts";
 import { waitForChildProcess, waitForChildProcessExit } from "../../utils/child-process.ts";
 import {
 	armParentDeathGuard,
+	scriptRuntimeExecutable,
 	getShellConfig,
 	getShellEnv,
 	killProcessTree,
@@ -307,7 +308,7 @@ export function createLocalBashOperations(options?: {
 			if (signal?.aborted) throw new Error("aborted");
 			const child = guardRequired
 				? process.platform === "win32"
-					? spawn(process.execPath, ["--input-type=module", "--eval", GUARDED_SHELL_LAUNCHER_SOURCE], {
+					? spawn(scriptRuntimeExecutable(), ["--input-type=module", "--eval", GUARDED_SHELL_LAUNCHER_SOURCE], {
 							cwd,
 							detached: false,
 							env: {

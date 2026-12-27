@@ -1,5 +1,6 @@
 import { accessSync, constants, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { scriptRuntimeExecutable } from '@mavis/shared/runtime-executable';
 
 // Homebrew installs every Node formula into a versioned keg
 // (<prefix>/Cellar/<formula>/<version>/...) that `brew upgrade` deletes, while the
@@ -45,7 +46,7 @@ export function stableHomebrewNodeToolchainPath(file: string): string {
 
 /** The running Node, mapped to its stable Homebrew path when applicable. */
 export function stableProcessNodeExecutable(): string {
-  return stableHomebrewNodeToolchainPath(process.execPath);
+  return stableHomebrewNodeToolchainPath(scriptRuntimeExecutable());
 }
 
 function homebrewOptPath(source: string, original = source): string | undefined {

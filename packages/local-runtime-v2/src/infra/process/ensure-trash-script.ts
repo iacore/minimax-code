@@ -37,6 +37,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
 import { isRuntimeMavisTrashProgramName } from '@mavis/permission';
+import { scriptRuntimeExecutable } from '@mavis/shared/runtime-executable';
 
 import { TRASH_SCRIPT_CONTENT } from './trash-script.js';
 import {
@@ -50,7 +51,7 @@ import {
 export function ensureTrashScript(
   dataDir: string,
   platform: NodeJS.Platform = process.platform,
-  runtimeExecutable: string = process.execPath,
+  runtimeExecutable: string = scriptRuntimeExecutable(),
 ): void {
   const binDir = path.join(dataDir, 'bin');
   mkdirSync(binDir, { recursive: true });

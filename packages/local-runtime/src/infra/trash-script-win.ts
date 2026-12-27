@@ -1,3 +1,4 @@
+import { scriptRuntimeExecutable } from "@mavis/shared/runtime-executable";
 /**
  * mavis-trash.js — Node.js script that moves files to Windows Recycle Bin.
  *
@@ -622,7 +623,7 @@ process.exit(exitCode);
  * executable is a bundled Node/Electron runtime; `ELECTRON_RUN_AS_NODE` is
  * ignored by node.exe and makes an Electron executable run the script as Node.
  */
-export function buildTrashCmdLauncherContent(runtimeExecutable: string = process.execPath): string {
+export function buildTrashCmdLauncherContent(runtimeExecutable: string = scriptRuntimeExecutable()): string {
   const escapedExecutable = runtimeExecutable.replaceAll('%', '%%').replaceAll('"', '""');
   return `@echo off
 set "ELECTRON_RUN_AS_NODE=1"
@@ -631,3 +632,4 @@ set "ELECTRON_RUN_AS_NODE=1"
 }
 
 export const TRASH_CMD_LAUNCHER_CONTENT = buildTrashCmdLauncherContent();
+

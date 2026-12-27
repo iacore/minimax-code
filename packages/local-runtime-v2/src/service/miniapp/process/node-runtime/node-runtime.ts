@@ -30,6 +30,7 @@ import {
   MiniAppNodeRuntimeError,
   runnerFailure,
 } from './node-runtime-startup-error.js';
+import { scriptRuntimeExecutable } from '@mavis/shared/runtime-executable';
 import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 const LOOPBACK_HOST = '127.0.0.1' as const;
@@ -773,7 +774,7 @@ async function stopAttempt(
 
 function resolveOptions(options: NodeRuntimeOptions): ResolvedOptions {
   const defaults = {
-    execPath: process.execPath,
+    execPath: scriptRuntimeExecutable(),
     runnerPath: fileURLToPath(new URL('./host-runner.js', import.meta.url)),
     platform: process.platform,
     env: process.env,

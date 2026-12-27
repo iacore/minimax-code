@@ -1,9 +1,7 @@
-import { build, transformWithOxc } from "vite";
+import { chmodSync, cpSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
-import { chmodSync, cpSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { copyLocalRuntimeAssets } from "./lib/local-runtime-assets.mjs";
-import { createTuiBundleModuleLocationConfig } from "./lib/tui-npm-bundle-profile.mjs";
 import { shouldCopyTuiRuntimeResource } from "./lib/tui-package-privacy.mjs";
 import { TUI_DISABLED_BUILTIN_SKILL_NAMES } from "./lib/builtin-skills.mjs";
 import { copyMcodeToolsArtifact } from "./lib/mcode-tools-artifact.mjs";
@@ -23,13 +21,17 @@ const packages = new Map(
     }),
   ),
 );
-const location = createTuiBundleModuleLocationConfig();
-// Builds into a staging directory and swaps it into dist/ at the very end, so
-// a build that dies halfway (killed, interrupted) never corrupts the live dist/
-// — which is load-bearing: the sandboxed PTC guest spawns from dist/bun-worker.js.
+// Builds into staging directories and swaps them at the very end, so a build
+// that dies halfway (killed, interrupted) never corrupts the live dist/ or
+// bin/cairn — dist/ is load-bearing: the sandboxed PTC guest spawns from
+// dist/bun-worker.js.
 const outdir = path.join(root, ".dist-staging");
+const binStaging = path.join(root, ".bin-staging");
+const binaryName = process.platform === "win32" ? "cairn.exe" : "cairn";
 rmSync(outdir, { recursive: true, force: true });
+rmSync(binStaging, { recursive: true, force: true });
 mkdirSync(outdir, { recursive: true });
+mkdirSync(binStaging, { recursive: true });
 
 const resolveCivetCompile = async () => {
   const works = async (compile) => {
@@ -68,134 +70,171 @@ const civetCompile = await resolveCivetCompile();
 // Native and optional platform integrations keep their installed module locations.
 const sourcePlugin = {
   name: "standalone-workspace-sources",
-  enforce: "pre",
-  async resolveId(source, importer) {
-    // Civet sources compile through the linked lean4civet compiler; a module
-    // rewritten to .civet keeps its .js import specifier (types come from a
-    // sibling .d.ts for tsc).
-    if (civetCompile && importer && source.startsWith(".") && source.endsWith(".js")) {
-      const civet = path.resolve(path.dirname(importer), source.replace(/\.js$/, ".civet"));
-      if (await Bun.file(civet).exists()) return civet;
-    }
-    if (
-      source.startsWith(".") ||
-      source.startsWith("/") ||
-      source.startsWith("\0") ||
-      source.startsWith("node:") ||
-      source.startsWith("bun:") ||
-      source.startsWith("data:")
-    ) {
-      return null;
-    }
-    const parts = source.split("/");
-    const name = source.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-    const pkg = packages.get(name);
-    if (!pkg) return null;
-    const subpath = source === name ? "." : `.${source.slice(name.length)}`;
-    const exports = pkg.manifest.exports;
-    const exported = exports?.[subpath] ?? (subpath === "." ? exports : undefined);
-    const target =
-      (typeof exported === "string"
-        ? exported
-        : (exported?.types ?? exported?.import ?? exported?.default)) ??
-      (subpath === "." ? pkg.manifest.types : undefined);
-    if (typeof target !== "string" || !target.startsWith("./"))
-      throw new Error(`Unmapped workspace export: ${source}`);
-    const sourcePath = target
-      .replace(/^\.\/dist\//, "./src/")
-      .replace(/\.d\.ts$/, ".ts")
-      .replace(/\.js$/, ".ts");
-    const directory = path.join(root, pkg.directory);
-    let resolved = path.resolve(directory, sourcePath);
-    // A module rewritten to .civet keeps its .js/.d.ts export target.
-    if (!(await Bun.file(resolved).exists())) {
-      const civet = resolved.replace(/\.ts$/, ".civet");
-      if (await Bun.file(civet).exists()) resolved = civet;
-    }
-    if (
-      path.relative(directory, resolved).startsWith("..") ||
-      !(await Bun.file(resolved).exists())
-    )
-      throw new Error(`Missing workspace source: ${source}`);
-    return resolved;
-  },
-  async load(id) {
-    if (!civetCompile || !id.endsWith(".civet")) return null;
-    const source = await Bun.file(id).text();
-    const ts = String(await civetCompile(source, id));
-    if (!ts.trim()) throw new Error(`Civet compiled ${id} to nothing; the compiler is unusable`);
-    const transformed = await transformWithOxc(ts, id.replace(/\.civet$/, ".ts"));
-    return { code: transformed.code, map: transformed.map };
+  setup(build) {
+    build.onResolve({ filter: /.*/ }, async (args) => {
+      const source = args.path;
+      const importer = args.importer;
+      // Civet sources compile through the linked lean4civet compiler; a module
+      // rewritten to .civet keeps its .js import specifier (types come from a
+      // sibling .d.ts for tsc).
+      if (civetCompile && importer && source.startsWith(".") && source.endsWith(".js")) {
+        const civet = path.resolve(path.dirname(importer), source.replace(/\.js$/, ".civet"));
+        if (await Bun.file(civet).exists()) return { path: civet };
+      }
+      if (
+        source.startsWith(".") ||
+        source.startsWith("/") ||
+        source.startsWith("\0") ||
+        source.startsWith("node:") ||
+        source.startsWith("bun:") ||
+        source.startsWith("data:")
+      ) {
+        return undefined;
+      }
+      const parts = source.split("/");
+      const name = source.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+      const pkg = packages.get(name);
+      if (!pkg) return undefined;
+      const subpath = source === name ? "." : `.${source.slice(name.length)}`;
+      const exports = pkg.manifest.exports;
+      const exported = exports?.[subpath] ?? (subpath === "." ? exports : undefined);
+      const target =
+        (typeof exported === "string"
+          ? exported
+          : (exported?.types ?? exported?.import ?? exported?.default)) ??
+        (subpath === "." ? pkg.manifest.types : undefined);
+      if (typeof target !== "string" || !target.startsWith("./"))
+        throw new Error(`Unmapped workspace export: ${source}`);
+      const sourcePath = target
+        .replace(/^\.\/dist\//, "./src/")
+        .replace(/\.d\.ts$/, ".ts")
+        .replace(/\.js$/, ".ts");
+      const directory = path.join(root, pkg.directory);
+      let resolved = path.resolve(directory, sourcePath);
+      // A module rewritten to .civet keeps its .js/.d.ts export target.
+      if (!(await Bun.file(resolved).exists())) {
+        const civet = resolved.replace(/\.ts$/, ".civet");
+        if (await Bun.file(civet).exists()) resolved = civet;
+      }
+      if (
+        path.relative(directory, resolved).startsWith("..") ||
+        !(await Bun.file(resolved).exists())
+      )
+        throw new Error(`Missing workspace source: ${source}`);
+      return { path: resolved };
+    });
+    build.onLoad({ filter: /\.civet$/ }, async (args) => {
+      if (!civetCompile) return undefined;
+      const source = await Bun.file(args.path).text();
+      const ts = String(await civetCompile(source, args.path));
+      if (!ts.trim()) throw new Error(`Civet compiled ${args.path} to nothing; the compiler is unusable`);
+      return { contents: ts, loader: "ts" };
+    });
   },
 };
 
 const version = cliBuildVersion(root);
-const raw = await build({
-  configFile: false,
-  root,
-  logLevel: "info",
+const commonDefine = {
+  __CLI_VERSION__: JSON.stringify(version),
+  __CLI_CHANNEL__: '"source"',
+  __IS_NPM_BUILD__: "true",
+  __BUILD_PROFILE__: '"tui"',
+  __TUI_BUILD_ENV__: '"prod"',
+  __TUI_BUILD_VARIANT__: '"standard"',
+  __TUI_NPM_DIST_TAG__: '"latest"',
+};
+const external = [...cliExternalModules, "bun:sqlite"];
+
+function reportLogs(result, label) {
+  for (const log of result.logs ?? []) {
+    if (log.level === "error" || !result.success) console.error(String(log));
+  }
+  if (!result.success) throw new Error(`${label} build failed`);
+}
+
+const metafile = { inputs: {}, outputs: {} };
+function normalizeInput(input) {
+  const clean = input.startsWith("\0") ? input.slice(1) : input;
+  if (path.isAbsolute(clean)) return path.relative(root, clean);
+  return clean.replace(/^\.\//, "");
+}
+function mergeMetafile(result, outputRenames = {}) {
+  const meta = result.metafile;
+  if (!meta) return;
+  for (const [input, info] of Object.entries(meta.inputs)) {
+    const relative = normalizeInput(input);
+    metafile.inputs[relative] ??= { bytes: info.bytes };
+  }
+  for (const [output, info] of Object.entries(meta.outputs)) {
+    const relative = output.replace(/^\.\//, "");
+    const base = path.isAbsolute(relative) ? path.basename(relative) : path.basename(relative);
+    const name = outputRenames[base] ?? base;
+    const inputs = {};
+    for (const [input, details] of Object.entries(info.inputs)) {
+      inputs[normalizeInput(input)] = { bytesInOutput: details.bytesInOutput };
+    }
+    metafile.outputs[name] = { bytes: info.bytes, inputs };
+  }
+}
+
+const aotResult = await Bun.build({
+  entrypoints: [path.join(root, "packages/tui/src/index.ts")],
+  tsconfig: path.join(root, "tsconfig.standalone.json"),
+  target: "bun",
+  format: "esm",
+  minify: true,
   define: {
-    ...location.define,
-    __CLI_VERSION__: JSON.stringify(version),
-    __CLI_CHANNEL__: '"source"',
-    __IS_NPM_BUILD__: "true",
-    __BUILD_PROFILE__: '"tui"',
-    __TUI_BUILD_ENV__: '"prod"',
-    __TUI_BUILD_VARIANT__: '"standard"',
-    __TUI_NPM_DIST_TAG__: '"latest"',
+    ...commonDefine,
+    "import.meta.url": "globalThis.__mavis_tuiPackageEntryUrl",
+    __dirname: "globalThis.__mavis_tuiDirname",
   },
   plugins: [sourcePlugin],
-  ssr: { noExternal: true },
-  build: {
-    outDir: outdir,
-    emptyOutDir: false,
-    target: "node22",
-    minify: "oxc",
-    ssr: true,
-    // bun:sqlite is a Bun builtin: the node dist bundle leaves it external, and
-    // only the Bun runtime (bun start, the AOT binary) ever reaches the require.
-    rolldownOptions: {
-      input: {
-        cli: "packages/tui/src/index.ts",
-        "image-preview-worker": "packages/tui/src/host/image-preview-worker.ts",
-        // run_code resolves its sandbox guest beside the bundled caller (ptcWorkerUrl).
-        "bun-worker": "packages/harness/src/agent-host/runner/ptc/bun-worker.ts",
-        "browser-program-worker":
-          "packages/local-runtime-v2/src/service/browser-use/program/browser-program-worker.ts",
-        "mcode-tools": "packages/tui/src/cli/mcode-tools-entry.ts",
-        "matrix-mcp-stdio": "packages/agent-tools/src/desktop/matrix-mcp-stdio.ts",
-      },
-      external: [...cliExternalModules, "bun:sqlite"],
-      output: {
-        format: "esm",
-        entryFileNames: "[name].js",
-        chunkFileNames: "chunks/[name]-[hash].js",
-        // postBanner, not banner: the oxc minifier renames the banner and the
-        // chunk's own top-level bindings separately, so a pre-minify banner can
-        // collide with a module binding (both `__dirname` minified to `p`).
-        postBanner: location.banner,
-      },
-    },
+  external,
+  metafile: true,
+  compile: {
+    aot: true,
+    aotHarden: ["proof-checks"],
+    aotAllowCodeFromDisk: true,
+    outfile: path.join(binStaging, binaryName),
   },
 });
-const result = Array.isArray(raw) ? raw[0] : raw;
-const output = result?.output ?? [];
-const metafile = { inputs: {}, outputs: {} };
-for (const item of output) {
-  if (item.type !== "chunk") continue;
-  const outputInputs = {};
-  for (const [id, mod] of Object.entries(item.modules ?? {})) {
-    const cleanId = id.startsWith("\0") ? id.slice(1) : id;
-    const relative = cleanId.startsWith(root + path.sep)
-      ? path.relative(root, cleanId)
-      : cleanId;
-    metafile.inputs[relative] ??= { bytes: mod.renderedLength ?? 0 };
-    outputInputs[relative] = { bytesInOutput: mod.renderedLength ?? 0 };
-  }
-  metafile.outputs[item.fileName] = {
-    bytes: item.code?.length ?? 0,
-    inputs: outputInputs,
-  };
+reportLogs(aotResult, "AOT");
+mergeMetafile(aotResult);
+
+for (const entrypoint of [
+  path.join(root, "packages/tui/src/index.ts"),
+  path.join(root, "packages/tui/src/host/image-preview-worker.ts"),
+  // run_code resolves its sandbox guest beside the bundled caller (ptcWorkerUrl).
+  path.join(root, "packages/harness/src/agent-host/runner/ptc/bun-worker.ts"),
+  path.join(
+    root,
+    "packages/local-runtime-v2/src/service/browser-use/program/browser-program-worker.ts",
+  ),
+  path.join(root, "packages/tui/src/cli/mcode-tools-entry.ts"),
+  path.join(root, "packages/agent-tools/src/desktop/matrix-mcp-stdio.ts"),
+]) {
+  const jsResult = await Bun.build({
+    entrypoints: [entrypoint],
+    outdir,
+    target: "bun",
+    format: "esm",
+    splitting: false,
+    minify: true,
+    define: commonDefine,
+    plugins: [sourcePlugin],
+    external,
+    metafile: true,
+  });
+  reportLogs(jsResult, "Bundle");
+  mergeMetafile(jsResult);
+}
+for (const [from, to] of [
+  ["index.js", "cli.js"],
+  ["mcode-tools-entry.js", "mcode-tools.js"],
+]) {
+  const source = path.join(outdir, from);
+  if (!existsSync(source)) throw new Error(`Missing bundle output ${from}`);
+  renameSync(source, path.join(outdir, to));
 }
 
 copyLocalRuntimeAssets({
@@ -251,7 +290,7 @@ cpSync(
   path.join(outdir, "photon_rs_bg.wasm"),
 );
 
-// The atomic swap, last: everything above wrote into .dist-staging.
+// The atomic swap, last: everything above wrote into the staging directories.
 const live = path.join(root, "dist");
 const attic = path.join(root, ".dist-attic");
 rmSync(attic, { recursive: true, force: true });
@@ -267,3 +306,11 @@ try {
   throw error;
 }
 rmSync(attic, { recursive: true, force: true });
+const binDir = path.join(root, "bin");
+mkdirSync(binDir, { recursive: true });
+const stagedBinary = path.join(binStaging, binaryName);
+const liveBinary = path.join(binDir, binaryName);
+if (!existsSync(stagedBinary)) throw new Error(`AOT binary was not produced at ${stagedBinary}`);
+renameSync(stagedBinary, liveBinary);
+chmodSync(liveBinary, 0o755);
+rmSync(binStaging, { recursive: true, force: true });

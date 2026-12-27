@@ -20,11 +20,17 @@ import { Database } from "bun:sqlite";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { withoutProxyEnvironment } from "./offline-environment.mjs";
 
-const cli = process.env.MCODE_TEST_CLI ?? fileURLToPath(new URL("../dist/cli.js", import.meta.url));
-// The bundle uses bun:sqlite, so the CLI child is Bun, not Node.
+const cli = process.env.MCODE_TEST_CLI ?? fileURLToPath(new URL(process.platform === "win32" ? "../bin/cairn.exe" : "../bin/cairn", import.meta.url));
+// The AOT executable runs directly; a JS entry (npm release profile) runs under Bun.
 const bun = process.env.BUN_BIN ?? "bun";
-const preload = fileURLToPath(new URL("./network-deny.mjs", import.meta.url));
-const cliArgs = (...args) => ["--preload", preload, cli, ...args];
+const cliIsScript = /\.(?:mjs|cjs|js)$/u.test(cli);
+function cliCommand(args) {
+  return cliIsScript ? [bun, cli, ...args] : [cli, ...args];
+}
+function spawnCli(args, options) {
+  const [command, ...rest] = cliCommand(args);
+  return spawn(command, rest, options);
+}
 // This case is 30+ serial CLI spawns, each booting the whole runtime, so its
 // wall-clock cost tracks machine speed rather than the transport it asserts.
 // A flat budget sized for an idle laptop turns any busy runner (parallel build,
@@ -182,7 +188,6 @@ test(
       MCODE_TEST_NETWORK_AUDIT: networkAudit,
       MCODE_TEST_MANAGED_OFFLINE: "1",
       MCODE_TEST_PROCESS_PROBE: "1",
-      NODE_OPTIONS: `--import=${new URL("./network-deny.mjs", import.meta.url).href}`,
     };
     let commandSequence = 0;
     async function run(args, environment = process.env) {
@@ -194,7 +199,7 @@ test(
         ? [...args, "--diagnostics-dir", diagnosticsDir]
         : args;
       return new Promise((resolve, reject) => {
-        const child = spawn(bun, cliArgs(...commandArgs), {
+        const child = spawnCli(commandArgs, {
           cwd: workspaceDir,
           env: { ...withoutProxyEnvironment(environment), ...env },
           stdio: ["ignore", "pipe", "pipe"],
@@ -715,9 +720,8 @@ test(
         },
       }),
     );
-    const child = spawn(
-      bun,
-      cliArgs(
+    const child = spawnCli(
+      [
         "exec",
         "Edit a local file.",
         "--mode",
@@ -730,7 +734,7 @@ test(
         "30s",
         "--max-steps",
         "4",
-      ),
+      ],
       {
         cwd: workspaceDir,
         env: {
@@ -743,7 +747,6 @@ test(
           MCODE_TEST_ALLOWED_ORIGIN: origin,
           MCODE_TEST_NETWORK_AUDIT: networkAudit,
           MCODE_TEST_MANAGED_OFFLINE: "1",
-          NODE_OPTIONS: `--import=${new URL("./network-deny.mjs", import.meta.url).href}`,
         },
         stdio: ["ignore", "pipe", "pipe"],
       },
@@ -960,9 +963,8 @@ function cancellationTest(cancellation) {
         },
       }),
     );
-    child = spawn(
-      bun,
-      cliArgs(
+    child = spawnCli(
+      [
         "exec",
         "Reply with the synthetic fixture response.",
         "--no-ptc",
@@ -976,7 +978,7 @@ function cancellationTest(cancellation) {
         "30s",
         "--max-steps",
         "1",
-      ),
+      ],
       {
         cwd: workspaceDir,
         env: {
@@ -989,7 +991,6 @@ function cancellationTest(cancellation) {
           MCODE_TEST_ALLOWED_ORIGIN: origin,
           MCODE_TEST_NETWORK_AUDIT: networkAudit,
           MCODE_TEST_MANAGED_OFFLINE: "1",
-          NODE_OPTIONS: `--import=${new URL("./network-deny.mjs", import.meta.url).href}`,
         },
         stdio: ["ignore", "pipe", "pipe"],
       },

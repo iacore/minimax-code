@@ -1,5 +1,7 @@
 node_modules/
 dist/
+bin/
+.bin-staging/
 .turbo/
 .cache/
 .pnpm-store/

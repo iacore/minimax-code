@@ -1,5 +1,8 @@
 #!/usr/bin/env bun
 
+import './runtime/aot-location.js';
+import './runtime/test-network-guard.js';
+
 import { fileURLToPath } from 'node:url';
 
 import {

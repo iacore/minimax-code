@@ -9,7 +9,7 @@
     "bun": ">=1.5.0"
   },
   "bin": {
-    "cairn": "bin/mcode"
+    "cairn": "bin/cairn"
   },
   "trustedDependencies": [
     "mcode",
@@ -17,7 +17,7 @@
     "node-pty"
   ],
   "scripts": {
-    "postinstall": "bun scripts/build.mjs",
+    "postinstall": "bun scripts/postinstall.mjs",
     "build": "bun scripts/build.mjs",
     "release:cli": "bun scripts/release-cli.mjs",
     "start": "bun packages/tui/src/index.ts",

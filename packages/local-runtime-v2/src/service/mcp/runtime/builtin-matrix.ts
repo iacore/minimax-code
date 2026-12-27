@@ -15,6 +15,7 @@ import type {
   LocalMcpToolInfo,
 } from '../contracts.js';
 import { resolveV2DirectoryContract } from '@mavis/shared/local-runtime-paths';
+import { scriptRuntimeExecutable } from '@mavis/shared/runtime-executable';
 import { getRawRuntimeBuildEnv } from './routing-context.js';
 
 export const BUILTIN_MATRIX_SERVER_NAME = 'matrix';
@@ -45,7 +46,7 @@ export function buildBuiltinMatrixServerConfig(
   }
   return {
     type: 'stdio',
-    command: process.execPath,
+    command: scriptRuntimeExecutable(),
     args: [entrypoint],
     env: {
       ...runtimeEnv,

@@ -533,6 +533,9 @@
       "@mavis/shared/runtime-boundary-env": [
         "./packages/shared/src/runtime-boundary-env.ts"
       ],
+      "@mavis/shared/runtime-executable": [
+        "./packages/shared/src/runtime-executable.ts"
+      ],
       "@mavis/shared/runtime-i18n": [
         "./packages/shared/src/runtime-i18n/index.js"
       ],

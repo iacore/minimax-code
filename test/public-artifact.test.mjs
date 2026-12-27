@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { extractMcodeToolsArtifact, MCODE_TOOLS_ARTIFACT } from '../scripts/lib/mcode-tools-artifact.mjs';
+import { cliBuildVersion } from '../scripts/lib/cli-release.mjs';
 
 test('public archive yields the exact embedded production tool artifact', async () => {
   const archive = readFileSync(new URL('../.cache/artifacts/code-0.3.11.tgz', import.meta.url));
@@ -124,4 +125,23 @@ test('the built Browser program bun guest runs a program and exits cleanly', { t
   const exited = new Promise((resolve) => child.once('exit', (code) => resolve(code)));
   child.kill('SIGTERM');
   assert.equal(await exited, 0);
+});
+
+test('the AOT cairn executable runs the CLI directly', () => {
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const binary = fileURLToPath(
+    new URL(process.platform === 'win32' ? '../bin/cairn.exe' : '../bin/cairn', import.meta.url),
+  );
+  assert.equal(statSync(binary).isFile(), true);
+  const header = Buffer.alloc(4);
+  const fd = openSync(binary, 'r');
+  try {
+    readSync(fd, header, 0, header.length, 0);
+  } finally {
+    closeSync(fd);
+  }
+  assert.notEqual(header.subarray(0, 2).toString('utf8'), '#!', 'cairn must be a compiled executable, not a script');
+  const result = spawnSync(binary, ['--version'], { encoding: 'utf8', timeout: 15000 });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), cliBuildVersion(root));
 });

@@ -2,7 +2,7 @@ import type { AgentMessage } from '@mavis/agent-core/protocol/agent-message';
 import type { ConversationCommittedMessage } from '@mavis/conversation-contract';
 
 export function toAgentMessages(messages: readonly ConversationCommittedMessage[]): AgentMessage[] {
-  return messages.flatMap((message) => {
+  return messages.flatMap((message): AgentMessage | readonly AgentMessage[] => {
     if (isAgentMessage(message.raw)) return [message.raw];
     const msgId = message.msgId;
     if (!msgId) return [];

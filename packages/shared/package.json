@@ -282,6 +282,10 @@
       "types": "./src/nested-runtime-guard.d.ts",
       "import": "./dist/nested-runtime-guard.js"
     },
+    "./runtime-executable": {
+      "types": "./src/runtime-executable.ts",
+      "import": "./dist/runtime-executable.js"
+    },
     "./bunny-links": {
       "types": "./src/bunny-links.d.ts",
       "import": "./dist/bunny-links.js"
@@ -526,6 +530,9 @@
       ],
       "nested-runtime-guard": [
         "src/nested-runtime-guard.ts"
+      ],
+      "runtime-executable": [
+        "src/runtime-executable.ts"
       ]
     }
   },

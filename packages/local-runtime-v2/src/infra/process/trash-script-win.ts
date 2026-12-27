@@ -13,6 +13,7 @@
  * `mavis-trash.js/.cmd` set stays for manual `mavis-trash <paths>` on PATH.
  */
 
+import { scriptRuntimeExecutable } from "@mavis/shared/runtime-executable";
 import { windowsTrashRuntimeFileNames } from '@mavis/permission';
 
 /**
@@ -654,7 +655,7 @@ process.exit(exitCode);
  * ignored by node.exe and makes an Electron executable run the script as Node.
  */
 export function buildTrashCmdLauncherContent(
-  runtimeExecutable: string = process.execPath,
+  runtimeExecutable: string = scriptRuntimeExecutable(),
   scriptName = 'mavis-trash.js',
 ): string {
   const escapedExecutable = runtimeExecutable.replaceAll('%', '%%').replaceAll('"', '""');
@@ -687,7 +688,7 @@ export const TRASH_CMD_LAUNCHER_CONTENT = buildTrashCmdLauncherContent();
 
 /** Git Bash must not pass literal filenames through CMD's percent expansion. */
 export function buildTrashBashLauncherContent(
-  runtimeExecutable: string = process.execPath,
+  runtimeExecutable: string = scriptRuntimeExecutable(),
   scriptName = 'mavis-trash.js',
 ): string {
   const quotedExecutable = `'${runtimeExecutable.replaceAll("'", "'\\''")}'`;
@@ -719,7 +720,7 @@ export interface WindowsTrashRuntimeFiles {
  * (Desktop and the npm CLI) never overwrite each other's trusted launchers.
  */
 export function buildWindowsTrashRuntimeFiles(
-  runtimeExecutable: string = process.execPath,
+  runtimeExecutable: string = scriptRuntimeExecutable(),
 ): WindowsTrashRuntimeFiles {
   const names = windowsTrashRuntimeFileNames(runtimeExecutable);
   return {

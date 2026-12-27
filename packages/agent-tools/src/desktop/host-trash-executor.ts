@@ -8,6 +8,8 @@ import {
 } from '@mavis/agent-core/bash-subprocess-env';
 import type { ToolResult } from '@mavis/agent-core/tools';
 
+import { scriptRuntimeExecutable } from '@mavis/shared/runtime-executable';
+
 import { LocalBashToolDef, type LocalBashToolInput } from './builtin-defs.js';
 
 export interface LocalHostTrashExecution {
@@ -101,7 +103,7 @@ export async function executeLocalHostTrashIfRequested(input: {
     );
   }
   const launch: TrashLaunch = {
-    launcher: process.execPath,
+    launcher: scriptRuntimeExecutable(),
     argv: [runtime.scriptPath, '--', ...execution.targets],
     env: { ...sanitized.env, ELECTRON_RUN_AS_NODE: '1' },
     execution: 'windows-trash',

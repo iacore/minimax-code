@@ -360,6 +360,13 @@ if (initialLeaseId && Number.isFinite(initialPid) && initialPid > 0) {
 if (!process.connected) terminate();
 `;
 
+/** The executable that can run JavaScript helper scripts (Bun/Node). */
+export function scriptRuntimeExecutable(): string {
+	const override = (globalThis as { __mavisScriptRuntimeExecutable?: unknown })
+		.__mavisScriptRuntimeExecutable;
+	return typeof override === "string" && override.length > 0 ? override : process.execPath;
+}
+
 let sharedParentDeathGuardian: ReturnType<typeof spawn> | undefined;
 
 function spawnParentDeathGuardian(
@@ -370,7 +377,7 @@ function spawnParentDeathGuardian(
 	let guardian: ReturnType<typeof spawn>;
 	try {
 		guardian = spawn(
-			process.execPath,
+			scriptRuntimeExecutable(),
 			["--input-type=module", "--eval", PARENT_DEATH_GUARD_SOURCE, String(targetPid), String(graceMs), leaseId],
 			{
 				detached: true,
