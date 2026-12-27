@@ -3,7 +3,7 @@
 // lean4civet package is installed from its Tangled release tarball; the
 // package's own CLI is the fallback.
 import type { BunPlugin } from 'bun';
-import { loadLean4civet, lean4civetCli } from './lib/lean4civet.mjs';
+import { compileLeanFile, loadLean4civet, lean4civetCli } from './lib/lean4civet.mjs';
 
 type Compile = (source: string, options?: unknown) => unknown;
 
@@ -52,6 +52,10 @@ const plugin: BunPlugin = {
       if (!ts.trim()) throw new Error(`Civet compiled ${args.path} to nothing; the compiler is unusable`);
       return { contents: ts, loader: 'ts' };
     });
+    build.onLoad({ filter: /\.lean$/ }, async (args) => ({
+      contents: compileLeanFile(args.path),
+      loader: 'ts',
+    }));
   },
 };
 // bunfig preload does not auto-register a default-exported plugin in the
