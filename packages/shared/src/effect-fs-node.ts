@@ -8,6 +8,13 @@ const realFs = require("node:fs") as Fs;
 const repoRoot = process.cwd();
 const underRepo = (file: unknown) =>
   typeof file === "string" && (file === repoRoot || file.startsWith(repoRoot + "/"));
+const realExists = (file: unknown): boolean => {
+  try {
+    return typeof file === "string" && realFileSystem().existsSync(file);
+  } catch {
+    return false;
+  }
+};
 const delegate = (method: string) =>
   (...args: unknown[]) =>
     ((currentFileSystem() as unknown as Record<string, (...a: unknown[]) => unknown>)[method])(...args);
@@ -19,7 +26,7 @@ const readDelegate = (method: string) =>
       if (
         isMockEnvironmentActive() &&
         (error as NodeJS.ErrnoException)?.code === "ENOENT" &&
-        underRepo(args[0])
+        realExists(args[0])
       ) {
         return ((realFileSystem() as unknown as Record<string, (...a: unknown[]) => unknown>)[method])(...args);
       }
@@ -29,7 +36,7 @@ const readDelegate = (method: string) =>
 
 export const existsSync: Fs["existsSync"] = ((file: unknown) =>
   currentFileSystem().existsSync(file as never) ||
-  (isMockEnvironmentActive() && underRepo(file) && realFileSystem().existsSync(file as never))) as Fs["existsSync"];
+  (isMockEnvironmentActive() && realExists(file) && realFileSystem().existsSync(file as never))) as Fs["existsSync"];
 export const readFileSync: Fs["readFileSync"] = readDelegate("readFileSync") as Fs["readFileSync"];
 export const writeFileSync: Fs["writeFileSync"] = ((file: unknown, data: unknown, options?: unknown) => {
   const fs = currentFileSystem();
@@ -77,7 +84,7 @@ export const copyFileSync: Fs["copyFileSync"] = ((source: unknown, destination: 
   try {
     (currentFileSystem().copyFileSync as unknown as (...a: unknown[]) => void)(source, destination, mode);
   } catch (error) {
-    if (isMockEnvironmentActive() && (error as NodeJS.ErrnoException)?.code === "ENOENT" && underRepo(source)) {
+    if (isMockEnvironmentActive() && (error as NodeJS.ErrnoException)?.code === "ENOENT" && realExists(source)) {
       copyRealPathSync(String(source), String(destination), false);
       return;
     }
@@ -88,7 +95,7 @@ export const cpSync: Fs["cpSync"] = ((source: unknown, destination: unknown, opt
   try {
     (currentFileSystem().cpSync as unknown as (...a: unknown[]) => void)(source, destination, options);
   } catch (error) {
-    if (isMockEnvironmentActive() && (error as NodeJS.ErrnoException)?.code === "ENOENT" && underRepo(source)) {
+    if (isMockEnvironmentActive() && (error as NodeJS.ErrnoException)?.code === "ENOENT" && realExists(source)) {
       const recursive = Boolean(options && typeof options === "object" && (options as { recursive?: boolean }).recursive);
       copyRealPathSync(String(source), String(destination), recursive);
       return;
@@ -106,6 +113,7 @@ export const writeSync: Fs["writeSync"] = delegate("writeSync") as Fs["writeSync
 export const fsyncSync: Fs["fsyncSync"] = delegate("fsyncSync") as Fs["fsyncSync"];
 export const ftruncateSync: Fs["ftruncateSync"] = delegate("ftruncateSync") as Fs["ftruncateSync"];
 export const truncateSync: Fs["truncateSync"] = delegate("truncateSync") as Fs["truncateSync"];
+export const truncate: Fs["truncate"] = delegate("truncate") as Fs["truncate"];
 export const readlinkSync: Fs["readlinkSync"] = readDelegate("readlinkSync") as Fs["readlinkSync"];
 export const symlinkSync: Fs["symlinkSync"] = delegate("symlinkSync") as Fs["symlinkSync"];
 export const linkSync: Fs["linkSync"] = delegate("linkSync") as Fs["linkSync"];
@@ -150,6 +158,7 @@ const fs = {
   fsyncSync,
   ftruncateSync,
   truncateSync,
+  truncate,
   readlinkSync,
   symlinkSync,
   linkSync,

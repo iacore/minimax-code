@@ -7,6 +7,13 @@ const realPromises = require("node:fs/promises") as FsPromises;
 const repoRoot = process.cwd();
 const underRepo = (file: unknown) =>
   typeof file === "string" && (file === repoRoot || file.startsWith(repoRoot + "/"));
+const realExists = (file: unknown): boolean => {
+  try {
+    return typeof file === "string" && realFileSystem().existsSync(file);
+  } catch {
+    return false;
+  }
+};
 const delegate = (method: keyof FsPromises) =>
   (...args: unknown[]) =>
     ((currentFileSystem().promises as unknown as Record<string, (...a: unknown[]) => unknown>)[
@@ -22,7 +29,7 @@ const readDelegate = (method: keyof FsPromises) =>
       if (
         isMockEnvironmentActive() &&
         (error as NodeJS.ErrnoException)?.code === "ENOENT" &&
-        underRepo(args[0])
+        realExists(args[0])
       ) {
         return await ((realFileSystem().promises as unknown as Record<string, (...a: unknown[]) => unknown>)[
           String(method)
@@ -72,7 +79,7 @@ export const copyFile: FsPromises["copyFile"] = (async (source: unknown, destina
   try {
     await (currentFileSystem().promises.copyFile as unknown as (...a: unknown[]) => Promise<void>)(source, destination, mode);
   } catch (error) {
-    if (isMockEnvironmentActive() && (error as NodeJS.ErrnoException)?.code === "ENOENT" && underRepo(source)) {
+    if (isMockEnvironmentActive() && (error as NodeJS.ErrnoException)?.code === "ENOENT" && realExists(source)) {
       await copyRealPath(String(source), String(destination), false);
       return;
     }
@@ -87,7 +94,7 @@ export const cp: FsPromises["cp"] = (async (source: unknown, destination: unknow
   try {
     await (currentFileSystem().promises.cp as unknown as (...a: unknown[]) => Promise<void>)(source, destination, options);
   } catch (error) {
-    if (isMockEnvironmentActive() && (error as NodeJS.ErrnoException)?.code === "ENOENT" && underRepo(source)) {
+    if (isMockEnvironmentActive() && (error as NodeJS.ErrnoException)?.code === "ENOENT" && realExists(source)) {
       const recursive = Boolean(options && typeof options === "object" && (options as { recursive?: boolean }).recursive);
       await copyRealPath(String(source), String(destination), recursive);
       return;
@@ -101,6 +108,7 @@ export const link: FsPromises["link"] = delegate("link") as FsPromises["link"];
 export const rmdir: FsPromises["rmdir"] = delegate("rmdir") as FsPromises["rmdir"];
 export const utimes: FsPromises["utimes"] = delegate("utimes") as FsPromises["utimes"];
 export const opendir: FsPromises["opendir"] = readDelegate("opendir") as FsPromises["opendir"];
+export const truncate: FsPromises["truncate"] = delegate("truncate") as FsPromises["truncate"];
 export const constants = realPromises.constants;
 
 const promises = {
@@ -127,6 +135,7 @@ const promises = {
   rmdir,
   utimes,
   opendir,
+  truncate,
 } as unknown as FsPromises;
 
 export default promises;
