@@ -34,7 +34,7 @@ export function consoleBlock(output: PtcConsoleOutput | undefined): string | und
   const note = output.truncated
     ? `[console output truncated: showing the first ${output.bytes} bytes]\n`
     : '';
-  return `<section>\n${text}${note}</section>`;
+  return `<details><summary>Console output</summary>\n${text}${note}</details>`;
 }
 
 export interface ReturnValueTruncation {

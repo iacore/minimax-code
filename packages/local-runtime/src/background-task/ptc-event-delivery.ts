@@ -93,7 +93,7 @@ function ptcDeliveryIdentity(runs: readonly FinishedPtcRun[]): string {
 
 export function buildPtcFinishedPrompt(runs: readonly FinishedPtcRun[]): string {
   return [
-    '<section>',
+    '<details><summary>PTC programs finished</summary>',
     'PTC programs scheduled earlier have finished in this conversation.',
     ...runs.map((run) => {
       const description = run.description ? ` (${run.description})` : '';
@@ -102,6 +102,6 @@ export function buildPtcFinishedPrompt(runs: readonly FinishedPtcRun[]): string 
     }),
     'Use each run_id to read the delivered result, then report what matters to the user as a normal assistant reply in this conversation.',
     'Do not mention this internal notice unless it is necessary to explain the results.',
-    '</section>',
+    '</details>',
   ].join('\n');
 }

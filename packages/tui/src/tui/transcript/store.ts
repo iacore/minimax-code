@@ -193,16 +193,6 @@ export class TranscriptStore implements TranscriptProjectionSource, TranscriptAc
     return true;
   }
 
-  moveToEnd(id: string): boolean {
-    const sourceIndex = this.indexById.get(id);
-    if (sourceIndex === undefined || sourceIndex === this.orderedIds.length - 1) return false;
-    this.orderedIds.splice(sourceIndex, 1);
-    this.orderedIds.push(id);
-    this.rebuildIndexes();
-    this.bumpRevision();
-    return true;
-  }
-
   queueTextDelta(id: string, delta: string): void {
     if (!delta) return;
     if (!this.cells.has(id)) {

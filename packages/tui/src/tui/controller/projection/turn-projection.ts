@@ -169,7 +169,6 @@ export class TuiTurnProjection {
     }
     if (event.type === 'message') {
       this.liveProjection.applyMessage(turnId, event.message);
-      this.keepPendingSteersTrailing();
       this.onChange();
       return undefined;
     }
@@ -191,8 +190,7 @@ export class TuiTurnProjection {
       });
       if (hookMessage) {
         this.transcript.upsert(hookMessage);
-        this.keepPendingSteersTrailing();
-        this.onChange();
+          this.onChange();
       }
       const replacementMessage = projectModelReplacementMessage({
         eventType: event.eventType,
@@ -202,8 +200,7 @@ export class TuiTurnProjection {
       });
       if (replacementMessage) {
         this.transcript.upsert(replacementMessage);
-        this.keepPendingSteersTrailing();
-        this.onChange();
+          this.onChange();
       }
       if (
         event.eventType === 'todo_updated' &&
@@ -223,7 +220,6 @@ export class TuiTurnProjection {
     }
 
     this.liveProjection.applyDelta(turnId, event);
-    this.keepPendingSteersTrailing();
     this.onChange();
     return undefined;
   }
@@ -305,18 +301,6 @@ export class TuiTurnProjection {
       updatedAtMs: timestamp,
     });
     return true;
-  }
-
-  private keepPendingSteersTrailing(): void {
-    for (const cell of this.transcript.snapshot()) {
-      if (
-        cell.kind !== 'user' ||
-        cell.userPresentation !== 'pending-steer' ||
-        (cell.status !== 'pending' && cell.status !== 'running')
-      )
-        continue;
-      this.transcript.moveToEnd(cell.id);
-    }
   }
 
   failTurn(turnId: string, message: string): void {

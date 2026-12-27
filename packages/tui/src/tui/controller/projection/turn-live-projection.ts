@@ -238,11 +238,15 @@ export class TuiLiveTurnProjection {
     // A message id can continue after a tool call (PTC streams the next step
     // under the same id). Its earlier thinking segment is already settled, so
     // the new deltas must open a fresh block below the tool row.
-    if (messageId && projection.activeKind !== 'thinking') {
+    if (messageId) {
       const mappedId = projection.thinkingByMessageId.get(messageId);
       const mapped = mappedId ? this.transcript.get(mappedId) : undefined;
       if (mapped && mapped.status !== 'running' && mapped.status !== 'pending') {
         projection.thinkingByMessageId.delete(messageId);
+        if (projection.activeThinkingId === mappedId) {
+          projection.activeThinkingId = undefined;
+          if (projection.activeKind === 'thinking') projection.activeKind = undefined;
+        }
       }
     }
     const id = this.ensureThinkingSegment(turnId, timestamp, messageId);
@@ -307,10 +311,21 @@ export class TuiLiveTurnProjection {
       thinking?.durationMs ??
       observedThinkingDuration(projection, messageId, timestamp) ??
       (thinking ? Math.max(0, timestamp - thinking.createdAtMs) : undefined);
+    // A completed assistant message carries the concatenation of every
+    // thinking block of that message. A PTC tool call can split one message
+    // into several live blocks, so do not copy the earlier blocks into the
+    // active continuation block that already streamed its own text.
+    const streamedContent = thinking?.content ?? '';
+    const keepsStreamedSegment =
+      projection.activeKind === 'thinking' &&
+      projection.activeThinkingId === id &&
+      streamedContent.trim().length > 0 &&
+      streamedContent !== content &&
+      content.endsWith(streamedContent);
     this.transcript.upsert({
       id,
       status: 'succeeded',
-      content,
+      content: keepsStreamedSegment ? streamedContent : content,
       ...effectiveThinkingDuration(durationMs, observedDurationMs),
       updatedAtMs: timestamp,
     });
@@ -332,8 +347,16 @@ export class TuiLiveTurnProjection {
     if (mappedId && this.transcript.get(mappedId)) return mappedId;
     if (messageId && mappedId) projection.thinkingByMessageId.delete(messageId);
     if (projection.activeKind === 'thinking' && projection.activeThinkingId) {
-      if (messageId) projection.thinkingByMessageId.set(messageId, projection.activeThinkingId);
-      return projection.activeThinkingId;
+      const active = this.transcript.get(projection.activeThinkingId);
+      if (
+        !messageId ||
+        active?.sourceMessageId === undefined ||
+        active.sourceMessageId === messageId
+      ) {
+        if (messageId) projection.thinkingByMessageId.set(messageId, projection.activeThinkingId);
+        return projection.activeThinkingId;
+      }
+      this.finishThinking(projection, timestamp, 'succeeded');
     }
     if (projection.activeKind === 'assistant') {
       this.finishAssistantAsPreamble(projection, timestamp);

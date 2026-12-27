@@ -5230,6 +5230,7 @@
     "scripts/perf/report.mjs",
     "scripts/perf/run.mjs",
     "scripts/postinstall.mjs",
+    "scripts/precompile.mjs",
     "scripts/prepare-source-sync.mjs",
     "scripts/publish-cli-release.mjs",
     "scripts/release-cli.mjs",

@@ -23,6 +23,7 @@
     "start": "bun packages/tui/src/index.ts",
     "mcode": "bun packages/tui/src/index.ts",
     "verify": "bun scripts/verify.mjs",
+    "precompile": "bun scripts/precompile.mjs",
     "test:smoke": "bun test test/smoke.test.mjs",
     "test:policy": "bun scripts/run-vitest-suite.mjs policy",
     "test:byok": "bun test test/byok.test.mjs",

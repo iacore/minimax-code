@@ -134,14 +134,14 @@ export function renderPtcExecutionEvidence(
   const message =
     reason === 'runtime-restart' ? OUTER_INTERRUPTED_MESSAGE : SAFETY_WITHHELD_MESSAGE;
   return truncateRecoverySummary([
-    '<section>',
+    `<details><summary>PTC execution evidence (${errorCode})</summary>`,
     `run_code ${reason === 'runtime-restart' ? 'was interrupted' : 'was withheld by safety review'} (${errorCode}): ${message}`,
     'The program was not replayed. Treat unknown child outcomes as non-retryable until you verify their effects.',
     ...(childLines.length > 0 ? ['Child calls:', ...childLines] : []),
     ...(factLines.length > 0 ? ['Preserved execution facts:', ...factLines] : []),
     ...(childEffects.length > 0 ? ['Preserved child effects:', ...childEffects] : []),
     ...(forced.length > 0 ? ['Preserved plugin feedback:', ...forced] : []),
-    '</section>',
+    '</details>',
   ]);
 }
 

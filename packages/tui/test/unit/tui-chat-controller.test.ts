@@ -1387,6 +1387,190 @@ describe('TuiChatController', () => {
     );
   });
 
+  it('keeps a PTC continuation thinking segment when the completed message aggregates both segments', async () => {
+    const runtime = {
+      createSession: vi.fn(async () => ({ sessionId: 'session-ptc-aggregate' })),
+      sendMessage: vi.fn(async function* sendMessage(): AsyncGenerator<TuiStreamEvent> {
+        yield { type: 'delta', turnId: 'turn-ptc-aggregate', messageId: 'm1', thinking: 'Plan the program' };
+        yield {
+          type: 'delta',
+          turnId: 'turn-ptc-aggregate',
+          messageId: 'm1',
+          toolCalls: [
+            {
+              id: 'run-code-1',
+              name: 'run_code',
+              status: 'running',
+              input: { code: 'return 1', description: 'Count files' },
+            },
+          ],
+        };
+        yield { type: 'delta', turnId: 'turn-ptc-aggregate', messageId: 'm1', thinking: 'Interpret' };
+        yield { type: 'delta', turnId: 'turn-ptc-aggregate', messageId: 'm1', thinking: ' the result' };
+        yield {
+          type: 'delta',
+          turnId: 'turn-ptc-aggregate',
+          messageId: 'm1',
+          toolCalls: [
+            {
+              id: 'run-code-1',
+              name: 'run_code',
+              status: 'completed',
+              input: { code: 'return 1', description: 'Count files' },
+              output: '1',
+            },
+          ],
+        };
+        yield {
+          type: 'message',
+          message: {
+            id: 'm1',
+            turnId: 'turn-ptc-aggregate',
+            role: 'assistant',
+            thinking: 'Plan the programInterpret the result',
+            toolCalls: [
+              {
+                id: 'run-code-1',
+                name: 'run_code',
+                status: 'completed',
+                input: { code: 'return 1', description: 'Count files' },
+                output: '1',
+              },
+            ],
+          },
+        };
+        yield { type: 'done', turnId: 'turn-ptc-aggregate' };
+      }),
+      abortSession: vi.fn(async () => true),
+    };
+    const transcript = new TranscriptStore();
+    const controller = new TuiChatController({
+      runtime,
+      transcript,
+      workspaceDir: '/workspace',
+      createTurnId: () => 'turn-ptc-aggregate',
+      now: () => 100,
+    });
+
+    await controller.submit('Inspect');
+
+    expect(transcript.snapshot().map((cell) => cell.kind)).toEqual([
+      'user',
+      'thinking',
+      'tool',
+      'thinking',
+      'turn-duration',
+    ]);
+    expect(transcript.get('thinking:turn-ptc-aggregate')).toMatchObject({
+      status: 'succeeded',
+      content: 'Plan the program',
+    });
+    expect(transcript.get('thinking:turn-ptc-aggregate:2')).toMatchObject({
+      status: 'succeeded',
+      content: 'Interpret the result',
+    });
+  });
+
+  it('keeps steer and PTC result before the next thinking block', async () => {
+    let releaseAfterToolStart: (() => void) | undefined;
+    let releaseAfterSteer: (() => void) | undefined;
+    const toolStarted = new Promise<void>((resolve) => {
+      releaseAfterToolStart = resolve;
+    });
+    const steerWaiting = new Promise<void>((resolve) => {
+      releaseAfterSteer = resolve;
+    });
+    const runtime = {
+      createSession: vi.fn(async () => ({ sessionId: 'session-ptc-steer' })),
+      sendMessage: vi.fn(async function* sendMessage(): AsyncGenerator<TuiStreamEvent> {
+        yield { type: 'delta', turnId: 'turn-ptc-steer', messageId: 'm1', thinking: 'Plan the program' };
+        yield {
+          type: 'delta',
+          turnId: 'turn-ptc-steer',
+          messageId: 'm1',
+          toolCalls: [
+            {
+              id: 'run-code-1',
+              name: 'run_code',
+              status: 'running',
+              input: { code: 'return 1', description: 'Count files' },
+            },
+          ],
+        };
+        releaseAfterToolStart?.();
+        await steerWaiting;
+        yield {
+          type: 'delta',
+          turnId: 'turn-ptc-steer',
+          messageId: 'm1',
+          toolCalls: [
+            {
+              id: 'run-code-1',
+              name: 'run_code',
+              status: 'failed',
+              input: { code: 'return 1', description: 'Count files' },
+              error: 'interrupted by steering',
+            },
+          ],
+        };
+        yield { type: 'delta', turnId: 'turn-ptc-steer', messageId: 'm1', thinking: 'Old continuation' };
+        yield {
+          type: 'message',
+          message: {
+            id: 'steer-message',
+            turnId: 'turn-ptc-steer',
+            role: 'user',
+            content: 'Change course',
+          },
+        };
+        yield { type: 'delta', turnId: 'turn-ptc-steer', messageId: 'm2', thinking: 'New plan' };
+        yield { type: 'done', turnId: 'turn-ptc-steer' };
+      }),
+      abortSession: vi.fn(async () => true),
+    };
+    const transcript = new TranscriptStore();
+    const controller = new TuiChatController({
+      runtime,
+      transcript,
+      workspaceDir: '/workspace',
+      createTurnId: () => 'turn-ptc-steer',
+      now: () => 100,
+    });
+
+    const submission = controller.submit('Inspect');
+    await toolStarted;
+    controller.projectOptimisticUserMessage('steer-1', 'Change course', 200, [], 'pending-steer');
+    releaseAfterSteer?.();
+    await submission;
+
+    const cells = transcript.snapshot();
+    expect(cells.map((cell) => cell.kind)).toEqual([
+      'user',
+      'thinking',
+      'tool',
+      'user',
+      'thinking',
+      'thinking',
+      'turn-duration',
+    ]);
+    const toolIndex = cells.findIndex((cell) => cell.kind === 'tool');
+    const steerIndex = cells.findIndex(
+      (cell) => cell.kind === 'user' && cell.content === 'Change course',
+    );
+    const oldContinuationIndex = cells.findIndex(
+      (cell) => cell.kind === 'thinking' && cell.content === 'Old continuation',
+    );
+    const newPlanIndex = cells.findIndex(
+      (cell) => cell.kind === 'thinking' && cell.content === 'New plan',
+    );
+    expect(toolIndex).toBeLessThan(steerIndex);
+    expect(steerIndex).toBeLessThan(oldContinuationIndex);
+    expect(oldContinuationIndex).toBeLessThan(newPlanIndex);
+    expect(cells[steerIndex]).toMatchObject({ status: 'succeeded', sourceMessageId: 'steer-message' });
+    expect(cells[oldContinuationIndex]).toMatchObject({ status: 'succeeded' });
+    expect(cells[newPlanIndex]).toMatchObject({ status: 'succeeded' });
+  });
+
   it('does not reactivate an earlier preamble when its completed message arrives after a tool', async () => {
     const runtime = {
       createSession: vi.fn(async () => ({ sessionId: 'session-delayed-completion' })),
