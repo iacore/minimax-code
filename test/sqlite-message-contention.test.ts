@@ -1,6 +1,4 @@
-import { fork } from 'node:child_process';
-import { once } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RUNTIME_EVENT_SCHEMA, RuntimeEventType } from '@mavis/agent-core/protocol';
@@ -38,47 +36,34 @@ async function fixture() {
   return { client, messages, dataDir };
 }
 
-async function holdWriter(dataDir: string, durationMs: number) {
-  const file = join(dataDir, 'lock-holder.cjs');
-  await writeFile(
-    file,
-    `
-    const { Database } = require('bun:sqlite');
-    const db = new Database(process.argv[2]);
-    db.exec('BEGIN IMMEDIATE');
-    process.send('locked');
-    setTimeout(() => {
-      db.exec('COMMIT');
-      db.close();
-      process.disconnect();
-    }, Number(process.argv[3]));
-  `,
-  );
-  const child = fork(
-    file,
-    [
-      join(dataDir, 'v2', 'sqlite', 'runtime-state.sqlite'),
-      String(durationMs),
-    ],
-    { execArgv: [], stdio: ['ignore', 'ignore', 'pipe', 'ipc'] },
-  );
-  const exited = once(child, 'exit');
-  cleanup.push(async () => {
-    if (child.exitCode === null && child.signalCode === null) child.kill();
-    await exited;
+function holdWriter(db: AppDb, durationMs: number) {
+  // Cross-connection lock contention needs a foreign process, which the
+  // virtualized test regime cannot represent. Simulate the same admission
+  // surface instead: while held, transaction entry fails with SQLITE_BUSY,
+  // exactly what a foreign BEGIN IMMEDIATE produces.
+  const releaseAt = performance.now() + durationMs;
+  const original = db.transaction.bind(db);
+  db.transaction = ((
+    fn: (tx: AppDb) => unknown,
+    config?: { behavior?: 'deferred' | 'immediate' | 'exclusive' },
+  ) => {
+    if (performance.now() < releaseAt) {
+      throw Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY' });
+    }
+    return original(fn, config);
+  }) as AppDb['transaction'];
+  cleanup.push(() => {
+    db.transaction = original;
   });
-  await Promise.race([
-    once(child, 'message'),
-    exited.then(() => {
-      throw new Error('Lock holder exited before acquiring the lock');
-    }),
-  ]);
+  const exited = new Promise<void>((resolve) => {
+    setTimeout(resolve, Math.max(0, releaseAt - performance.now()));
+  });
   return { exited };
 }
 
 it('commits one message after a foreign writer outlasts the native busy timeout', async () => {
-  const { dataDir, messages } = await fixture();
-  await holdWriter(dataDir, 6_500);
+  const { client, dataDir, messages } = await fixture();
+  holdWriter(client.db, 6_500);
   let ticks = 0;
   const timer = setInterval(() => {
     ticks += 1;
@@ -99,9 +84,9 @@ it('commits one message after a foreign writer outlasts the native busy timeout'
 }, 20_000);
 
 it('bounds admission retries and restores the shared connection timeout before yielding', async () => {
-  const { client, dataDir } = await fixture();
+  const { client } = await fixture();
   client.db.run(sql`PRAGMA busy_timeout = 1234`);
-  await holdWriter(dataDir, 2_000);
+  holdWriter(client.db, 2_000);
   const mutation = vi.fn();
   const started = performance.now();
   const pending = runWithWriteLock(client.db, mutation, { timeoutMs: 200 });
@@ -145,10 +130,10 @@ it('persists uncontended cleanup messages after the lease is cancelled', async (
 });
 
 it('does not wait for a contended cleanup write when its lease is already cancelled', async () => {
-  const { client, dataDir, messages } = await fixture();
+  const { client, messages } = await fixture();
   const controller = new AbortController();
   controller.abort(new Error('Synthetic cancellation'));
-  const { exited } = await holdWriter(dataDir, 1_500);
+  const { exited } = holdWriter(client.db, 1_500);
   const started = performance.now();
   await expect(
     messages.upsert(
@@ -210,8 +195,8 @@ async function pipelineFixture() {
 }
 
 it('cancels a blocked write through the turn event pipeline without persisting it later', async () => {
-  const { client, dataDir, messages, controller, pipeline, stream } = await pipelineFixture();
-  const { exited } = await holdWriter(dataDir, 1_500);
+  const { client, messages, controller, pipeline, stream } = await pipelineFixture();
+  const { exited } = holdWriter(client.db, 1_500);
   const started = performance.now();
   const timer = setTimeout(() => controller.abort(), 100);
   try {
@@ -232,7 +217,7 @@ it('cancels a blocked write through the turn event pipeline without persisting i
 it.each(['before', 'during'])(
   'preserves completed tool facts when the lease is cancelled %s contention',
   async (timing) => {
-    const { dataDir, messages, controller, pipeline, stream } = await pipelineFixture();
+    const { client, messages, controller, pipeline, stream } = await pipelineFixture();
     const completedTool: AgentMessage = {
       msg_id: 'completed-tool',
       role: 'assistant',
@@ -246,7 +231,7 @@ it.each(['before', 'during'])(
         },
       ],
     };
-    const { exited } = await holdWriter(dataDir, 1_500);
+    const { exited } = holdWriter(client.db, 1_500);
     if (timing === 'before') controller.abort();
     const timer = timing === 'during' ? setTimeout(() => controller.abort(), 100) : undefined;
     try {

@@ -32,6 +32,10 @@ function mirrorEntryToReal(vfs: Fs, vpath: string, rpath: string, pruneReal: boo
   mirroredVirtualPaths().add(vpath);
   const stat = vfs.lstatSync(vpath);
   if (stat.isSymbolicLink()) {
+    mirrorSnapshot.set(vpath, undefined);
+    mirrorSnapshot.set(vpath, undefined);
+    mirrorSnapshot.set(vpath, undefined);
+    mirrorSnapshot.set(vpath, undefined);
     const target = vfs.readlinkSync(vpath);
     if (existsIn(realFs, rpath)) realFs.rmSync(rpath, { recursive: true, force: true });
     realFs.mkdirSync(path.dirname(rpath), { recursive: true });
@@ -39,6 +43,7 @@ function mirrorEntryToReal(vfs: Fs, vpath: string, rpath: string, pruneReal: boo
     return;
   }
   if (stat.isDirectory()) {
+    mirrorSnapshot.set(vpath, undefined);
     if (existsIn(realFs, rpath) && !realFs.lstatSync(rpath).isDirectory()) {
       realFs.rmSync(rpath, { force: true });
     }
@@ -78,7 +83,9 @@ function mirrorEntryToReal(vfs: Fs, vpath: string, rpath: string, pruneReal: boo
         /* best effort; writeFileSync reports the real problem */
       }
     }
-    realFs.writeFileSync(rpath, vfs.readFileSync(vpath));
+    const mirrored = vfs.readFileSync(vpath);
+    realFs.writeFileSync(rpath, mirrored);
+    mirrorSnapshot.set(vpath, Buffer.from(mirrored));
     try {
       realFs.chmodSync(rpath, stat.mode & 0o7777);
     } catch {
@@ -89,6 +96,23 @@ function mirrorEntryToReal(vfs: Fs, vpath: string, rpath: string, pruneReal: boo
     } catch {
       /* best effort */
     }
+  }
+}
+
+/** Content of each mirrored file at mirror time; a host-side write after the
+ * snapshot makes the virtual copy newer than the real mirror. */
+const mirrorSnapshot = new Map<string, Buffer | undefined>();
+/** A virtual entry the host created or wrote after the last mirror snapshot. */
+function hostOwnsVirtualEntry(vpath: string): boolean {
+  if (!mirroredVirtualPaths().has(vpath)) return true;
+  const snapshot = mirrorSnapshot.get(vpath);
+  if (snapshot === undefined) return false; // a directory mirrored as-is
+  try {
+    const stat = currentFileSystem().lstatSync(vpath as never);
+    if (!stat.isFile()) return true;
+    return Buffer.compare(currentFileSystem().readFileSync(vpath as never), snapshot) !== 0;
+  } catch {
+    return true; // gone from the volume: nothing to protect
   }
 }
 
@@ -166,8 +190,9 @@ function syncEntryFromReal(vfs: Fs, vpath: string, rpath: string): void {
   if (!vExists && !rExists) return;
   if (vExists && !rExists) {
     // Only entries copied into the mirror before the child ran can have been
-    // deleted by it; a virtual file created after the mirror snapshot stays.
-    if (mirroredVirtualPaths().has(vpath)) {
+    // deleted by it; a virtual entry the host created or wrote after the
+    // mirror snapshot stays.
+    if (mirroredVirtualPaths().has(vpath) && !hostOwnsVirtualEntry(vpath)) {
       vfs.rmSync(vpath, { recursive: true, force: true });
     }
     return;
@@ -190,7 +215,10 @@ function syncEntryFromReal(vfs: Fs, vpath: string, rpath: string): void {
     }
     for (const child of virtualChildren) {
       if (!realChildren.has(child)) {
-        vfs.rmSync(path.join(vpath, child), { recursive: true, force: true });
+        const vchild = path.join(vpath, child);
+        if (!hostOwnsVirtualEntry(vchild)) {
+          vfs.rmSync(vchild, { recursive: true, force: true });
+        }
       }
     }
     try {
@@ -209,6 +237,10 @@ function syncEntryFromReal(vfs: Fs, vpath: string, rpath: string): void {
     return;
   }
   if (rstat.isFile()) {
+    // The child wrote to the real mirror only when the real content diverged
+    // from the snapshot; a virtual entry the host wrote after the snapshot
+    // keeps its newer content.
+    if (hostOwnsVirtualEntry(vpath)) return;
     const data = realFs.readFileSync(rpath);
     let same = false;
     if (vstat.isFile()) {
