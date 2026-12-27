@@ -4417,16 +4417,19 @@ describe("0.8.5 PTC and Bunny composition wiring", () => {
   });
 
   it("resolves built-in prompt assets from module-relative paths even outside the repo cwd", async () => {
+    // process.chdir only works on the real filesystem, and the virtualized
+    // test regime puts tmpdir() inside the volume: use the real tmpdir.
     const { mkdtempSync, rmSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const { join } = await import("node:path");
+    const { realFileSystem } = await import("../../shared/src/effect-environment.js");
     const { resolveBuiltinPromptAssetsDir } = await import(
       "./service/prompt-config/managed-desktop-prompts.js"
     );
 
     const prevCwd = process.cwd();
     const prevEnv = process.env.MAVIS_BUILTIN_AGENTS_V2_DIR;
-    const emptyDir = mkdtempSync(join(tmpdir(), "mcode-prompt-assets-cwd-"));
+    const emptyDir = await realFileSystem().promises.mkdtemp(join("/tmp", "mcode-prompt-assets-cwd-"));
     delete process.env.MAVIS_BUILTIN_AGENTS_V2_DIR;
     try {
       process.chdir(emptyDir);
