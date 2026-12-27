@@ -19,6 +19,7 @@ import {
 	type TuiMouseEvent,
 } from "./layout.js";
 import type { Terminal } from "./terminal.js";
+import { TerminalLineCache, TerminalRope } from "./terminal-rope.js";
 import {
 	deleteAllKittyImages,
 	deleteAllKittyPlacements,
@@ -190,6 +191,7 @@ export interface TuiAltScreenOptions {
 
 /** Alternate-screen TUI with a scrollable, application-owned viewport. */
 export class TuiAltScreen extends TuiBase implements ViewportTUI {
+	private readonly ropeLines = new TerminalLineCache();
 	readonly mode = "fullscreen" as const;
 	readonly [VIEWPORT_TUI] = true as const;
 	private previousScreen: string[] = [];
@@ -1409,33 +1411,36 @@ export class TuiAltScreen extends TuiBase implements ViewportTUI {
 				? this.prepareKittyScreen(screen)
 				: { lines: screen, evictedImageDeletion: "" };
 
-		let buffer = BEGIN_SYNCHRONIZED_OUTPUT;
+		const rope = new TerminalRope(this.ropeLines);
+		rope.append(BEGIN_SYNCHRONIZED_OUTPUT);
 		if (fullRedraw) {
 			this.fullRedrawCount += 1;
 			const clearImages =
 				this.imageProtocol === "kitty" && hadUploadedKittyImages
 					? deleteAllKittyPlacements()
 					: this.deleteKittyImages();
-			buffer += `${clearImages}\x1b[2J`;
+			rope.append(`${clearImages}\x1b[2J`);
 		} else if (imagesNeedRedraw) {
-			if (this.imageProtocol === "iterm2") buffer += "\x1b[2J";
-			else if (this.imageProtocol === "kitty") buffer += deleteAllKittyPlacements();
+			if (this.imageProtocol === "iterm2") rope.append("\x1b[2J");
+			else if (this.imageProtocol === "kitty") rope.append(deleteAllKittyPlacements());
 		}
-		buffer += preparedKittyScreen.evictedImageDeletion;
+		rope.append(preparedKittyScreen.evictedImageDeletion);
 
 		for (let row = 0; row < height; row++) {
 			if (!fullRedraw && !imagesNeedRedraw && screen[row] === this.previousScreen[row]) continue;
-			buffer += `\x1b[${row + 1};1H\x1b[2K${preparedKittyScreen.lines[row] ?? ""}`;
+			rope.append(`\x1b[${row + 1};1H\x1b[2K`);
+			rope.appendRow(preparedKittyScreen.lines[row] ?? "", true);
 		}
 
 		if (cursorPos) {
-			buffer += `\x1b[${cursorPos.row + 1};${Math.min(width, cursorPos.col) + 1}H`;
-			buffer += this.getShowHardwareCursor() ? "\x1b[?25h" : "\x1b[?25l";
+			rope.append(`\x1b[${cursorPos.row + 1};${Math.min(width, cursorPos.col) + 1}H`);
+			rope.append(this.getShowHardwareCursor() ? "\x1b[?25h" : "\x1b[?25l");
 		} else {
-			buffer += "\x1b[?25l";
+			rope.append("\x1b[?25l");
 		}
-		buffer += END_SYNCHRONIZED_OUTPUT;
-		this.terminal.write(buffer);
+		rope.append(END_SYNCHRONIZED_OUTPUT);
+		if (this.terminal.writeRope) this.terminal.writeRope(rope);
+		else this.terminal.write(rope.toString());
 
 		this.previousScreen = screen;
 		this.previousScreenWidth = width;

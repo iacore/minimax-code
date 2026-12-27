@@ -418,8 +418,11 @@ export class TuiMainScreen extends TuiBase implements TUI {
 		};
 
 		// Render all components to get new lines. Strip OSC 133 zone sentinels before the
-		// differential compare so they never enter previousLines or any terminal write.
-		let newLines = this.render(width).map((line) => line.replace(OSC133_ZONE_PREFIX, ""));
+		// differential compare so they never enter previousLines. The sentinels are kept
+		// in `writeLines` and written with the row (kitty semantic zone marks).
+		const rawLines = this.render(width);
+		let newLines = rawLines.map((line) => line.replace(OSC133_ZONE_PREFIX, ""));
+		let writeLines = rawLines.slice();
 		// A root may drop leading rows that already sit in native scrollback. Rebase the
 		// retained state so later diffs address the shorter document without a replay.
 		const discardedRows = this.children.length === 1
@@ -456,6 +459,7 @@ export class TuiMainScreen extends TuiBase implements TUI {
 		// Composite overlays into the rendered lines (before differential compare)
 		if (this.hasOverlayEntries) {
 			newLines = this.compositeOverlays(newLines, width, height);
+			writeLines = newLines.slice();
 		}
 
 		// A native scrollback viewport cannot move backwards without clearing history.
@@ -481,6 +485,7 @@ export class TuiMainScreen extends TuiBase implements TUI {
 			if (unchangedHistory) {
 				const padding = Array<string>(prevViewportTop + height - newLines.length).fill("");
 				newLines = [...newLines.slice(0, prevViewportTop), ...padding, ...newLines.slice(prevViewportTop)];
+				writeLines = [...writeLines.slice(0, prevViewportTop), ...padding, ...writeLines.slice(prevViewportTop)];
 				if (!stableLayout) this.deferHistoryReplay();
 			}
 		}
@@ -489,6 +494,7 @@ export class TuiMainScreen extends TuiBase implements TUI {
 		const cursorPos = this.extractCursorPosition(newLines, height);
 
 		newLines = this.applyLineResets(newLines);
+		writeLines = this.applyLineResets(writeLines);
 
 		// Helper to redraw either the complete logical document or only the visible viewport.
 		// Viewport-only redraws preserve the terminal's native scrollback.
@@ -528,7 +534,7 @@ export class TuiMainScreen extends TuiBase implements TUI {
 			}
 			let firstRow = true;
 			for (let i = start; i < newLines.length; i++) {
-				const line = newLines[i]!;
+				const line = writeLines[i] ?? newLines[i]!;
 				const isImage = isImageLine(line);
 				const imageReservedRows = isImage ? this.getKittyImageReservedRows(newLines, i) : 1;
 				if (imageReservedRows > 1 && imageReservedRows <= height) {
@@ -707,7 +713,7 @@ export class TuiMainScreen extends TuiBase implements TUI {
 		// All changes are in deleted lines (nothing to render, just clear)
 		if (firstChanged >= newLines.length) {
 			if (this.previousLines.length > newLines.length) {
-				const output = new BoundedTerminalWriter((data) => this.terminal.write(data));
+				const output = new RopeTerminalWriter(this.terminal, this.ropeLines);
 				output.append(BEGIN_RENDER_FRAME);
 				output.append(this.deleteChangedKittyImages(firstChanged, lastChanged));
 				// Move to end of new content (clamp to 0 for empty content)
@@ -773,7 +779,7 @@ export class TuiMainScreen extends TuiBase implements TUI {
 
 		// Render from first changed line to end
 		// Keep updates wrapped in synchronized output while writing bounded chunks.
-		const output = new BoundedTerminalWriter((data) => this.terminal.write(data));
+		const output = new RopeTerminalWriter(this.terminal, this.ropeLines);
 		output.append(BEGIN_RENDER_FRAME); // Begin synchronized output
 		output.append(this.deleteChangedKittyImages(firstChanged, lastChanged));
 		const prevViewportBottom = prevViewportTop + height - 1;
@@ -806,7 +812,7 @@ export class TuiMainScreen extends TuiBase implements TUI {
 		const renderEnd = Math.min(lastChanged, newLines.length - 1);
 		for (let i = firstChanged; i <= renderEnd; i++) {
 			if (i > firstChanged) output.append("\r\n");
-			const line = newLines[i]!;
+			const line = writeLines[i] ?? newLines[i]!;
 			const isImage = isImageLine(line);
 			const imageReservedRows = isImage ? this.getKittyImageReservedRows(newLines, i, renderEnd) : 1;
 			if (imageReservedRows > 1) {
