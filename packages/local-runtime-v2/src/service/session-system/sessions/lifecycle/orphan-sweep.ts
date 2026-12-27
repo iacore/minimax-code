@@ -1,6 +1,5 @@
-import { count, inArray } from 'drizzle-orm';
 import type { AppDb } from '../../../../infra/db/client.js';
-import { sessions } from '../../../../infra/db/schema/sessions.js';
+import { sql } from '../../../../infra/db/sql.js';
 
 /** Rows per main-database existence query, matching the assignment repository's chunk. */
 const SESSION_ORPHAN_CHUNK = 500;
@@ -39,14 +38,15 @@ export interface SessionOwnedRows {
 
 export function createMainSessionIndex(db: AppDb): MainSessionIndex {
   return {
-    count: async () => db.select({ total: count() }).from(sessions).get()?.total ?? 0,
+    count: async () =>
+      db.get<{ total: number }>(sql`SELECT count(*) AS total FROM local_runtime_sessions`)?.total ?? 0,
     existing: async (sessionIds) =>
       new Set(
         db
-          .select({ sessionId: sessions.sessionId })
-          .from(sessions)
-          .where(inArray(sessions.sessionId, [...sessionIds]))
-          .all()
+          .all<{ sessionId: string }>(
+            sql`SELECT session_id AS sessionId FROM local_runtime_sessions
+              WHERE session_id IN ${sql.in([...sessionIds])}`,
+          )
           .map((row) => row.sessionId),
       ),
   };

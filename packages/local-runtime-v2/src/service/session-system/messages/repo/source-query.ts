@@ -1,11 +1,5 @@
-import { and, asc, desc, eq, inArray, lt, sql } from 'drizzle-orm';
-
 import type { AppDb } from '../../../../infra/db/client.js';
-import { messageRows } from '../../../../infra/db/schema/messages.js';
-import {
-  sessionResources,
-  sessionTurnResources,
-} from '../../../../infra/db/schema/session-resources.js';
+import { sql } from '../../../../infra/db/sql.js';
 import type {
   SessionSourceProjectionRepository,
   SessionSourceRecord,
@@ -18,6 +12,30 @@ export function createSessionSourceProjectionRepository(options: {
   return new DrizzleSessionSourceProjectionRepository(options.db);
 }
 
+const SOURCE_COLUMNS = sql.literal(`
+  tr.turn_id AS turnId,
+  tr.msg_id AS messageId,
+  tr.tool_call_id AS toolCallId,
+  tr.resource_ordinal AS resourceOrdinal,
+  tr.created_at_ms AS createdAtMs,
+  r.source_id AS sourceId,
+  r.resource_type AS resourceType,
+  r.resource_data_json AS resourceDataJson,
+  r.resource_data_version AS resourceDataVersion
+`);
+
+interface SourceRow {
+  readonly turnId: string;
+  readonly messageId: string;
+  readonly toolCallId: string | null;
+  readonly resourceOrdinal: number;
+  readonly createdAtMs: number;
+  readonly sourceId: string;
+  readonly resourceType: string;
+  readonly resourceDataJson: string;
+  readonly resourceDataVersion: number;
+}
+
 class DrizzleSessionSourceProjectionRepository implements SessionSourceProjectionRepository {
   constructor(private readonly db: AppDb) {}
 
@@ -26,39 +44,33 @@ class DrizzleSessionSourceProjectionRepository implements SessionSourceProjectio
     readonly limit: number;
     readonly beforeRowId?: number;
   }) {
-    const aggregate = this.db
-      .select({
-        sourcedTurnCount: sql<number>`count(distinct ${sessionTurnResources.turnId})`,
-        sourceCount: sql<number>`count(*)`,
-      })
-      .from(sessionTurnResources)
-      .where(eq(sessionTurnResources.sessionId, input.sessionId))
-      .get();
+    const aggregate = this.db.get<{ sourcedTurnCount: number; sourceCount: number }>(
+      sql`SELECT count(distinct turn_id) AS sourcedTurnCount, count(*) AS sourceCount
+        FROM session_turn_resources
+        WHERE session_id = ${input.sessionId}`,
+    );
 
-    const turnRows = this.db
-      .select({
-        turnId: sessionTurnResources.turnId,
-        sourceStartedAtMs: sql<number>`min(${sessionTurnResources.createdAtMs})`,
-        cursorRowId: sql<number>`max(${messageRows.id})`,
-      })
-      .from(sessionTurnResources)
-      .innerJoin(
-        messageRows,
-        and(
-          eq(messageRows.sessionId, sessionTurnResources.sessionId),
-          eq(messageRows.messageId, sessionTurnResources.messageId),
-        ),
-      )
-      .where(eq(sessionTurnResources.sessionId, input.sessionId))
-      .groupBy(sessionTurnResources.turnId)
-      .having(
-        input.beforeRowId === undefined
-          ? undefined
-          : lt(sql<number>`max(${messageRows.id})`, input.beforeRowId),
-      )
-      .orderBy(desc(sql`max(${messageRows.id})`))
-      .limit(input.limit + 1)
-      .all();
+    const turnRows = this.db.all<{
+      readonly turnId: string;
+      readonly sourceStartedAtMs: number;
+      readonly cursorRowId: number;
+    }>(
+      sql`SELECT tr.turn_id AS turnId,
+          min(tr.created_at_ms) AS sourceStartedAtMs,
+          max(m.id) AS cursorRowId
+        FROM session_turn_resources tr
+        INNER JOIN local_runtime_message_rows m
+          ON m.session_id = tr.session_id AND m.msg_id = tr.msg_id
+        WHERE tr.session_id = ${input.sessionId}
+        GROUP BY tr.turn_id
+        ${
+          input.beforeRowId === undefined
+            ? sql.literal('')
+            : sql`HAVING max(m.id) < ${input.beforeRowId}`
+        }
+        ORDER BY max(m.id) DESC
+        LIMIT ${input.limit + 1}`,
+    );
 
     const hasMore = turnRows.length > input.limit;
     const selectedTurnRows = hasMore ? turnRows.slice(0, input.limit) : turnRows;
@@ -66,31 +78,17 @@ class DrizzleSessionSourceProjectionRepository implements SessionSourceProjectio
     const sourceRows =
       turnIds.length === 0
         ? []
-        : this.db
-            .select(sourceSelection())
-            .from(sessionTurnResources)
-            .innerJoin(
-              messageRows,
-              and(
-                eq(messageRows.sessionId, sessionTurnResources.sessionId),
-                eq(messageRows.messageId, sessionTurnResources.messageId),
-              ),
-            )
-            .innerJoin(
-              sessionResources,
-              and(
-                eq(sessionResources.sessionId, sessionTurnResources.sessionId),
-                eq(sessionResources.resourceIndex, sessionTurnResources.resourceIndex),
-              ),
-            )
-            .where(
-              and(
-                eq(sessionTurnResources.sessionId, input.sessionId),
-                inArray(sessionTurnResources.turnId, turnIds),
-              ),
-            )
-            .orderBy(asc(sessionTurnResources.resourceOrdinal), asc(messageRows.id))
-            .all();
+        : this.db.all<SourceRow>(
+            sql`SELECT ${SOURCE_COLUMNS}
+              FROM session_turn_resources tr
+              INNER JOIN local_runtime_message_rows m
+                ON m.session_id = tr.session_id AND m.msg_id = tr.msg_id
+              INNER JOIN session_resources r
+                ON r.session_id = tr.session_id AND r.resource_index = tr.resource_index
+              WHERE tr.session_id = ${input.sessionId}
+                AND ${sql.in('tr.turn_id', turnIds)}
+              ORDER BY tr.resource_ordinal ASC, m.id ASC`,
+          );
     const sourcesByTurnId = new Map<string, SessionSourceRecord[]>();
     for (const row of sourceRows) {
       if (!row.toolCallId) continue;
@@ -100,31 +98,18 @@ class DrizzleSessionSourceProjectionRepository implements SessionSourceProjectio
     }
 
     const recentSources = this.db
-      .select(sourceSelection())
-      .from(sessionTurnResources)
-      .innerJoin(
-        messageRows,
-        and(
-          eq(messageRows.sessionId, sessionTurnResources.sessionId),
-          eq(messageRows.messageId, sessionTurnResources.messageId),
-        ),
+      .all<SourceRow>(
+        sql`SELECT ${SOURCE_COLUMNS}
+          FROM session_turn_resources tr
+          INNER JOIN local_runtime_message_rows m
+            ON m.session_id = tr.session_id AND m.msg_id = tr.msg_id
+          INNER JOIN session_resources r
+            ON r.session_id = tr.session_id AND r.resource_index = tr.resource_index
+          WHERE tr.session_id = ${input.sessionId}
+            AND tr.tool_call_id IS NOT NULL
+          ORDER BY m.id DESC, tr.resource_ordinal DESC
+          LIMIT 4`,
       )
-      .innerJoin(
-        sessionResources,
-        and(
-          eq(sessionResources.sessionId, sessionTurnResources.sessionId),
-          eq(sessionResources.resourceIndex, sessionTurnResources.resourceIndex),
-        ),
-      )
-      .where(
-        and(
-          eq(sessionTurnResources.sessionId, input.sessionId),
-          sql`${sessionTurnResources.toolCallId} is not null`,
-        ),
-      )
-      .orderBy(desc(messageRows.id), desc(sessionTurnResources.resourceOrdinal))
-      .limit(4)
-      .all()
       .map(toSourceRecord);
 
     const turns: SessionSourceTurnRecord[] = selectedTurnRows.flatMap((turn) => {
@@ -142,46 +127,18 @@ class DrizzleSessionSourceProjectionRepository implements SessionSourceProjectio
 
   async hasOccurrence(sessionId: string, messageId: string, toolCallId: string): Promise<boolean> {
     return Boolean(
-      this.db
-        .select({ messageId: sessionTurnResources.messageId })
-        .from(sessionTurnResources)
-        .where(
-          and(
-            eq(sessionTurnResources.sessionId, sessionId),
-            eq(sessionTurnResources.messageId, messageId),
-            eq(sessionTurnResources.toolCallId, toolCallId),
-          ),
-        )
-        .limit(1)
-        .get(),
+      this.db.get<{ messageId: string }>(
+        sql`SELECT msg_id AS messageId FROM session_turn_resources
+          WHERE session_id = ${sessionId}
+            AND msg_id = ${messageId}
+            AND tool_call_id = ${toolCallId}
+          LIMIT 1`,
+      ),
     );
   }
 }
 
-function sourceSelection() {
-  return {
-    turnId: sessionTurnResources.turnId,
-    messageId: sessionTurnResources.messageId,
-    toolCallId: sessionTurnResources.toolCallId,
-    resourceOrdinal: sessionTurnResources.resourceOrdinal,
-    createdAtMs: sessionTurnResources.createdAtMs,
-    sourceId: sessionResources.sourceId,
-    resourceType: sessionResources.resourceType,
-    resourceDataJson: sessionResources.resourceDataJson,
-    resourceDataVersion: sessionResources.resourceDataVersion,
-  };
-}
-
-function toSourceRecord(row: {
-  readonly messageId: string;
-  readonly toolCallId: string | null;
-  readonly resourceOrdinal: number;
-  readonly createdAtMs: number;
-  readonly sourceId: string;
-  readonly resourceType: string;
-  readonly resourceDataJson: string;
-  readonly resourceDataVersion: number;
-}): SessionSourceRecord {
+function toSourceRecord(row: SourceRow): SessionSourceRecord {
   return {
     sourceId: row.sourceId,
     resourceType: row.resourceType,

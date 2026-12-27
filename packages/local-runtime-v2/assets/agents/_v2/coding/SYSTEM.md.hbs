@@ -18,7 +18,7 @@ it is missing. Without `ptc` (or with it off) this template renders byte-for-byt
 - For unfamiliar project-specific concepts, search the workspace with `grep` or `glob` first.
 - Independent tool calls can run in parallel in one response.
 {{else}}
-- Tool selection for this turn is described in "Tool calls in this turn".
+- Tool selection for this turn is described in "PTC".
 - For unfamiliar project-specific concepts, search the workspace first with `tools.grep` or `tools.glob` inside `run_code`.
 {{/unless}}
 - Run dependent calls or conflicting writes sequentially, and follow each tool's concurrency restrictions.

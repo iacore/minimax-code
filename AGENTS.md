@@ -57,7 +57,7 @@ Review file changes before regenerating. Content-only edits need no regeneration
 ## Traps encountered
 
 - Import `undici` as `undici/index.js`: Bun aliases bare `undici` to a shim lacking `Socks5ProxyAgent`.
-- SQLite: Bun loaders use `bun:sqlite` via `packages/shared/src/bun-sqlite-compat.ts`; Node loads `better-sqlite3`. `MAVIS_SQLITE3_MODULE_PATH` overrides both. Keep beside-executable fallbacks for compiled Bun binaries.
+- SQLite: the runtime uses Bun's built-in `bun:sqlite` via `packages/shared/src/bun-sqlite-compat.ts`. There is no SQLite npm dependency.
 - `package.json` edits: watch trailing commas — an invalid manifest breaks `scripts/build.mjs` with a bare JSON parse error.
 
 ## Verification

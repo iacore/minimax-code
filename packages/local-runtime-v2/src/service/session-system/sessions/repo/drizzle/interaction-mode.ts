@@ -1,7 +1,5 @@
-import { and, eq } from 'drizzle-orm';
-
 import type { AppDb } from '../../../../../infra/db/client.js';
-import { sessions } from '../../../../../infra/db/schema/sessions.js';
+import { sql } from '../../../../../infra/db/sql.js';
 
 /** The Session's interaction mode, stored as `interactionMode` in its extra data. */
 export type EffectiveSessionInteractionMode = 'default' | 'plan' | 'goal';
@@ -17,11 +15,10 @@ export function readSessionInteractionModeInTransaction(
   db: AppDb,
   sessionId: string,
 ): EffectiveSessionInteractionMode | undefined {
-  const row = db
-    .select({ extraDataJson: sessions.extraDataJson })
-    .from(sessions)
-    .where(and(eq(sessions.sessionId, sessionId), eq(sessions.columnarVersion, 3)))
-    .get();
+  const row = db.get<{ extraDataJson: string }>(
+    sql`SELECT extra_data_json AS extraDataJson FROM local_runtime_sessions
+      WHERE session_id = ${sessionId} AND columnar_version = 3`,
+  );
   return row ? parseInteractionModeEnvelope(row.extraDataJson).mode : undefined;
 }
 
@@ -46,11 +43,10 @@ export function transitionSessionInteractionModeInTransaction(
     readonly updatedAtMs: number;
   },
 ): SessionInteractionModeTransitionResult {
-  const row = db
-    .select({ extraDataJson: sessions.extraDataJson })
-    .from(sessions)
-    .where(and(eq(sessions.sessionId, input.sessionId), eq(sessions.columnarVersion, 3)))
-    .get();
+  const row = db.get<{ extraDataJson: string }>(
+    sql`SELECT extra_data_json AS extraDataJson FROM local_runtime_sessions
+      WHERE session_id = ${input.sessionId} AND columnar_version = 3`,
+  );
   if (!row) return 'not-found';
   const envelope = parseInteractionModeEnvelope(row.extraDataJson);
   if (envelope.mode === input.next) {
@@ -63,20 +59,13 @@ export function transitionSessionInteractionModeInTransaction(
   } else {
     delete nextExtraData.interactionMode;
   }
-  const updated = db
-    .update(sessions)
-    .set({
-      extraDataJson: JSON.stringify(nextExtraData),
-      updatedAtMs: input.updatedAtMs,
-    })
-    .where(
-      and(
-        eq(sessions.sessionId, input.sessionId),
-        eq(sessions.columnarVersion, 3),
-        eq(sessions.extraDataJson, row.extraDataJson),
-      ),
-    )
-    .run();
+  const updated = db.run(
+    sql`UPDATE local_runtime_sessions
+      SET extra_data_json = ${JSON.stringify(nextExtraData)}, updated_at_ms = ${input.updatedAtMs}
+      WHERE session_id = ${input.sessionId}
+        AND columnar_version = 3
+        AND extra_data_json = ${row.extraDataJson}`,
+  );
   return updated.changes === 1 ? 'updated' : 'conflict';
 }
 

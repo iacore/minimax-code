@@ -1,5 +1,5 @@
-import { sql } from 'drizzle-orm';
-import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { sql } from '../schema-core.js';
+import { index, integer, real, sqliteTable, text } from '../schema-core.js';
 
 export const tokenUsage = sqliteTable(
   'local_runtime_token_usage',

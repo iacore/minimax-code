@@ -1,6 +1,4 @@
-import { and, asc, desc, eq, gt, lt, or, type SQL } from 'drizzle-orm';
-
-import { sessions as s } from '../../../../infra/db/schema/sessions.js';
+import { sql, type SqlFragment } from '../../../../infra/db/sql.js';
 import type { SessionPage, SessionRecord } from './contract.js';
 
 export interface RecencyCursor {
@@ -49,21 +47,17 @@ export function sessionCreationPageFromRows(
   };
 }
 
-export function recencyCursorPredicate(cursor: RecencyCursor | undefined): SQL | undefined {
+export function recencyCursorPredicate(cursor: RecencyCursor | undefined): SqlFragment | undefined {
   if (!cursor) return undefined;
-  return or(
-    lt(s.updatedAtMs, cursor.updatedAtMs),
-    and(eq(s.updatedAtMs, cursor.updatedAtMs), lt(s.createdAtMs, cursor.createdAtMs)),
-    and(
-      eq(s.updatedAtMs, cursor.updatedAtMs),
-      eq(s.createdAtMs, cursor.createdAtMs),
-      gt(s.sessionId, cursor.sessionId),
-    ),
-  );
+  return sql`(
+    updated_at_ms < ${cursor.updatedAtMs}
+    OR (updated_at_ms = ${cursor.updatedAtMs} AND created_at_ms < ${cursor.createdAtMs})
+    OR (updated_at_ms = ${cursor.updatedAtMs} AND created_at_ms = ${cursor.createdAtMs} AND session_id > ${cursor.sessionId})
+  )`;
 }
 
-export function recencyOrder(): [SQL, SQL, SQL] {
-  return [desc(s.updatedAtMs), desc(s.createdAtMs), asc(s.sessionId)];
+export function recencyOrder(): [SqlFragment, SqlFragment, SqlFragment] {
+  return [sql`updated_at_ms DESC`, sql`created_at_ms DESC`, sql`session_id ASC`];
 }
 
 export function normalizePageLimit(value: number | undefined, maximum = 200): number {

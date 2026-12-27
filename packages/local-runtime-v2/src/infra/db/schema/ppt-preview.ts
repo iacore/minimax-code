@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text, primaryKey, index } from 'drizzle-orm/sqlite-core';
+import { integer, sqliteTable, text, primaryKey, index } from '../schema-core.js';
 import { sessions } from './sessions.js';
 
 export const pptPreviewArtifacts = sqliteTable(

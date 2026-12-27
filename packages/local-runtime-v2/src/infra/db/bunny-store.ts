@@ -1,7 +1,5 @@
-import { eq } from 'drizzle-orm';
-
 import type { AppDb } from './client.js';
-import { bunnySettings } from './schema/bunny-store.js';
+import { sql } from './sql.js';
 
 /**
  * Bunny 独立库连接。品牌字段只存在于类型上：仓库和服务只接这个类型，
@@ -47,11 +45,9 @@ export type BunnyTx = Parameters<Parameters<BunnyDb['transaction']>[0]>[0];
 type BunnyDbOrTx = BunnyDb | BunnyTx;
 
 export function readBunnySetting<T = unknown>(db: BunnyDbOrTx, key: string): T | undefined {
-  const row = db
-    .select({ valueJson: bunnySettings.valueJson })
-    .from(bunnySettings)
-    .where(eq(bunnySettings.key, key))
-    .get();
+  const row = db.get<{ valueJson: string }>(
+    sql`SELECT value_json AS valueJson FROM bunny_settings WHERE key = ${key} LIMIT 1`,
+  );
   if (!row) return undefined;
   try {
     return JSON.parse(row.valueJson) as T;
@@ -63,15 +59,15 @@ export function readBunnySetting<T = unknown>(db: BunnyDbOrTx, key: string): T |
 export function writeBunnySetting(db: BunnyDbOrTx, key: string, value: unknown): void {
   const valueJson = JSON.stringify(value);
   if (valueJson === undefined) throw new TypeError('Bunny setting must be JSON-serializable');
-  db.insert(bunnySettings)
-    .values({ key, valueJson })
-    .onConflictDoUpdate({ target: bunnySettings.key, set: { valueJson } })
-    .run();
+  db.run(
+    sql`INSERT INTO bunny_settings (key, value_json) VALUES (${key}, ${valueJson})
+      ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json`,
+  );
 }
 
 /** 删除一个设置项；行不存在时什么也不做。回到“从未设置过”，与写成 null 不同。 */
 export function deleteBunnySetting(db: BunnyDbOrTx, key: string): void {
-  db.delete(bunnySettings).where(eq(bunnySettings.key, key)).run();
+  db.run(sql`DELETE FROM bunny_settings WHERE key = ${key}`);
 }
 
 /** Bunny 在第一次发生时向用户介绍一次的能力。 */
@@ -86,7 +82,7 @@ export function readPendingBunnyFirstUses(db: BunnyDbOrTx): readonly BunnyFirstU
 
 /** 重置 Bunny 时清掉已介绍记录，让每项能力重新介绍一次。 */
 export function clearBunnyFirstUses(db: BunnyDbOrTx): void {
-  db.delete(bunnySettings).where(eq(bunnySettings.key, BUNNY_INTRODUCED_KEY)).run();
+  db.run(sql`DELETE FROM bunny_settings WHERE key = ${BUNNY_INTRODUCED_KEY}`);
 }
 
 /** 记下这项能力已经发生过。只记第一次的时间。 */
@@ -105,9 +101,9 @@ export function listBunnySettings(
   prefix = BUNNY_SETTING_PREFIX,
 ): { key: string; value: unknown }[] {
   return db
-    .select()
-    .from(bunnySettings)
-    .all()
+    .all<{ key: string; valueJson: string }>(
+      sql`SELECT key, value_json AS valueJson FROM bunny_settings`,
+    )
     .filter((row) => row.key.startsWith(prefix))
     .sort((left, right) => left.key.localeCompare(right.key))
     .map((row) => {

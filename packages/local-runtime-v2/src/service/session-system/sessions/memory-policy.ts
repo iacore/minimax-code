@@ -1,7 +1,5 @@
-import { and, eq } from 'drizzle-orm';
-
 import type { AppDb } from '../../../infra/db/client.js';
-import { sessions } from '../../../infra/db/schema/sessions.js';
+import { sql } from '../../../infra/db/sql.js';
 
 export interface SessionMemoryPolicy {
   readonly recallEnabled: boolean;
@@ -57,11 +55,10 @@ export function lockSessionMemoryRecallInTransaction(
   db: AppDb,
   input: { readonly sessionId: string; readonly lockedAtMs: number },
 ): 'locked' | 'already-locked' | 'not-found' {
-  const row = db
-    .select({ extraDataJson: sessions.extraDataJson })
-    .from(sessions)
-    .where(and(eq(sessions.sessionId, input.sessionId), eq(sessions.columnarVersion, 3)))
-    .get();
+  const row = db.get<{ extraDataJson: string }>(
+    sql`SELECT extra_data_json AS extraDataJson FROM local_runtime_sessions
+      WHERE session_id = ${input.sessionId} AND columnar_version = 3`,
+  );
   if (!row) return 'not-found';
   const data = parseExtraDataEnvelope(row.extraDataJson);
   const current = effectiveSessionMemoryPolicy(
@@ -78,10 +75,11 @@ export function lockSessionMemoryRecallInTransaction(
       recallLockedAtMs: input.lockedAtMs,
     },
   };
-  db.update(sessions)
-    .set({ extraDataJson: JSON.stringify(next), updatedAtMs: input.lockedAtMs })
-    .where(and(eq(sessions.sessionId, input.sessionId), eq(sessions.columnarVersion, 3)))
-    .run();
+  db.run(
+    sql`UPDATE local_runtime_sessions
+      SET extra_data_json = ${JSON.stringify(next)}, updated_at_ms = ${input.lockedAtMs}
+      WHERE session_id = ${input.sessionId} AND columnar_version = 3`,
+  );
   return 'locked';
 }
 

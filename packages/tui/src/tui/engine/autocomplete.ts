@@ -1,6 +1,11 @@
 import { spawn } from "child_process";
 import { readdirSync, statSync } from "fs";
 import { homedir } from "os";
+
+const homeDirectory = (): string =>
+	process.platform === "win32"
+		? process.env.USERPROFILE || process.env.HOME || homedir()
+		: process.env.HOME || homedir();
 import { basename, dirname, join } from "path";
 import { fuzzyFilter } from "./fuzzy.js";
 
@@ -570,11 +575,11 @@ export class CombinedAutocompleteProvider implements AutocompleteProvider {
 	// Expand home directory (~/) to actual home path
 	private expandHomePath(path: string): string {
 		if (path.startsWith("~/")) {
-			const expandedPath = join(homedir(), path.slice(2));
+			const expandedPath = join(homeDirectory(), path.slice(2));
 			// Preserve trailing slash if original path had one
 			return path.endsWith("/") && !expandedPath.endsWith("/") ? `${expandedPath}/` : expandedPath;
 		} else if (path === "~") {
-			return homedir();
+			return homeDirectory();
 		}
 		return path;
 	}

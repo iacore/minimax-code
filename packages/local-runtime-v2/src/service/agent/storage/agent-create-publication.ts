@@ -1,7 +1,5 @@
-import { eq } from 'drizzle-orm';
-
 import type { AppDb } from '../../../infra/db/client.js';
-import { agents } from '../../../infra/db/schema/agents.js';
+import { sql } from '../../../infra/db/sql.js';
 import type { AgentStoreInsert } from '../contracts.js';
 import { AgentFiles, type PreparedCustomAgentAvatar } from './agent-files.js';
 import {
@@ -73,7 +71,7 @@ export async function discardInitialCustomConfig(input: {
       'Custom Agent configuration changed before atomic create rollback.',
     );
   }
-  input.db.delete(agents).where(eq(agents.agentName, input.name)).run();
+  input.db.run(sql`DELETE FROM agents WHERE agent_name = ${input.name}`);
 }
 
 export function unsupportedCustomLegacyAsset(field: string): AgentConfigError {

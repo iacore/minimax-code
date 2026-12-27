@@ -1,4 +1,4 @@
-import { getGlobalDispatcher, fetch as undiciFetch, type Dispatcher } from 'undici';
+import { getGlobalDispatcher, fetch as undiciFetch, type Dispatcher } from 'undici/index.js';
 import type { MatrixExecutor } from '../cloud/matrix-tools/index.js';
 import {
   MatrixAuthRequiredError,

@@ -2,9 +2,7 @@ import { existsSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { BUNNY_DATABASE_RELATIVE_PATH } from '@mavis/shared/local-runtime-paths';
-import { drizzle } from 'drizzle-orm/better-sqlite3';
-
-import { DatabaseClient, loadSqlite3Constructor, type AppDb } from './client.js';
+import { createAppDb, DatabaseClient, loadSqlite3Constructor, type AppDb } from './client.js';
 import { runMigrations } from './migrate.js';
 import { logger } from '../logging/logger.js';
 import { incrementMetric, type MetricsClient } from '../logging/metrics.js';
@@ -137,7 +135,7 @@ function notify(listener: (store: BunnyStoreClient) => void, store: BunnyStoreCl
 
 /**
  * 代替连接的代理：第一次读它的成员时打开库，之后把成员转给真连接（方法绑定到真连接）。
- * 原型也取真连接的，Drizzle 按类判断连接种类时看到的是真连接。每次读成员都先经 `connect`，
+ * 原型也取真连接的，调用方按类判断连接种类时看到的是真连接。每次读成员都先经 `connect`，
  * 库关闭后它抛错，缓存的绑定方法不会再被交出去。
  */
 function lazyConnection(connect: () => BunnyDb): BunnyDb {
@@ -190,7 +188,7 @@ function openUnavailableBunnyStore(
     runMigrations(sqlite, BUNNY_STORE_MIGRATIONS, {
       historyTable: BUNNY_STORE_MIGRATION_HISTORY_TABLE,
     });
-    const appDb: AppDb = drizzle({ client: sqlite as never });
+    const appDb: AppDb = createAppDb(sqlite);
     const db = appDb as BunnyDb;
     seedSettings(db, (options.nowMs ?? Date.now)());
     return {

@@ -1,8 +1,7 @@
 import { estimateCharsToTokensCjkAware } from '@mavis/context-manager';
-import { and, asc, desc, eq, gt, lt } from 'drizzle-orm';
 
 import type { AppDb } from '../../../../infra/db/client.js';
-import { messageRows } from '../../../../infra/db/schema/messages.js';
+import { sql } from '../../../../infra/db/sql.js';
 import { searchMessageNotFound } from '../../../coordinator-text/index.js';
 import { decodeDisplayMessage, type MessageStorageRow } from '../repo/codec.js';
 import type { DisplayMessageRecord } from '../repo/contract.js';
@@ -56,6 +55,17 @@ const READ_OVERHEAD_TOKENS = 300;
 const MAX_AROUND = 3;
 /** Rows scanned per side looking for readable neighbours (tool rows and cards have none). */
 const NEIGHBOUR_SCAN = 200;
+const MESSAGE_ROW_COLUMNS = sql.literal(`
+  id AS id,
+  session_id AS sessionId,
+  msg_id AS messageId,
+  role AS role,
+  turn_id AS turnId,
+  source AS source,
+  source_context_json AS sourceContextJson,
+  created_at_ms AS createdAtMs,
+  data_json AS dataJson
+`);
 /** Characters the shared estimator counts as one token each; the rest cost a quarter. */
 const CJK_TOKEN =
   /[\u{3000}-\u{303F}\u{3040}-\u{30FF}\u{3400}-\u{4DBF}\u{4E00}-\u{9FFF}\u{F900}-\u{FAFF}\u{FF00}-\u{FFEF}\u{AC00}-\u{D7AF}\u{20000}-\u{2FA1F}]/u;
@@ -75,13 +85,10 @@ export class MessageNotFoundError extends Error {
  */
 export function readMessageContext(db: AppDb, input: MessageReadInput): MessageReadResult {
   const descriptions = input.descriptions ?? NO_MEDIA_DESCRIPTIONS;
-  const row = db
-    .select()
-    .from(messageRows)
-    .where(
-      and(eq(messageRows.sessionId, input.sessionId), eq(messageRows.messageId, input.messageId)),
-    )
-    .get();
+  const row = db.get<MessageStorageRow>(
+    sql`SELECT ${MESSAGE_ROW_COLUMNS} FROM local_runtime_message_rows
+      WHERE session_id = ${input.sessionId} AND msg_id = ${input.messageId}`,
+  );
   const target = row && readable(db, row, descriptions);
   if (!row || !target) throw new MessageNotFoundError(input.messageId);
   const chunk = chunkTarget(target, input.offset ?? 0);
@@ -161,18 +168,15 @@ function neighbours(
 ): ReadMessage[] {
   const { side, count, descriptions } = input;
   if (count === 0) return [];
-  const rows = db
-    .select()
-    .from(messageRows)
-    .where(
-      and(
-        eq(messageRows.sessionId, row.sessionId),
-        side === 'before' ? lt(messageRows.id, row.id) : gt(messageRows.id, row.id),
-      ),
-    )
-    .orderBy(side === 'before' ? desc(messageRows.id) : asc(messageRows.id))
-    .limit(NEIGHBOUR_SCAN)
-    .all();
+  const rows = db.all<MessageStorageRow>(
+    sql`SELECT ${MESSAGE_ROW_COLUMNS} FROM local_runtime_message_rows
+      WHERE session_id = ${row.sessionId}
+        AND ${
+          side === 'before' ? sql`id < ${row.id}` : sql`id > ${row.id}`
+        }
+      ORDER BY ${side === 'before' ? sql`id DESC` : sql`id ASC`}
+      LIMIT ${NEIGHBOUR_SCAN}`,
+  );
   const found: ReadMessage[] = [];
   for (const candidate of rows) {
     const message = readable(db, candidate, descriptions);

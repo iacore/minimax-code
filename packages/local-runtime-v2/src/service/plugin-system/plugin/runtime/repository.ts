@@ -1,16 +1,12 @@
 import path from 'node:path';
 
-import { and, asc, eq } from 'drizzle-orm';
 import {
   PluginInstallationPolicy,
   type PluginInstallationPolicy as PluginInstallationPolicyType,
 } from '@mavis/protocol/local';
 
 import type { AppDb } from '../../../../infra/db/client.js';
-import {
-  pluginDisabledLocalRoots,
-  pluginOfficialStates,
-} from '../../../../infra/db/schema/plugin.js';
+import { sql } from '../../../../infra/db/sql.js';
 
 const CONTENT_DIGEST = /^sha256-tree-v1:[0-9a-f]{64}$/u;
 const ARCHIVE_DIGEST = /^[0-9a-f]{64}$/u;
@@ -97,16 +93,10 @@ export class SqlitePluginRepository {
 
   loadOfficialState(scope: PluginRepositoryScope): OfficialPluginRepositoryState | undefined {
     assertScope(scope);
-    const row = this.db
-      .select({ stateJson: pluginOfficialStates.stateJson })
-      .from(pluginOfficialStates)
-      .where(
-        and(
-          eq(pluginOfficialStates.principalId, scope.principalId),
-          eq(pluginOfficialStates.deployment, scope.deployment),
-        ),
-      )
-      .get();
+    const row = this.db.get<{ stateJson: string | null }>(
+      sql`SELECT state_json AS stateJson FROM local_runtime_plugin_official_state
+        WHERE principal_id = ${scope.principalId} AND deployment = ${scope.deployment}`,
+    );
     if (!row) return undefined;
     if (typeof row.stateJson !== 'string') {
       fail('STATE_CORRUPT', 'official Plugin state row has no JSON payload');
@@ -126,40 +116,29 @@ export class SqlitePluginRepository {
     assertOfficialState(state);
     const stateJson = JSON.stringify(state);
     const updatedAtMs = this.nowMs();
-    this.db
-      .insert(pluginOfficialStates)
-      .values({
-        principalId: scope.principalId,
-        deployment: scope.deployment,
-        stateJson,
-        updatedAtMs,
-      })
-      .onConflictDoUpdate({
-        target: [pluginOfficialStates.principalId, pluginOfficialStates.deployment],
-        set: { stateJson, updatedAtMs },
-      })
-      .run();
+    this.db.run(
+      sql`INSERT INTO local_runtime_plugin_official_state
+        (principal_id, deployment, state_json, updated_at_ms)
+        VALUES (${scope.principalId}, ${scope.deployment}, ${stateJson}, ${updatedAtMs})
+        ON CONFLICT (principal_id, deployment) DO UPDATE SET
+          state_json = excluded.state_json,
+          updated_at_ms = excluded.updated_at_ms`,
+    );
   }
 
   deleteOfficialState(scope: PluginRepositoryScope): void {
     assertScope(scope);
-    this.db
-      .delete(pluginOfficialStates)
-      .where(
-        and(
-          eq(pluginOfficialStates.principalId, scope.principalId),
-          eq(pluginOfficialStates.deployment, scope.deployment),
-        ),
-      )
-      .run();
+    this.db.run(
+      sql`DELETE FROM local_runtime_plugin_official_state
+        WHERE principal_id = ${scope.principalId} AND deployment = ${scope.deployment}`,
+    );
   }
 
   listReferencedOfficialCacheKeys(): ReadonlySet<string> {
     const keys = new Set<string>();
-    const rows = this.db
-      .select({ stateJson: pluginOfficialStates.stateJson })
-      .from(pluginOfficialStates)
-      .all();
+    const rows = this.db.all<{ stateJson: string | null }>(
+      sql`SELECT state_json AS stateJson FROM local_runtime_plugin_official_state`,
+    );
     for (const row of rows) {
       if (typeof row.stateJson !== 'string') {
         fail('STATE_CORRUPT', 'official Plugin state row has no JSON payload');
@@ -180,40 +159,35 @@ export class SqlitePluginRepository {
 
   isLocalPluginEnabled(canonicalRoot: string): boolean {
     const identity = assertCanonicalRoot(canonicalRoot);
-    const row = this.db
-      .select({ canonicalRoot: pluginDisabledLocalRoots.canonicalRoot })
-      .from(pluginDisabledLocalRoots)
-      .where(eq(pluginDisabledLocalRoots.canonicalRoot, identity))
-      .get();
+    const row = this.db.get<{ canonicalRoot: string }>(
+      sql`SELECT canonical_root AS canonicalRoot FROM local_runtime_plugin_local_disabled
+        WHERE canonical_root = ${identity}`,
+    );
     return row === undefined;
   }
 
   setLocalPluginEnabled(canonicalRoot: string, enabled: boolean): void {
     const identity = assertCanonicalRoot(canonicalRoot);
     if (enabled) {
-      this.db
-        .delete(pluginDisabledLocalRoots)
-        .where(eq(pluginDisabledLocalRoots.canonicalRoot, identity))
-        .run();
+      this.db.run(
+        sql`DELETE FROM local_runtime_plugin_local_disabled WHERE canonical_root = ${identity}`,
+      );
       return;
     }
     const updatedAtMs = this.nowMs();
-    this.db
-      .insert(pluginDisabledLocalRoots)
-      .values({ canonicalRoot: identity, updatedAtMs })
-      .onConflictDoUpdate({
-        target: pluginDisabledLocalRoots.canonicalRoot,
-        set: { updatedAtMs },
-      })
-      .run();
+    this.db.run(
+      sql`INSERT INTO local_runtime_plugin_local_disabled (canonical_root, updated_at_ms)
+        VALUES (${identity}, ${updatedAtMs})
+        ON CONFLICT (canonical_root) DO UPDATE SET updated_at_ms = excluded.updated_at_ms`,
+    );
   }
 
   listDisabledLocalPluginRoots(): string[] {
     return this.db
-      .select({ canonicalRoot: pluginDisabledLocalRoots.canonicalRoot })
-      .from(pluginDisabledLocalRoots)
-      .orderBy(asc(pluginDisabledLocalRoots.canonicalRoot))
-      .all()
+      .all<{ canonicalRoot: string }>(
+        sql`SELECT canonical_root AS canonicalRoot FROM local_runtime_plugin_local_disabled
+          ORDER BY canonical_root ASC`,
+      )
       .map((row) => {
         if (typeof row.canonicalRoot !== 'string') {
           fail('STATE_CORRUPT', 'local disabled Plugin row has an invalid identity');
@@ -226,10 +200,9 @@ export class SqlitePluginRepository {
     const existing = new Set([...existingCanonicalRoots].map((root) => assertCanonicalRoot(root)));
     for (const disabledRoot of this.listDisabledLocalPluginRoots()) {
       if (!existing.has(disabledRoot)) {
-        this.db
-          .delete(pluginDisabledLocalRoots)
-          .where(eq(pluginDisabledLocalRoots.canonicalRoot, disabledRoot))
-          .run();
+        this.db.run(
+          sql`DELETE FROM local_runtime_plugin_local_disabled WHERE canonical_root = ${disabledRoot}`,
+        );
       }
     }
   }

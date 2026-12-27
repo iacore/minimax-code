@@ -1,6 +1,6 @@
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 // Test-only packaging infrastructure belongs to the repository root, not a runtime package.
 // eslint-disable-next-line import/no-relative-packages
 import { packageExportEntries } from '../../../../scripts/lib/package-exports.mjs';
@@ -250,9 +250,11 @@ describe('preview file loader', () => {
       require.resolve('@silvia-odwyer/photon-node/photon_rs_bg.wasm'),
       join(bundleDir, 'photon_rs_bg.wasm'),
     );
-    const module = await import(
-      /* @vite-ignore */ pathToFileURL(join(bundleDir, 'image-preview.js')).href
-    );
+    // Load the just-written ESM bundle without Vite's import analysis.
+    const bundleRequire = createRequire(join(bundleDir, 'package.json'));
+    const module = bundleRequire(join(bundleDir, 'image-preview.js')) as {
+      readonly loadTuiImagePreview: typeof loadTuiImagePreview;
+    };
     loadPreview = module.loadTuiImagePreview;
   }, 20_000);
   afterAll(async () => {

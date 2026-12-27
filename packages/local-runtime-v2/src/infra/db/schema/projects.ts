@@ -1,5 +1,5 @@
-import { asc, desc, sql } from 'drizzle-orm';
-import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { asc, desc, sql } from '../schema-core.js';
+import { check, index, integer, sqliteTable, text, uniqueIndex } from '../schema-core.js';
 
 export const DEFAULT_PROJECT_ORDER_INDEX = 2_147_483_647;
 

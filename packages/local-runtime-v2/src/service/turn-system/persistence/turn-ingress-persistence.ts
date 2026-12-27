@@ -1,7 +1,5 @@
-import { and, desc, eq, gte, inArray, lt, or } from 'drizzle-orm';
-
 import type { AppDb } from '../../../infra/db/client.js';
-import { turnIngress, turnIngressClientRequests } from '../../../infra/db/schema/turn.js';
+import { sql, type SqlFragment } from '../../../infra/db/sql.js';
 import type { QueueCommittedFact } from '../../session-system/index.js';
 import type { TurnClientRequestBinding } from '../admission-contracts.js';
 import type { TurnRepository, TurnRepositoryOptions } from './contracts.js';
@@ -18,13 +16,13 @@ export function publishQueueFacts(
 }
 
 export function persistedTurnConsumesQueuePause(db: AppDb, sessionId: string): boolean {
-  const row = db
-    .select({ inputMetadataJson: turnIngress.inputMetadataJson })
-    .from(turnIngress)
-    .where(and(eq(turnIngress.sessionId, sessionId), eq(turnIngress.status, 'accepted')))
-    .orderBy(desc(turnIngress.acceptedSequence))
-    .limit(1)
-    .get();
+  const row = db.get<{ inputMetadataJson: string }>(
+    sql`SELECT input_metadata_json AS inputMetadataJson
+      FROM local_runtime_turn_ingress
+      WHERE session_id = ${sessionId} AND status = 'accepted'
+      ORDER BY accepted_sequence DESC
+      LIMIT 1`,
+  );
   if (!row) return false;
   try {
     const metadata: unknown = JSON.parse(row.inputMetadataJson);
@@ -59,15 +57,12 @@ export function insertReceiptAliases(
     (alias) => alias.length > 0 && alias !== input.clientRequestId,
   );
   aliases.forEach((clientRequestId, index) => {
-    tx.insert(turnIngressClientRequests)
-      .values({
-        sessionId: input.sessionId,
-        clientRequestId,
-        turnId: input.turnId,
-        ordinal: index + 1,
-      })
-      .onConflictDoNothing()
-      .run();
+    tx.run(
+      sql`INSERT INTO local_runtime_turn_ingress_client_requests
+          (session_id, client_request_id, turn_id, ordinal)
+        VALUES (${input.sessionId}, ${clientRequestId}, ${input.turnId}, ${index + 1})
+        ON CONFLICT DO NOTHING`,
+    );
   });
 }
 
@@ -77,42 +72,40 @@ export function findClientRequestBindings(
 ): TurnClientRequestBinding[] {
   const prefix = input.clientRequestIdPrefix;
   if (input.clientRequestIds.length === 0 && !prefix) return [];
-  const requestId = turnIngressClientRequests.clientRequestId;
-  const exact = input.clientRequestIds.length > 0
-    ? inArray(requestId, [...new Set(input.clientRequestIds)])
-    : undefined;
+  const clauses: SqlFragment[] = [];
+  if (input.clientRequestIds.length > 0) {
+    clauses.push(sql`${sql.in('client_request_id', [...new Set(input.clientRequestIds)])}`);
+  }
   // Request IDs have ASCII suffixes. Restrict the range to the prefix inside this Session.
-  const prefixed = prefix ? and(gte(requestId, prefix), lt(requestId, `${prefix}\uffff`)) : undefined;
-  return db
-    .select({
-      clientRequestId: turnIngressClientRequests.clientRequestId,
-      turnId: turnIngressClientRequests.turnId,
-    })
-    .from(turnIngressClientRequests)
-    .where(
-      and(
-        eq(turnIngressClientRequests.sessionId, input.sessionId),
-        or(exact, prefixed),
-      ),
-    )
-    .all();
+  if (prefix) {
+    clauses.push(
+      sql`(client_request_id >= ${prefix} AND client_request_id < ${`${prefix}\uffff`})`,
+    );
+  }
+  const requestFilter = sql.or(clauses);
+  return db.all<TurnClientRequestBinding>(
+    sql`SELECT client_request_id AS clientRequestId, turn_id AS turnId
+      FROM local_runtime_turn_ingress_client_requests
+      WHERE session_id = ${input.sessionId} AND ${requestFilter}`,
+  );
 }
 
 export function findLatestTurnActivity(
   db: RepositoryDb,
   sessionId: string,
 ): Awaited<ReturnType<TurnRepository['findLatestTurnActivity']>> {
-  const latest = db
-    .select({
-      turnId: turnIngress.turnId,
-      acceptedAtMs: turnIngress.acceptedAtMs,
-      completedAtMs: turnIngress.completedAtMs,
-    })
-    .from(turnIngress)
-    .where(eq(turnIngress.sessionId, sessionId))
-    .orderBy(desc(turnIngress.acceptedSequence))
-    .limit(1)
-    .get();
+  const latest = db.get<{
+    turnId: string;
+    acceptedAtMs: number;
+    completedAtMs: number | null;
+  }>(
+    sql`SELECT turn_id AS turnId, accepted_at_ms AS acceptedAtMs,
+        completed_at_ms AS completedAtMs
+      FROM local_runtime_turn_ingress
+      WHERE session_id = ${sessionId}
+      ORDER BY accepted_sequence DESC
+      LIMIT 1`,
+  );
   if (!latest) return undefined;
   const completedAtMs = latest.completedAtMs ?? undefined;
   return {
@@ -129,22 +122,19 @@ export function findLatestExecutionTurn(
   db: RepositoryDb,
   sessionId: string,
 ): Awaited<ReturnType<TurnRepository['findLatestExecutionTurn']>> {
-  const latest = db
-    .select({
-      turnId: turnIngress.turnId,
-      acceptedAtMs: turnIngress.acceptedAtMs,
-      completedAtMs: turnIngress.completedAtMs,
-    })
-    .from(turnIngress)
-    .where(
-      and(
-        eq(turnIngress.sessionId, sessionId),
-        inArray(turnIngress.busyReason, EXECUTION_TURN_BUSY_REASONS),
-      ),
-    )
-    .orderBy(desc(turnIngress.acceptedSequence))
-    .limit(1)
-    .get();
+  const latest = db.get<{
+    turnId: string;
+    acceptedAtMs: number;
+    completedAtMs: number | null;
+  }>(
+    sql`SELECT turn_id AS turnId, accepted_at_ms AS acceptedAtMs,
+        completed_at_ms AS completedAtMs
+      FROM local_runtime_turn_ingress
+      WHERE session_id = ${sessionId}
+        AND ${sql.in('source', [...EXECUTION_TURN_BUSY_REASONS])}
+      ORDER BY accepted_sequence DESC
+      LIMIT 1`,
+  );
   if (!latest) return undefined;
   const completedAtMs = latest.completedAtMs ?? undefined;
   return {

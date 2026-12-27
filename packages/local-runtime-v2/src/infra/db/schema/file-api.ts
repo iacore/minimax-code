@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm';
+import { sql } from '../schema-core.js';
 import {
   check,
   index,
@@ -7,7 +7,7 @@ import {
   real,
   sqliteTable,
   text,
-} from 'drizzle-orm/sqlite-core';
+} from '../schema-core.js';
 
 import { sessions } from './sessions.js';
 

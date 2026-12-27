@@ -1,6 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
-
-import { turnIngress } from '../../../infra/db/schema/turn.js';
+import { sql } from '../../../infra/db/sql.js';
 import type {
   PluginHookSessionEndReason,
   TurnRepository,
@@ -66,17 +64,16 @@ async function preparePluginHookSessionOwnership(
 ): Promise<void> {
   return db.transaction(
     (tx) => {
-      const row = tx
-        .select({
-          turnId: turnIngress.turnId,
-          busyReason: turnIngress.busyReason,
-          inputMetadataJson: turnIngress.inputMetadataJson,
-        })
-        .from(turnIngress)
-        .where(
-          and(eq(turnIngress.sessionId, input.sessionId), eq(turnIngress.turnId, input.turnId)),
-        )
-        .get();
+      const row = tx.get<{
+        turnId: string;
+        busyReason: string;
+        inputMetadataJson: string;
+      }>(
+        sql`SELECT turn_id AS turnId, source AS busyReason,
+            input_metadata_json AS inputMetadataJson
+          FROM local_runtime_turn_ingress
+          WHERE session_id = ${input.sessionId} AND turn_id = ${input.turnId}`,
+      );
       if (!row || row.busyReason !== 'turn') {
         throw new Error(`Cannot claim Plugin Hook ownership for Turn: ${input.turnId}`);
       }
@@ -90,9 +87,9 @@ async function preparePluginHookSessionOwnership(
         // never downgrade an already activated owner back to prepared.
         return;
       }
-      tx.update(turnIngress)
-        .set({
-          inputMetadataJson: JSON.stringify({
+      tx.run(
+        sql`UPDATE local_runtime_turn_ingress
+          SET input_metadata_json = ${JSON.stringify({
             ...metadata,
             pluginHookSession: {
               ownership: {
@@ -102,12 +99,9 @@ async function preparePluginHookSessionOwnership(
                 phase: 'prepared',
               },
             },
-          }),
-        })
-        .where(
-          and(eq(turnIngress.sessionId, input.sessionId), eq(turnIngress.turnId, input.turnId)),
-        )
-        .run();
+          })}
+          WHERE session_id = ${input.sessionId} AND turn_id = ${input.turnId}`,
+      );
     },
     { behavior: 'immediate' },
   );
@@ -120,22 +114,20 @@ async function activatePluginHookSessionOwnership(
 ): Promise<void> {
   return db.transaction(
     (tx) => {
-      const row = tx
-        .select({ inputMetadataJson: turnIngress.inputMetadataJson })
-        .from(turnIngress)
-        .where(
-          and(eq(turnIngress.sessionId, input.sessionId), eq(turnIngress.turnId, input.turnId)),
-        )
-        .get();
+      const row = tx.get<{ inputMetadataJson: string }>(
+        sql`SELECT input_metadata_json AS inputMetadataJson
+          FROM local_runtime_turn_ingress
+          WHERE session_id = ${input.sessionId} AND turn_id = ${input.turnId}`,
+      );
       const metadata = parseInputMetadata(row?.inputMetadataJson ?? '{}');
       const hookSession = parsePluginHookSessionMetadata(metadata.pluginHookSession, input.turnId);
       if (!hookSession || hookSession.ownership.claimId !== input.ownershipClaimId) {
         throw new Error(`Cannot activate Plugin Hook ownership for Turn: ${input.turnId}`);
       }
       if (hookSession.ownership.phase === 'activated') return;
-      tx.update(turnIngress)
-        .set({
-          inputMetadataJson: JSON.stringify({
+      tx.run(
+        sql`UPDATE local_runtime_turn_ingress
+          SET input_metadata_json = ${JSON.stringify({
             ...metadata,
             pluginHookSession: {
               ...hookSession,
@@ -145,12 +137,9 @@ async function activatePluginHookSessionOwnership(
                 activatedAtMs,
               },
             },
-          }),
-        })
-        .where(
-          and(eq(turnIngress.sessionId, input.sessionId), eq(turnIngress.turnId, input.turnId)),
-        )
-        .run();
+          })}
+          WHERE session_id = ${input.sessionId} AND turn_id = ${input.turnId}`,
+      );
     },
     { behavior: 'immediate' },
   );
@@ -173,9 +162,9 @@ async function tryClaimPluginHookSessionEnd(
         return { status: 'superseded' as const };
       }
       if (latest.hookSession.sessionEnd) return { status: 'already-claimed' as const };
-      tx.update(turnIngress)
-        .set({
-          inputMetadataJson: JSON.stringify({
+      tx.run(
+        sql`UPDATE local_runtime_turn_ingress
+          SET input_metadata_json = ${JSON.stringify({
             ...latest.metadata,
             pluginHookSession: {
               ...latest.hookSession,
@@ -185,10 +174,9 @@ async function tryClaimPluginHookSessionEnd(
                 claimedAtMs,
               },
             },
-          }),
-        })
-        .where(eq(turnIngress.turnId, latest.turnId))
-        .run();
+          })}
+          WHERE turn_id = ${latest.turnId}`,
+      );
       return { status: 'claimed' as const };
     },
     { behavior: 'immediate' },
@@ -208,18 +196,17 @@ async function completePluginHookSessionEnd(
     (tx) => {
       const owned = findPluginHookSessionOwner(tx, input.sessionId, input.ownershipClaimId);
       if (!owned || owned.hookSession.sessionEnd?.claimId !== input.sessionEndClaimId) return false;
-      tx.update(turnIngress)
-        .set({
-          inputMetadataJson: JSON.stringify({
+      tx.run(
+        sql`UPDATE local_runtime_turn_ingress
+          SET input_metadata_json = ${JSON.stringify({
             ...owned.metadata,
             pluginHookSession: {
               ...owned.hookSession,
               sessionEnd: { ...owned.hookSession.sessionEnd, completedAtMs },
             },
-          }),
-        })
-        .where(eq(turnIngress.turnId, owned.turnId))
-        .run();
+          })}
+          WHERE turn_id = ${owned.turnId}`,
+      );
       return true;
     },
     { behavior: 'immediate' },
@@ -241,12 +228,12 @@ function findPluginHookSessionOwner(
       readonly hookSession: PluginHookSessionMetadata;
     }
   | undefined {
-  const rows = tx
-    .select({ turnId: turnIngress.turnId, inputMetadataJson: turnIngress.inputMetadataJson })
-    .from(turnIngress)
-    .where(and(eq(turnIngress.sessionId, sessionId), eq(turnIngress.busyReason, 'turn')))
-    .orderBy(desc(turnIngress.acceptedSequence))
-    .all();
+  const rows = tx.all<{ turnId: string; inputMetadataJson: string }>(
+    sql`SELECT turn_id AS turnId, input_metadata_json AS inputMetadataJson
+      FROM local_runtime_turn_ingress
+      WHERE session_id = ${sessionId} AND source = 'turn'
+      ORDER BY accepted_sequence DESC`,
+  );
   for (const row of rows) {
     const metadata = parseInputMetadata(row.inputMetadataJson);
     const hookSession = parsePluginHookSessionMetadata(metadata.pluginHookSession, row.turnId);

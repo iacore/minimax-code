@@ -1,5 +1,5 @@
-import { desc } from 'drizzle-orm';
-import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { desc } from '../schema-core.js';
+import { index, integer, primaryKey, sqliteTable, text } from '../schema-core.js';
 
 /** Durable query-level disclosure state; execution ownership stays in TurnSystem. */
 export const queryCollapseViewStates = sqliteTable(

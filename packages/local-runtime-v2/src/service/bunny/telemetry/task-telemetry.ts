@@ -1,9 +1,7 @@
 import type { AppDb } from '../../../infra/db/client.js';
-import { sessions } from '../../../infra/db/schema/sessions.js';
-import { asc, desc, inArray, eq } from 'drizzle-orm';
+import { sql } from '../../../infra/db/sql.js';
 import { isBunnyAgentName } from '@mavis/shared/agent-avatar';
 import type { BunnyDb, BunnyTx } from '../../../infra/db/bunny-store.js';
-import { bunnyTaskTelemetry } from '../../../infra/db/schema/bunny-store.js';
 import type { AssignmentTaskHistoryWrite } from '../../session-system/index.js';
 import {
   incrementMetric,
@@ -11,12 +9,21 @@ import {
 } from '@mavis/shared/local-runtime-logging/metrics';
 import { bunnyTaskHistoryMetrics } from './assignment-metrics.js';
 
-type Row = typeof bunnyTaskTelemetry.$inferInsert;
+interface TelemetryRow {
+  readonly eventId: string;
+  readonly event: string;
+  readonly sessionId: string;
+  readonly seq: number;
+  readonly occurredAtMs: number;
+  readonly params: Record<string, string>;
+}
+
 const CLOSE_STATES = new Set(['completed', 'cancelled', 'taken_over']);
 const REASONS = new Set(['review_passed', 'user_marked', 'cancelled', 'error']);
+const TELEMETRY_INSERT_CHUNK = 100;
 
 /** Original persisted history identity and time; never renderer state or replay time. */
-function taskTelemetryRow(fact: AssignmentTaskHistoryWrite): Row | undefined {
+function taskTelemetryRow(fact: AssignmentTaskHistoryWrite): TelemetryRow | undefined {
   if (!isBunnyAgentName(fact.assignerAgentName)) return;
   if (fact.type !== 'task.opened' && fact.type !== 'task.closed') return;
   const params: Record<string, string> = {
@@ -75,29 +82,40 @@ export function bunnyTaskHistoryObserver(
       if (!rows.length) return;
       for (const row of rows)
         row.params.agent_name =
-          sessionDb
-            ?.select({ name: sessions.agentName })
-            .from(sessions)
-            .where(eq(sessions.sessionId, row.sessionId))
-            .get()?.name ?? 'default';
-      tx.insert(bunnyTaskTelemetry).values(rows).onConflictDoNothing().run();
-      const overflow = tx
-        .select({ id: bunnyTaskTelemetry.eventId })
-        .from(bunnyTaskTelemetry)
-        .orderBy(desc(bunnyTaskTelemetry.occurredAtMs), desc(bunnyTaskTelemetry.seq))
-        .limit(200)
-        .offset(10_000)
-        .all();
-      const dropped = overflow;
+          sessionDb?.get<{ name: string | null }>(
+            sql`SELECT agent_name AS name FROM local_runtime_sessions WHERE session_id = ${row.sessionId}`,
+          )?.name ?? 'default';
+      for (let start = 0; start < rows.length; start += TELEMETRY_INSERT_CHUNK)
+        tx.run(sql`
+          INSERT INTO local_runtime_bunny_task_telemetry
+            ${sql.insert(
+              rows.slice(start, start + TELEMETRY_INSERT_CHUNK).map((row) => ({
+                event_id: row.eventId,
+                event: row.event,
+                session_id: row.sessionId,
+                seq: row.seq,
+                occurred_at_ms: row.occurredAtMs,
+                params_json: JSON.stringify(row.params),
+              })) as any,
+            )}
+          ON CONFLICT DO NOTHING
+        `);
+      const dropped = tx.all<{ id: string }>(
+        sql`
+          SELECT event_id AS id
+          FROM local_runtime_bunny_task_telemetry
+          ORDER BY occurred_at_ms DESC, seq DESC
+          LIMIT 200 OFFSET 10000
+        `,
+      );
       if (dropped.length) {
-        tx.delete(bunnyTaskTelemetry)
-          .where(
-            inArray(
-              bunnyTaskTelemetry.eventId,
-              dropped.map((row) => row.id),
-            ),
-          )
-          .run();
+        tx.run(sql`
+          DELETE FROM local_runtime_bunny_task_telemetry
+          WHERE ${sql.in(
+            'event_id',
+            dropped.map((row) => row.id),
+          )}
+        `);
         incrementMetric(metrics, 'bunny_telemetry_dropped_total', dropped.length, {
           reason: 'outbox_full',
         });
@@ -118,18 +136,33 @@ export class BunnyTaskTelemetry {
   pending(limit = 100) {
     if (!this.store.hasData()) return [];
     return this.store.db
-      .select()
-      .from(bunnyTaskTelemetry)
-      .orderBy(asc(bunnyTaskTelemetry.occurredAtMs), asc(bunnyTaskTelemetry.seq))
-      .limit(Math.min(200, limit))
-      .all();
+      .all<{
+        eventId: string;
+        event: string;
+        sessionId: string;
+        seq: number;
+        occurredAtMs: number;
+        params: string;
+      }>(
+        sql`
+          SELECT event_id AS eventId, event AS event, session_id AS sessionId,
+                 seq AS seq, occurred_at_ms AS occurredAtMs, params_json AS params
+          FROM local_runtime_bunny_task_telemetry
+          ORDER BY occurred_at_ms ASC, seq ASC
+          LIMIT ${Math.min(200, limit)}
+        `,
+      )
+      .map((row) => ({
+        ...row,
+        params: JSON.parse(row.params) as Record<string, string>,
+      }));
   }
   acknowledge(eventIds: readonly string[]): void {
     if (!eventIds.length || !this.store.hasData()) return;
-    this.store.db
-      .delete(bunnyTaskTelemetry)
-      .where(inArray(bunnyTaskTelemetry.eventId, [...eventIds]))
-      .run();
+    this.store.db.run(sql`
+      DELETE FROM local_runtime_bunny_task_telemetry
+      WHERE ${sql.in('event_id', [...eventIds])}
+    `);
   }
 }
 

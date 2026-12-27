@@ -1,7 +1,6 @@
-import { and, eq, max } from 'drizzle-orm';
+import { sql } from '../../../infra/db/sql.js';
 
 import type { BunnyDb } from '../../../infra/db/bunny-store.js';
-import { bunnyReadStates } from '../../../infra/db/schema/bunny-store.js';
 import { invalid, requiredId, requiredState } from './read-state-values.js';
 
 /** One account's read state of one Bunny main conversation. */
@@ -34,6 +33,15 @@ export interface SaveBunnyReadStateInput {
   readonly observedThroughMs?: number;
 }
 
+const READ_STATE_COLUMNS = sql.literal(`
+  user_id AS userId,
+  session_id AS sessionId,
+  state_json AS stateJson,
+  revision AS revision,
+  updated_at_ms AS updatedAtMs,
+  observed_through_ms AS observedThroughMs
+`);
+
 /**
  * The per-reply read state behind the "N unread" bar of Bunny's main conversation, one row per
  * (account, conversation). Every desktop build and window on this data directory shares it.
@@ -46,20 +54,24 @@ export function createBunnyReadStates(options: {
 }) {
   const { db } = options;
   const read = (userId: string, sessionId: string): BunnyReadStateRecord | undefined =>
-    db
-      .select()
-      .from(bunnyReadStates)
-      .where(and(eq(bunnyReadStates.userId, userId), eq(bunnyReadStates.sessionId, sessionId)))
-      .get();
+    db.get<BunnyReadStateRecord>(
+      sql`
+        SELECT ${READ_STATE_COLUMNS}
+        FROM local_runtime_bunny_read_states
+        WHERE user_id = ${userId} AND session_id = ${sessionId}
+      `,
+    );
   return {
     get(userId: string, sessionId: string): BunnyReadStateLookup {
       const session = requiredId(sessionId, 'session_id');
       const state = read(requiredId(userId, 'user_id'), session);
-      const newest = db
-        .select({ value: max(bunnyReadStates.observedThroughMs) })
-        .from(bunnyReadStates)
-        .where(eq(bunnyReadStates.sessionId, session))
-        .get();
+      const newest = db.get<{ value: number | null }>(
+        sql`
+          SELECT max(observed_through_ms) AS value
+          FROM local_runtime_bunny_read_states
+          WHERE session_id = ${session}
+        `,
+      );
       return { ...(state ? { state } : {}), sessionObservedThroughMs: newest?.value ?? 0 };
     },
 
@@ -74,11 +86,13 @@ export function createBunnyReadStates(options: {
       if (!Number.isSafeInteger(observedThroughMs) || observedThroughMs < 0)
         throw invalid('observed_through_ms must be a non-negative integer');
       return db.transaction((tx) => {
-        const current = tx
-          .select()
-          .from(bunnyReadStates)
-          .where(and(eq(bunnyReadStates.userId, userId), eq(bunnyReadStates.sessionId, sessionId)))
-          .get();
+        const current = tx.get<BunnyReadStateRecord>(
+          sql`
+            SELECT ${READ_STATE_COLUMNS}
+            FROM local_runtime_bunny_read_states
+            WHERE user_id = ${userId} AND session_id = ${sessionId}
+          `,
+        );
         // With no row yet (first save, or Bunny initialization cleared it) the save always lands.
         if (current && current.revision !== baseRevision) return { conflict: true, state: current };
         const state: BunnyReadStateRecord = {
@@ -89,18 +103,18 @@ export function createBunnyReadStates(options: {
           updatedAtMs: options.nowMs(),
           observedThroughMs,
         };
-        tx.insert(bunnyReadStates)
-          .values(state)
-          .onConflictDoUpdate({
-            target: [bunnyReadStates.userId, bunnyReadStates.sessionId],
-            set: {
-              stateJson: state.stateJson,
-              revision: state.revision,
-              updatedAtMs: state.updatedAtMs,
-              observedThroughMs: state.observedThroughMs,
-            },
-          })
-          .run();
+        tx.run(sql`
+          INSERT INTO local_runtime_bunny_read_states
+            (user_id, session_id, state_json, revision, updated_at_ms, observed_through_ms)
+          VALUES
+            (${state.userId}, ${state.sessionId}, ${state.stateJson}, ${state.revision},
+             ${state.updatedAtMs}, ${state.observedThroughMs})
+          ON CONFLICT (user_id, session_id) DO UPDATE SET
+            state_json = excluded.state_json,
+            revision = excluded.revision,
+            updated_at_ms = excluded.updated_at_ms,
+            observed_through_ms = excluded.observed_through_ms
+        `);
         return { conflict: false, state };
       });
     },

@@ -1,15 +1,9 @@
 import { collectMessageAssetItems, getCloudDriveNodeId } from '@mavis/shared/asset-markup';
 import { mkdir, copyFile, lstat, rm, rmdir } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { and, asc, desc, eq, gt, inArray, lt, min, notExists, or } from 'drizzle-orm';
-
 import type { AppDb } from '../../../../infra/db/client.js';
-import {
-  messageRows,
-  newerSessionAssets,
-  sessionAssetIndexState,
-  sessionAssets,
-} from '../../../../infra/db/schema/messages.js';
+import type { sessionAssets } from '../../../../infra/db/schema/messages.js';
+import { sql } from '../../../../infra/db/sql.js';
 import type { NormalizedDisplayMessage } from '../../messages/repo/contract.js';
 import { decodeDisplayMessage, type MessageStorageRow } from '../../messages/repo/codec.js';
 import type {
@@ -30,15 +24,19 @@ import {
   type ForkAssetProjection,
 } from './fork-copy-projection.js';
 
+const ASSET_COLUMNS = sql`id, session_id AS sessionId, msg_id AS messageId, role, message_created_at_ms AS messageCreatedAtMs, asset_index AS assetIndex, asset_key AS assetKey, source_tag AS sourceTag, path, name, asset_type AS assetType, artifact_id AS artifactId, drive_node_id AS driveNodeId, data_json AS dataJson, created_at_ms AS createdAtMs, updated_at_ms AS updatedAtMs`;
+const INDEX_STATE_COLUMNS = sql`session_id AS sessionId, index_version AS indexVersion, indexed_through_message_row_id AS indexedThroughMessageRowId, indexed_at_ms AS indexedAtMs, status, error_json AS errorJson`;
+const MESSAGE_COLUMNS = sql`id, session_id AS sessionId, msg_id AS messageId, role, turn_id AS turnId, source, source_context_json AS sourceContextJson, created_at_ms AS createdAtMs, data_json AS dataJson`;
+
 export function replaceMessageAssets(
   db: AppDb,
   sessionId: string,
   message: NormalizedDisplayMessage,
   nowMs: number,
 ): void {
-  db.delete(sessionAssets)
-    .where(and(eq(sessionAssets.sessionId, sessionId), eq(sessionAssets.messageId, message.msgId)))
-    .run();
+  db.run(
+    sql`DELETE FROM local_runtime_session_assets WHERE session_id = ${sessionId} AND msg_id = ${message.msgId}`,
+  );
   if (message.role !== 'assistant') return;
   const content = messageContent(message.dataJson);
   const wrapperKeys = new Set(
@@ -50,25 +48,16 @@ export function replaceMessageAssets(
   collectMessageAssetItems(content, { includeDeclaredLinks: true }).forEach((asset, assetIndex) => {
     const key = assetKey(asset);
     if (!key) return;
-    db.insert(sessionAssets)
-      .values({
-        sessionId,
-        messageId: message.msgId,
-        role: message.role,
-        messageCreatedAtMs: message.createdAtMs,
-        assetIndex,
-        assetKey: key,
-        sourceTag: wrapperKeys.has(key) ? 'deliver-assets' : 'media',
-        path: asset.path,
-        name: asset.name ?? null,
-        assetType: asset.type ?? null,
-        artifactId: asset.artifactId ?? null,
-        driveNodeId: getCloudDriveNodeId(asset) ?? null,
-        dataJson: JSON.stringify(asset),
-        createdAtMs: nowMs,
-        updatedAtMs: nowMs,
-      })
-      .run();
+    db.run(sql`
+      INSERT INTO local_runtime_session_assets
+        (session_id, msg_id, role, message_created_at_ms, asset_index, asset_key, source_tag, path, name, asset_type, artifact_id, drive_node_id, data_json, created_at_ms, updated_at_ms)
+      VALUES (
+        ${sessionId}, ${message.msgId}, ${message.role}, ${message.createdAtMs}, ${assetIndex}, ${key},
+        ${wrapperKeys.has(key) ? 'deliver-assets' : 'media'}, ${asset.path}, ${asset.name ?? null},
+        ${asset.type ?? null}, ${asset.artifactId ?? null}, ${getCloudDriveNodeId(asset) ?? null},
+        ${JSON.stringify(asset)}, ${nowMs}, ${nowMs}
+      )
+    `);
   });
 }
 
@@ -82,28 +71,24 @@ class DrizzleSessionAssetRepository implements SessionAssetRepository {
   constructor(private readonly options: SessionAssetRepositoryOptions) {}
 
   async getIndexState(sessionId: string): Promise<SessionAssetIndexState | undefined> {
-    const row = this.options.db
-      .select()
-      .from(sessionAssetIndexState)
-      .where(eq(sessionAssetIndexState.sessionId, sessionId))
-      .get();
+    const row = this.options.db.get<SessionAssetIndexState>(
+      sql`SELECT ${INDEX_STATE_COLUMNS} FROM local_runtime_session_asset_index_state WHERE session_id = ${sessionId} LIMIT 1`,
+    );
     return row ?? undefined;
   }
 
   async rebuild(sessionId: string, nowMs: number): Promise<SessionAssetIndexState> {
     return this.options.db.transaction((tx) => {
-      tx.delete(sessionAssets).where(eq(sessionAssets.sessionId, sessionId)).run();
-      const rows = tx
-        .select()
-        .from(messageRows)
-        .where(eq(messageRows.sessionId, sessionId))
-        .orderBy(asc(messageRows.id))
-        .all();
+      tx.run(sql`DELETE FROM local_runtime_session_assets WHERE session_id = ${sessionId}`);
+      const rows = tx.all<MessageStorageRow>(
+        sql`SELECT ${MESSAGE_COLUMNS} FROM local_runtime_message_rows
+          WHERE session_id = ${sessionId} ORDER BY id ASC`,
+      );
       for (const row of rows) {
         const message = normalizedFromRow(row);
         replaceMessageAssets(tx, sessionId, message, nowMs);
       }
-      const state = {
+      const state: SessionAssetIndexState = {
         sessionId,
         indexVersion: SESSION_ASSET_INDEX_VERSION,
         indexedThroughMessageRowId: rows.at(-1)?.id ?? 0,
@@ -111,10 +96,20 @@ class DrizzleSessionAssetRepository implements SessionAssetRepository {
         status: 'ready',
         errorJson: null,
       };
-      tx.insert(sessionAssetIndexState)
-        .values(state)
-        .onConflictDoUpdate({ target: sessionAssetIndexState.sessionId, set: state })
-        .run();
+      tx.run(sql`
+        INSERT INTO local_runtime_session_asset_index_state
+          (session_id, index_version, indexed_through_message_row_id, indexed_at_ms, status, error_json)
+        VALUES (
+          ${state.sessionId}, ${state.indexVersion}, ${state.indexedThroughMessageRowId},
+          ${state.indexedAtMs}, ${state.status}, ${state.errorJson}
+        )
+        ON CONFLICT (session_id) DO UPDATE SET
+          index_version = excluded.index_version,
+          indexed_through_message_row_id = excluded.indexed_through_message_row_id,
+          indexed_at_ms = excluded.indexed_at_ms,
+          status = excluded.status,
+          error_json = excluded.error_json
+      `);
       return state;
     });
   }
@@ -122,60 +117,52 @@ class DrizzleSessionAssetRepository implements SessionAssetRepository {
   async listPage(options: SessionAssetPageOptions): Promise<SessionAssetPage> {
     const limit = normalizeLimit(options.limit);
     const cursor = decodeAssetCursor(options.cursor, options.sessionId);
-    const all = this.options.db
-      .select()
-      .from(sessionAssets)
-      .where(
-        and(
-          eq(sessionAssets.sessionId, options.sessionId),
-          notExists(
-            this.options.db
-              .select({ id: newerSessionAssets.id })
-              .from(newerSessionAssets)
-              .where(
-                and(
-                  eq(newerSessionAssets.sessionId, sessionAssets.sessionId),
-                  eq(newerSessionAssets.assetKey, sessionAssets.assetKey),
-                  or(
-                    gt(newerSessionAssets.messageCreatedAtMs, sessionAssets.messageCreatedAtMs),
-                    and(
-                      eq(newerSessionAssets.messageCreatedAtMs, sessionAssets.messageCreatedAtMs),
-                      gt(newerSessionAssets.id, sessionAssets.id),
-                    ),
-                  ),
-                ),
+    const all = this.options.db.all<SessionAssetRow>(
+      sql`
+        SELECT ${ASSET_COLUMNS}
+        FROM local_runtime_session_assets
+        WHERE session_id = ${options.sessionId}
+          AND NOT EXISTS (
+            SELECT 1 FROM local_runtime_session_assets AS newer_asset
+            WHERE newer_asset.session_id = local_runtime_session_assets.session_id
+              AND newer_asset.asset_key = local_runtime_session_assets.asset_key
+              AND (
+                newer_asset.message_created_at_ms > local_runtime_session_assets.message_created_at_ms
+                OR (
+                  newer_asset.message_created_at_ms = local_runtime_session_assets.message_created_at_ms
+                  AND newer_asset.id > local_runtime_session_assets.id
+                )
               )
-              .limit(1),
-          ),
-          cursor
-            ? or(
-                lt(sessionAssets.messageCreatedAtMs, cursor.messageCreatedAtMs),
-                and(
-                  eq(sessionAssets.messageCreatedAtMs, cursor.messageCreatedAtMs),
-                  lt(sessionAssets.id, cursor.id),
-                ),
-              )
-            : undefined,
-        ),
-      )
-      .orderBy(desc(sessionAssets.messageCreatedAtMs), desc(sessionAssets.id))
-      .limit(limit + 1)
-      .all();
+            LIMIT 1
+          )
+          ${
+            cursor
+              ? sql`AND (
+                  message_created_at_ms < ${cursor.messageCreatedAtMs}
+                  OR (
+                    message_created_at_ms = ${cursor.messageCreatedAtMs}
+                    AND id < ${cursor.id}
+                  )
+                )`
+              : sql.literal('')
+          }
+        ORDER BY message_created_at_ms DESC, id DESC
+        LIMIT ${limit + 1}
+      `,
+    );
     const hasMore = all.length > limit;
     const rows = all.slice(0, limit);
     const keys = rows.map((row) => row.assetKey);
     const firstDeliveries = keys.length
-      ? this.options.db
-          .select({ key: sessionAssets.assetKey, at: min(sessionAssets.messageCreatedAtMs) })
-          .from(sessionAssets)
-          .where(
-            and(
-              eq(sessionAssets.sessionId, options.sessionId),
-              inArray(sessionAssets.assetKey, keys),
-            ),
-          )
-          .groupBy(sessionAssets.assetKey)
-          .all()
+      ? this.options.db.all<{ key: string; at: number }>(
+          sql`
+            SELECT asset_key AS key, MIN(message_created_at_ms) AS at
+            FROM local_runtime_session_assets
+            WHERE session_id = ${options.sessionId}
+              AND ${sql.in('asset_key', keys)}
+            GROUP BY asset_key
+          `,
+        )
       : [];
     const firstByKey = new Map(firstDeliveries.map(({ key, at }) => [key, at]));
     const assets = rows.map((row) => ({
@@ -197,23 +184,16 @@ class DrizzleSessionAssetRepository implements SessionAssetRepository {
         ? await this.requireOwnedWorkspaceRoot(input.targetSessionId, input.targetWorkspaceDir)
         : undefined;
     const sourceRows = input.messageIds.flatMap((messageId) =>
-      this.options.db
-        .select()
-        .from(sessionAssets)
-        .where(
-          and(
-            eq(sessionAssets.sessionId, input.sourceSessionId),
-            eq(sessionAssets.messageId, messageId),
-          ),
-        )
-        .all(),
+      this.options.db.all<SessionAssetRow>(
+        sql`SELECT ${ASSET_COLUMNS} FROM local_runtime_session_assets
+          WHERE session_id = ${input.sourceSessionId} AND msg_id = ${messageId}`,
+      ),
     );
     const existingTargetOwnership = new Set(
       this.options.db
-        .select()
-        .from(sessionAssets)
-        .where(eq(sessionAssets.sessionId, input.targetSessionId))
-        .all()
+        .all<SessionAssetRow>(
+          sql`SELECT ${ASSET_COLUMNS} FROM local_runtime_session_assets WHERE session_id = ${input.targetSessionId}`,
+        )
         .map((row) => assetOwnershipKey(row.messageId, row.assetKey, row.path)),
     );
     const copiedFiles = new Set<string>();
@@ -239,7 +219,7 @@ class DrizzleSessionAssetRepository implements SessionAssetRepository {
           ...(copy ? { targetPath: copy.path } : {}),
         });
         if (!copy) continue;
-        if (copy.copiedPath) copiedFiles.add(copy.copiedPath);
+        if ('copiedPath' in copy && copy.copiedPath) copiedFiles.add(copy.copiedPath);
         values.push({
           ...row,
           id: undefined,
@@ -251,17 +231,13 @@ class DrizzleSessionAssetRepository implements SessionAssetRepository {
       this.options.db.transaction(
         (tx) => {
           if (input.messageIds.length > 0) {
-            tx.delete(sessionAssets)
-              .where(
-                and(
-                  eq(sessionAssets.sessionId, input.targetSessionId),
-                  inArray(sessionAssets.messageId, [...input.messageIds]),
-                ),
-              )
-              .run();
+            tx.run(
+              sql`DELETE FROM local_runtime_session_assets
+                WHERE session_id = ${input.targetSessionId}
+                  AND ${sql.in('msg_id', [...input.messageIds])}`,
+            );
           }
-          for (const value of values)
-            tx.insert(sessionAssets).values(value).onConflictDoNothing().run();
+          for (const value of values) insertAssetRow(tx, value);
           reconcileForkDisplayAssets(tx, input.targetSessionId, outcomes);
           markAssetIndexCurrent(tx, input.targetSessionId, Date.now());
         },
@@ -287,11 +263,9 @@ class DrizzleSessionAssetRepository implements SessionAssetRepository {
   }): Promise<boolean> {
     const expected = new Set(input.copiedPaths);
     if (expected.size !== input.copiedPaths.length) return false;
-    const rows = this.options.db
-      .select()
-      .from(sessionAssets)
-      .where(eq(sessionAssets.sessionId, input.sessionId))
-      .all();
+    const rows = this.options.db.all<SessionAssetRow>(
+      sql`SELECT ${ASSET_COLUMNS} FROM local_runtime_session_assets WHERE session_id = ${input.sessionId}`,
+    );
     if (input.mode === 'records-only') {
       return !input.targetRoot && expected.size === 0 && probeRecordOnlyAssetRows(rows);
     }
@@ -311,7 +285,7 @@ class DrizzleSessionAssetRepository implements SessionAssetRepository {
   }): Promise<void> {
     this.options.db.transaction((tx) => {
       removeForkDisplayAssets(tx, input.sessionId);
-      tx.delete(sessionAssets).where(eq(sessionAssets.sessionId, input.sessionId)).run();
+      tx.run(sql`DELETE FROM local_runtime_session_assets WHERE session_id = ${input.sessionId}`);
       markAssetIndexCurrent(tx, input.sessionId, Date.now());
     });
     if (input.mode === 'records-only') return;
@@ -325,10 +299,10 @@ class DrizzleSessionAssetRepository implements SessionAssetRepository {
 
   async deleteSession(sessionId: string): Promise<void> {
     this.options.db.transaction((tx) => {
-      tx.delete(sessionAssets).where(eq(sessionAssets.sessionId, sessionId)).run();
-      tx.delete(sessionAssetIndexState)
-        .where(eq(sessionAssetIndexState.sessionId, sessionId))
-        .run();
+      tx.run(sql`DELETE FROM local_runtime_session_assets WHERE session_id = ${sessionId}`);
+      tx.run(
+        sql`DELETE FROM local_runtime_session_asset_index_state WHERE session_id = ${sessionId}`,
+      );
     });
   }
 
@@ -356,6 +330,21 @@ class DrizzleSessionAssetRepository implements SessionAssetRepository {
 }
 
 type SessionAssetRow = typeof sessionAssets.$inferSelect;
+
+function insertAssetRow(db: AppDb, value: typeof sessionAssets.$inferInsert): void {
+  db.run(sql`
+    INSERT INTO local_runtime_session_assets
+      (session_id, msg_id, role, message_created_at_ms, asset_index, asset_key, source_tag, path, name, asset_type, artifact_id, drive_node_id, data_json, created_at_ms, updated_at_ms)
+    VALUES (
+      ${value.sessionId ?? null}, ${value.messageId ?? null}, ${value.role ?? null},
+      ${value.messageCreatedAtMs ?? null}, ${value.assetIndex ?? null}, ${value.assetKey ?? null},
+      ${value.sourceTag ?? null}, ${value.path ?? null}, ${value.name ?? null},
+      ${value.assetType ?? null}, ${value.artifactId ?? null}, ${value.driveNodeId ?? null},
+      ${value.dataJson ?? null}, ${value.createdAtMs ?? null}, ${value.updatedAtMs ?? null}
+    )
+    ON CONFLICT DO NOTHING
+  `);
+}
 
 async function copyAssetPathBestEffort(
   row: SessionAssetRow,

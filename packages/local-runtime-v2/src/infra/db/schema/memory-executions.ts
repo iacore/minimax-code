@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { index, integer, sqliteTable, text, uniqueIndex } from '../schema-core.js';
 
 export const memoryExecutionTasks = sqliteTable(
   'local_runtime_v2_memory_execution_tasks',

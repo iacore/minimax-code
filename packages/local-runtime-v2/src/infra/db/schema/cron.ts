@@ -1,5 +1,5 @@
-import { desc, sql } from 'drizzle-orm';
-import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { desc, sql } from '../schema-core.js';
+import { check, index, integer, sqliteTable, text, uniqueIndex } from '../schema-core.js';
 
 export const cronDefinitions = sqliteTable(
   'local_runtime_v2_cron_definitions',

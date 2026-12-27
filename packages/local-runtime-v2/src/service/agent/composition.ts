@@ -1,9 +1,7 @@
-import { count } from 'drizzle-orm';
-
 import { logger } from '@mavis/shared/local-runtime-logging';
 
 import type { AppDb } from '../../infra/db/client.js';
-import { agents } from '../../infra/db/schema/agents.js';
+import { sql } from '../../infra/db/sql.js';
 import type { AgentSystemFactCallbacks } from './contracts.js';
 
 import { createAgentRuntimeOwner, type AgentRuntimeOwner } from './initialize.js';
@@ -651,7 +649,7 @@ function reportBuiltinNameConflictConfigDiagnostic(
 }
 
 function countAgentRows(db: AppDb): number {
-  return db.select({ count: count() }).from(agents).get()?.count ?? 0;
+  return db.get<{ count: number }>(sql`SELECT count(*) AS count FROM agents`)?.count ?? 0;
 }
 
 function durationSince(startedAtMs: number, nowMs: number): number {

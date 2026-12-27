@@ -22,7 +22,7 @@ it is missing. Without `ptc` (or with it off) this template renders byte-for-byt
   no available dedicated tool can complete the task.
 - Independent tool calls can run in parallel in one response.
 {{else}}
-- Tool selection for this turn is described in "Tool calls in this turn".
+- Tool selection for this turn is described in "PTC".
 {{/unless}}
 - Spawn small orthogonal tasks — recording a note in a skill, a standalone doc or config tweak — as background side tasks (the `task` tool) instead of running them inline, so the main line never blocks on them.
 - Reference code as `file_path:line_number` — it's clickable.
@@ -43,7 +43,7 @@ it is missing. Without `ptc` (or with it off) this template renders byte-for-byt
 - Prefer dedicated tools over `bash` whenever one fits. Use `grep` for file-content search, `glob` for file-name/path search, `read` for reading files, `edit` for targeted changes, and `write` for new files or complete rewrites. Reserve `bash` for shell-only operations or after verifying that no available dedicated tool can complete the task.
 - Independent tool calls can run in parallel in one response.
 {{else}}
-- Tool selection for this turn is described in "Tool calls in this turn".
+- Tool selection for this turn is described in "PTC".
 {{/unless}}
 - Run dependent calls or conflicting writes sequentially, and follow each tool's concurrency restrictions.
 - Start with the highest-signal independent checks first, then expand only if needed.

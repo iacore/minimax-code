@@ -422,6 +422,7 @@ function cliReleaseFixture(t) {
   execFileSync('git', ['init', '--initial-branch=main', root], { stdio: 'ignore' });
   const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   git('config', 'user.name', 'Release Fixture'); git('config', 'user.email', 'release@example.invalid');
+  git('config', 'commit.gpgSign', 'false'); git('config', 'tag.gpgSign', 'false');
   git('config', 'core.hooksPath', path.join(home, 'no-hooks'));
   mkdirSync(path.join(root, 'packages/tui'), { recursive: true });
   for (const name of ['package.json', 'packages/tui/package.json']) writeFileSync(path.join(root, name), JSON.stringify({ name: 'fixture', version: '1.2.3', private: true }, null, 2) + '\n');
@@ -480,7 +481,7 @@ test('rejected tag pushes cannot leave a partial remote release branch or open a
   assert.equal(f.git('rev-parse', 'v1.2.4^{commit}'), f.git('rev-parse', 'HEAD'));
 });
 
-test('npm release manifests require native SQLite and pin installed external dependencies', t => {
+test('npm release manifests pin installed external dependencies', t => {
   const f = fixture(t);
   for (const name of cliExternalModules) {
     const directory = path.join(f.root, 'node_modules', name);
@@ -491,13 +492,12 @@ test('npm release manifests require native SQLite and pin installed external dep
   assert.equal(manifest.version, '0.4.13');
   assert.equal(manifest.private, true);
   assert.equal(manifest.bin.mcode, 'cli.js');
-  assert.equal(manifest.dependencies['better-sqlite3'], '1.2.3');
   assert.equal(manifest.dependencies['@vscode/ripgrep'], '1.2.3');
   assert.equal(manifest.optionalDependencies['@mariozechner/clipboard'], '1.2.3');
   assert.equal(manifest.scripts, undefined);
-  const conflicting = path.join(f.source, 'node_modules/better-sqlite3');
+  const conflicting = path.join(f.source, 'node_modules/@vscode/ripgrep');
   mkdirSync(conflicting, { recursive: true });
-  writeFileSync(path.join(conflicting, 'package.json'), JSON.stringify({ name: 'better-sqlite3', version: '9.9.9' }));
+  writeFileSync(path.join(conflicting, 'package.json'), JSON.stringify({ name: '@vscode/ripgrep', version: '9.9.9' }));
   assert.throws(() => releaseManifest([f.root, f.source], '0.4.13'), /Expected one installed version/);
 });
 
@@ -1193,8 +1193,10 @@ test('issue notification is restricted to public destination events and builds p
   };
   const eventPath = path.join(directory, 'event.json');
   writeFileSync(eventPath, JSON.stringify(event));
-  const result = spawnSync(process.execPath, ['--input-type=commonjs'], {
-    input: script, cwd: directory, encoding: 'utf8', timeout: 10000,
+  const scriptPath = path.join(directory, 'build-payload.cjs');
+  writeFileSync(scriptPath, script);
+  const result = spawnSync(process.execPath, [scriptPath], {
+    cwd: directory, encoding: 'utf8', timeout: 10000,
     env: { ...process.env, GITHUB_EVENT_PATH: eventPath, FEISHU_BOT_SECRET: '', FEISHU_BOT_WEBHOOK: '' },
   });
   assert.equal(result.status, 0, result.stderr);
@@ -1224,29 +1226,52 @@ test('source imports preserve vendored Office schema bytes through Git staging',
   }
 });
 
-test('TUI lint rejects semantic regressions in source and tests while preserving engine exceptions', async () => {
-  const { ESLint } = await import('eslint');
-  const root = fileURLToPath(new URL('../', import.meta.url));
-  const eslint = new ESLint({ cwd: root });
-  const rulesFor = async (source, filePath) => {
-    const [result] = await eslint.lintText(source, { filePath });
-    assert.equal(result.fatalErrorCount, 0, JSON.stringify(result.messages));
-    return result.messages.filter(message => message.severity === 2).map(message => message.ruleId);
-  };
+test('TUI lint rejects semantic regressions in source and tests while preserving engine exceptions', t => {
+  const repository = fileURLToPath(new URL('../', import.meta.url));
+  const oxlint = fileURLToPath(new URL('../node_modules/oxlint/bin/oxlint', import.meta.url));
+  const root = mkdtempSync(path.join(tmpdir(), 'tui-lint-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  copyFileSync(path.join(repository, '.oxlintrc.json'), path.join(root, '.oxlintrc.json'));
   const shadow = 'const value = 1; export function sample(value: number) { return value; }\n';
-  for (const file of ['packages/tui/src/lint-probe.ts', 'packages/tui/test/unit/lint-probe.test.ts']) {
-    assert.ok((await rulesFor(shadow, file)).includes('@typescript-eslint/no-shadow'), file);
-    assert.ok((await rulesFor('export const compare = (value: number) => value == 1;\n', file)).includes('eqeqeq'), file);
+  const compare = 'export const compare = (value: number) => value == 1;\n';
+  const probes = {
+    'packages/tui/src/lint-probe.ts': shadow,
+    'packages/tui/test/unit/lint-probe.test.ts': shadow,
+    'packages/tui/test/lint-probe.mjs': 'export const compare = (value) => value == 1;\n',
+    'packages/tui/src/tui/engine/lint-probe.ts': shadow,
+    'packages/tui/src/tui/engine/public.ts': shadow,
+    'packages/tui/src/tui/engine/compare-probe.ts': compare,
+    'packages/tui/test/pi-084-upstream/lint-probe.test.ts': compare,
+    'third_party/pi-mono/packages/tui/src/lint-probe.ts': compare,
+  };
+  for (const [file, source] of Object.entries(probes)) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), source);
   }
-  assert.ok((await rulesFor('export const compare = (value) => value == 1;\n', 'packages/tui/test/lint-probe.mjs')).includes('eqeqeq'));
-  assert.ok(!(await rulesFor(shadow, 'packages/tui/src/tui/engine/lint-probe.ts')).includes('@typescript-eslint/no-shadow'));
-  assert.ok((await rulesFor(shadow, 'packages/tui/src/tui/engine/public.ts')).includes('@typescript-eslint/no-shadow'));
-  assert.ok((await rulesFor('export const compare = (value: number) => value == 1;\n', 'packages/tui/src/tui/engine/lint-probe.ts')).includes('eqeqeq'));
-  const [formatting] = await eslint.lintText('export const label = "synthetic";\n', { filePath: 'packages/tui/src/lint-probe.ts' });
-  assert.ok(formatting.messages.some(message => message.ruleId === 'prettier/prettier' && message.severity === 1));
-  assert.equal(await eslint.isPathIgnored('packages/tui/test/unit/lint-probe.test.ts'), false);
-  assert.equal(await eslint.isPathIgnored('packages/tui/test/pi-084-upstream/lint-probe.test.ts'), true);
-  assert.equal(await eslint.isPathIgnored('third_party/pi-mono/packages/tui/src/lint-probe.ts'), true);
+  const result = spawnSync(
+    process.execPath,
+    [oxlint, '-c', '.oxlintrc.json', '--format', 'json', ...Object.keys(probes)],
+    { cwd: root, encoding: 'utf8', timeout: 30000 },
+  );
+  assert.ok(result.stdout, result.stderr);
+  const report = JSON.parse(result.stdout);
+  const rulesFor = file =>
+    report.diagnostics
+      .filter(diagnostic => diagnostic.filename === file)
+      .map(diagnostic => diagnostic.code);
+  for (const file of ['packages/tui/src/lint-probe.ts', 'packages/tui/test/unit/lint-probe.test.ts']) {
+    assert.ok(rulesFor(file).includes('eslint(no-shadow)'), file);
+    assert.ok(rulesFor(file).includes('eslint(no-unused-vars)'), file);
+  }
+  assert.ok(rulesFor('packages/tui/test/lint-probe.mjs').includes('eslint(eqeqeq)'));
+  assert.ok(!rulesFor('packages/tui/src/tui/engine/lint-probe.ts').includes('eslint(no-shadow)'));
+  assert.ok(rulesFor('packages/tui/src/tui/engine/public.ts').includes('eslint(no-shadow)'));
+  assert.ok(rulesFor('packages/tui/src/tui/engine/compare-probe.ts').includes('eslint(eqeqeq)'));
+  for (const ignored of [
+    'packages/tui/test/pi-084-upstream/lint-probe.test.ts',
+    'third_party/pi-mono/packages/tui/src/lint-probe.ts',
+  ])
+    assert.deepEqual(rulesFor(ignored), [], ignored);
 });
 
 test('TUI lint failure stops full and platform verification before compilation or build', t => {

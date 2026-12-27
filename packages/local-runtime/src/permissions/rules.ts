@@ -316,7 +316,7 @@ export class LocalPermissionRuleStore {
       });
       return await work();
     } finally {
-      await release?.().catch(() => undefined);
+      await release?.()?.catch(() => undefined);
     }
   }
 

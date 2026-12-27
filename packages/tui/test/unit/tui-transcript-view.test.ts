@@ -299,7 +299,7 @@ describe('TranscriptView', () => {
 
     const rendered = stripVTControlCharacters(view.render(80).join('\n'));
 
-    expect(rendered).toContain('Next');
+    expect(rendered).toContain('Steer');
     expect(rendered).toContain('also clear __pycache__ and keep 2 * 3');
   });
 
@@ -330,8 +330,9 @@ describe('TranscriptView', () => {
     const toolIndex = lines.findIndex((line) => line.includes('pnpm test'));
     const steerIndex = lines.findIndex((line) => line.includes('Only inspect the login flow'));
 
-    expect(lines[steerIndex]).toBe('  ↳ Next · Only inspect the login flow');
-    expect(steerIndex).toBe(toolIndex + 1);
+    expect(lines[steerIndex - 1]).toBe('  ↳ Steer');
+    expect(lines[steerIndex]).toBe('    Only inspect the login flow');
+    expect(steerIndex).toBe(toolIndex + 2);
     expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
   });
 
@@ -369,9 +370,9 @@ describe('TranscriptView', () => {
 
     const lines = view.render(32).map((line) => stripVTControlCharacters(line).trimEnd());
 
-    expect(lines[0]).toMatch(/^ {2}↳ Next · /u);
+    expect(lines[0]).toMatch(/^ {2}↳ Steer$/u);
     expect(lines.length).toBeGreaterThan(1);
-    expect(lines.slice(1).every((line) => line.startsWith(' '.repeat(11)))).toBe(true);
+    expect(lines.slice(1).every((line) => line.startsWith(' '.repeat(4)))).toBe(true);
     expect(lines.every((line) => visibleWidth(line) <= 32)).toBe(true);
   });
 
@@ -395,7 +396,7 @@ describe('TranscriptView', () => {
     const rendered = view.render(60).map(stripVTControlCharacters).join('\n');
 
     expect(rendered).toContain(label);
-    expect(rendered).not.toContain('Next ·');
+    expect(rendered).not.toContain('↳ Steer');
   });
 
   it.each([

@@ -70,12 +70,6 @@ const sourcePlugin = {
   name: "standalone-workspace-sources",
   enforce: "pre",
   async resolveId(source, importer) {
-    // The CLI runs under Bun only: drizzle's bun-sqlite driver binds the runtime's
-    // own SQLite, while the better-sqlite3 driver would eagerly import the native
-    // module the bundle deliberately leaves external.
-    if (source === "drizzle-orm/better-sqlite3") {
-      return path.join(root, "node_modules/drizzle-orm/bun-sqlite/index.js");
-    }
     // Civet sources compile through the linked lean4civet compiler; a module
     // rewritten to .civet keeps its .js import specifier (types come from a
     // sibling .d.ts for tsc).

@@ -1,7 +1,6 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { sql } from '../../../infra/db/sql.js';
 
 import type { BunnyDb } from '../../../infra/db/bunny-store.js';
-import { bunnyMessageReactions } from '../../../infra/db/schema/bunny-store.js';
 import { isReactionEmoji, type BunnyMessageReaction } from './reaction-values.js';
 
 export interface SetBunnyMessageReactionInput {
@@ -40,12 +39,15 @@ export function createBunnyMessageReactions(options: {
   return {
     /** A session's reactions, oldest change first. */
     list: (sessionId: string): BunnyMessageReaction[] =>
-      db
-        .select()
-        .from(bunnyMessageReactions)
-        .where(eq(bunnyMessageReactions.sessionId, sessionId))
-        .orderBy(asc(bunnyMessageReactions.updatedAtMs))
-        .all(),
+      db.all<BunnyMessageReaction>(
+        sql`
+          SELECT session_id AS sessionId, message_id AS messageId, part_id AS partId,
+                 emoji AS emoji, updated_at_ms AS updatedAtMs
+          FROM local_runtime_bunny_message_reactions
+          WHERE session_id = ${sessionId}
+          ORDER BY updated_at_ms ASC
+        `,
+      ),
 
     async set(input: SetBunnyMessageReactionInput): Promise<BunnyMessageReaction | undefined> {
       const sessionId = requiredId(input.sessionId, 'session_id');
@@ -55,30 +57,25 @@ export function createBunnyMessageReactions(options: {
       if (emoji && !isReactionEmoji(emoji)) throw invalid('emoji must be a single emoji');
       if (!(await options.isMainConversation(sessionId)))
         throw invalid('session_id is not the Bunny main conversation');
-      const key = and(
-        eq(bunnyMessageReactions.sessionId, sessionId),
-        eq(bunnyMessageReactions.messageId, messageId),
-        eq(bunnyMessageReactions.partId, partId),
-      );
       if (!emoji) {
-        db.delete(bunnyMessageReactions).where(key).run();
+        db.run(sql`
+          DELETE FROM local_runtime_bunny_message_reactions
+          WHERE session_id = ${sessionId} AND message_id = ${messageId} AND part_id = ${partId}
+        `);
         return undefined;
       }
       const changed = {
         emoji,
         updatedAtMs: options.nowMs(),
       };
-      db.insert(bunnyMessageReactions)
-        .values({ sessionId, messageId, partId, ...changed })
-        .onConflictDoUpdate({
-          target: [
-            bunnyMessageReactions.sessionId,
-            bunnyMessageReactions.messageId,
-            bunnyMessageReactions.partId,
-          ],
-          set: changed,
-        })
-        .run();
+      db.run(sql`
+        INSERT INTO local_runtime_bunny_message_reactions
+          (session_id, message_id, part_id, emoji, updated_at_ms)
+        VALUES (${sessionId}, ${messageId}, ${partId}, ${changed.emoji}, ${changed.updatedAtMs})
+        ON CONFLICT (session_id, message_id, part_id) DO UPDATE SET
+          emoji = excluded.emoji,
+          updated_at_ms = excluded.updated_at_ms
+      `);
       return { sessionId, messageId, partId, ...changed };
     },
   };

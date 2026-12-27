@@ -176,7 +176,7 @@ The scripts install into `~/.minimax-code` on macOS / Linux / WSL and `%USERPROF
 **npm** — if you already have **Node.js 22.19+ (22.x), 24.2+ (24.x), 25, or 26**:
 
 ```bash
-npm install -g @minimax-ai/code@latest --registry=https://registry.npmjs.org/ --ignore-scripts=false --include=optional --allow-scripts=@minimax-ai/code,better-sqlite3
+npm install -g @minimax-ai/code@latest --registry=https://registry.npmjs.org/ --ignore-scripts=false --include=optional --allow-scripts=@minimax-ai/code
 ```
 
 The npm command uses the public registry, includes the optional SQLite dependency, and permits the package and SQLite installation scripts. See the [installation guide](docs/installation.md) for version pinning and Node.js compatibility.

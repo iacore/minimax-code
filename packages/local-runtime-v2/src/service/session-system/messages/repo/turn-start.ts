@@ -1,10 +1,20 @@
-import { and, asc, eq, gte, inArray, sql, type SQL } from 'drizzle-orm';
-
 import type { AppDb } from '../../../../infra/db/client.js';
-import { messageRows } from '../../../../infra/db/schema/messages.js';
+import { sql, type SqlFragment } from '../../../../infra/db/sql.js';
 import { isUserMessageId } from '../../shared/user-message-id.js';
 import { decodeDisplayMessage, type MessageStorageRow } from './codec.js';
 import type { DisplayMessageRecord } from './contract.js';
+
+const MESSAGE_ROW_COLUMNS = sql.literal(`
+  id AS id,
+  session_id AS sessionId,
+  msg_id AS messageId,
+  role AS role,
+  turn_id AS turnId,
+  source AS source,
+  source_context_json AS sourceContextJson,
+  created_at_ms AS createdAtMs,
+  data_json AS dataJson
+`);
 
 /**
  * Rows Message action projection needs for the page `fromId`..`throughId`, oldest first.
@@ -42,27 +52,26 @@ export function readFromTurnStart(
     .flatMap((row) => (row.id == null ? [] : [row.id]));
   if (earlierIds.length === 0) return decoded;
   const earlier = db
-    .select()
-    .from(messageRows)
-    .where(and(eq(messageRows.sessionId, sessionId), inArray(messageRows.id, earlierIds)))
-    .orderBy(asc(messageRows.id))
-    .all()
+    .all<MessageStorageRow>(
+      sql`SELECT ${MESSAGE_ROW_COLUMNS} FROM local_runtime_message_rows
+        WHERE session_id = ${sessionId} AND ${sql.in('id', earlierIds)}
+        ORDER BY id ASC`,
+    )
     .map(decodeDisplayMessage);
   return [...earlier, ...decoded];
 }
 
 function rowsFrom(db: AppDb, sessionId: string, startId?: number): MessageStorageRow[] {
-  return db
-    .select()
-    .from(messageRows)
-    .where(
-      and(
-        eq(messageRows.sessionId, sessionId),
-        startId === undefined ? undefined : gte(messageRows.id, startId),
-      ),
-    )
-    .orderBy(asc(messageRows.id))
-    .all();
+  return db.all<MessageStorageRow>(
+    sql`SELECT ${MESSAGE_ROW_COLUMNS} FROM local_runtime_message_rows
+      WHERE session_id = ${sessionId}
+        ${
+          startId === undefined
+            ? sql.literal('')
+            : sql`AND id >= ${startId}`
+        }
+      ORDER BY id ASC`,
+  );
 }
 
 /**
@@ -114,12 +123,16 @@ function turnIdOf(message: DisplayMessageRecord): string | undefined {
  * The first row of the Turns of rows `fromId`..`throughId` (open-ended without `throughId`).
  * @internal Exported only for focused tests.
  */
-export function turnStartRowIdQuery(sessionId: string, fromId: number, throughId?: number): SQL {
-  const pageEnd = throughId === undefined ? sql`` : sql` AND t.id <= ${throughId}`;
+export function turnStartRowIdQuery(
+  sessionId: string,
+  fromId: number,
+  throughId?: number,
+): SqlFragment {
+  const pageEnd = throughId === undefined ? sql.literal('') : sql` AND t.id <= ${throughId}`;
   return sql`SELECT min(a.id) AS id
-    FROM ${messageRows} AS a INDEXED BY idx_local_runtime_message_rows_turn_source
+    FROM local_runtime_message_rows AS a INDEXED BY idx_local_runtime_message_rows_turn_source
     WHERE a.session_id = ${sessionId} AND a.turn_id IN (
-      SELECT t.turn_id FROM ${messageRows} AS t INDEXED BY idx_local_runtime_message_rows_session_id
+      SELECT t.turn_id FROM local_runtime_message_rows AS t INDEXED BY idx_local_runtime_message_rows_session_id
       WHERE t.session_id = ${sessionId} AND t.id >= ${fromId}${pageEnd}
         AND t.turn_id IS NOT NULL AND t.turn_id <> '')`;
 }
@@ -132,10 +145,10 @@ export function earlierTurnAssistantIdsQuery(
   sessionId: string,
   turnIds: readonly string[],
   startId: number,
-): SQL {
+): SqlFragment {
   return sql`SELECT (
       SELECT a.id
-      FROM ${messageRows} AS a INDEXED BY idx_local_runtime_message_rows_turn_source
+      FROM local_runtime_message_rows AS a INDEXED BY idx_local_runtime_message_rows_turn_source
       WHERE a.session_id = ${sessionId}
         AND a.turn_id = t.value
         AND a.role = 'assistant'

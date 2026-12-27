@@ -1,14 +1,8 @@
 
 
-import { and, desc, eq, gt, inArray, lt, sql } from 'drizzle-orm';
-
-import {
-  sessionLocks,
-  isDeletionOwnerKind,
-  turnIngress,
-  turnIngressClientRequests,
-  turnIngressSequences,
-} from '../../../infra/db/schema/turn.js';
+import type { PreparedStatement } from '../../../infra/db/client.js';
+import { isDeletionOwnerKind } from '../../../infra/db/schema/turn.js';
+import { sql } from '../../../infra/db/sql.js';
 import {
   COMPACTION_DELETING_OWNER_KIND,
   DELETION_FENCE_EXPIRES_AT_MS,
@@ -51,6 +45,39 @@ import {
 } from './turn-ingress-persistence.js';
 import { sequentialUuid } from '@mavis/shared/sequential-id';
 
+interface SessionLockRow {
+  readonly sessionId: string;
+  readonly ownerId: string;
+  readonly ownerKind: string;
+  readonly acquiredAtMs: number;
+  readonly expiresAtMs: number;
+}
+
+interface TurnIngressRow {
+  readonly turnId: string;
+  readonly sessionId: string;
+  readonly busyReason: string;
+  readonly clientRequestId: string | null;
+  readonly claimId: string | null;
+  readonly claimSource: string | null;
+  readonly queueItemIdsJson: string | null;
+  readonly inputJson: string;
+  readonly status: string;
+  readonly acceptedAtMs: number;
+  readonly acceptedSequence: number | null;
+  readonly completedAtMs: number | null;
+  readonly queueAcknowledgedAtMs: number | null;
+  readonly inputDigest: string | null;
+  readonly inputMetadataJson: string;
+}
+
+const SESSION_LOCK_COLUMNS = sql.literal(
+  'session_id AS sessionId, owner_id AS ownerId, owner_kind AS ownerKind, acquired_at_ms AS acquiredAtMs, expires_at_ms AS expiresAtMs',
+);
+const TURN_INGRESS_COLUMNS_SQL =
+  'turn_id AS turnId, session_id AS sessionId, source AS busyReason, client_request_id AS clientRequestId, claim_id AS claimId, claim_source AS claimSource, queue_item_ids_json AS queueItemIdsJson, input_json AS inputJson, status AS status, accepted_at_ms AS acceptedAtMs, accepted_sequence AS acceptedSequence, completed_at_ms AS completedAtMs, queue_acknowledged_at_ms AS queueAcknowledgedAtMs, input_digest AS inputDigest, input_metadata_json AS inputMetadataJson';
+const TURN_INGRESS_COLUMNS = sql.literal(TURN_INGRESS_COLUMNS_SQL);
+
 const DEFAULT_LEASE_MS = 30 * 60 * 1_000;
 export function createTurnRepository(options: TurnRepositoryOptions): TurnRepository {
   const nowMs = options.nowMs ?? Date.now;
@@ -75,15 +102,11 @@ export function createTurnRepository(options: TurnRepositoryOptions): TurnReposi
           const recovery = recoverExpiredInTransaction(tx, sessionId, now);
           if (findSessionLock(tx, sessionId)) return undefined;
           const leaseId = makeLeaseId();
-          tx.insert(sessionLocks)
-            .values({
-              sessionId,
-              ownerId: leaseId,
-              ownerKind: MAINTENANCE_OWNER_KIND,
-              acquiredAtMs: now,
-              expiresAtMs: now + leaseMs,
-            })
-            .run();
+          tx.run(
+            sql`INSERT INTO local_runtime_session_locks
+                (session_id, owner_id, owner_kind, acquired_at_ms, expires_at_ms)
+              VALUES (${sessionId}, ${leaseId}, ${MAINTENANCE_OWNER_KIND}, ${now}, ${now + leaseMs})`,
+          );
           return withRecoveredTerminalFacts(
             {
               sessionId,
@@ -97,21 +120,13 @@ export function createTurnRepository(options: TurnRepositoryOptions): TurnReposi
       ),
     renewSessionMaintenance: async (lease) => {
       const now = nowMs();
-      const updated = options.db
-        .update(sessionLocks)
-        .set({ expiresAtMs: now + leaseMs })
-        .where(
-          and(
-            eq(sessionLocks.sessionId, lease.sessionId),
-            eq(sessionLocks.ownerId, lease.leaseId),
-            inArray(sessionLocks.ownerKind, [
-              MAINTENANCE_OWNER_KIND,
-              MAINTENANCE_DELETING_OWNER_KIND,
-            ]),
-            gt(sessionLocks.expiresAtMs, now),
-          ),
-        )
-        .run();
+      const updated = options.db.run(
+        sql`UPDATE local_runtime_session_locks
+          SET expires_at_ms = ${now + leaseMs}
+          WHERE session_id = ${lease.sessionId} AND owner_id = ${lease.leaseId}
+            AND ${sql.in('owner_kind', [MAINTENANCE_OWNER_KIND, MAINTENANCE_DELETING_OWNER_KIND])}
+            AND expires_at_ms > ${now}`,
+      );
       return updated.changes === 1;
     },
     releaseSessionMaintenance: (lease) => releaseSessionMaintenanceLease(options, nowMs, lease),
@@ -124,17 +139,11 @@ export function createTurnRepository(options: TurnRepositoryOptions): TurnReposi
       }),
     renew: async ({ sessionId, leaseId }) => {
       const now = nowMs();
-      const updated = options.db
-        .update(sessionLocks)
-        .set({ expiresAtMs: now + leaseMs })
-        .where(
-          and(
-            eq(sessionLocks.sessionId, sessionId),
-            eq(sessionLocks.ownerId, leaseId),
-            gt(sessionLocks.expiresAtMs, now),
-          ),
-        )
-        .run();
+      const updated = options.db.run(
+        sql`UPDATE local_runtime_session_locks
+          SET expires_at_ms = ${now + leaseMs}
+          WHERE session_id = ${sessionId} AND owner_id = ${leaseId} AND expires_at_ms > ${now}`,
+      );
       return updated.changes === 1;
     },
     settle: async (input) => {
@@ -234,10 +243,10 @@ export function createTurnRepository(options: TurnRepositoryOptions): TurnReposi
       if (!receipt) {
         throw new Error(`Queue claim is not accepted: ${query.sessionId}/${query.claimId}`);
       }
-      db.update(turnIngress)
-        .set({ queueAcknowledgedAtMs: nowMs() })
-        .where(eq(turnIngress.turnId, receipt.turnId))
-        .run();
+      db.run(
+        sql`UPDATE local_runtime_turn_ingress SET queue_acknowledged_at_ms = ${nowMs()}
+          WHERE turn_id = ${receipt.turnId}`,
+      );
     },
   };
 }
@@ -295,21 +304,16 @@ function findPreviousTurnStartedAt(
   sessionId: string,
   turnId: string,
 ): number | undefined {
-  const current = db
-    .select({ sequence: turnIngress.acceptedSequence })
-    .from(turnIngress)
-    .where(and(eq(turnIngress.sessionId, sessionId), eq(turnIngress.turnId, turnId)))
-    .get();
+  const current = db.get<{ sequence: number | null }>(
+    sql`SELECT accepted_sequence AS sequence FROM local_runtime_turn_ingress
+      WHERE session_id = ${sessionId} AND turn_id = ${turnId}`,
+  );
   if (!current || current.sequence === null) return undefined;
-  return db
-    .select({ startedAt: turnIngress.acceptedAtMs })
-    .from(turnIngress)
-    .where(
-      and(eq(turnIngress.sessionId, sessionId), lt(turnIngress.acceptedSequence, current.sequence)),
-    )
-    .orderBy(desc(turnIngress.acceptedSequence))
-    .limit(1)
-    .get()?.startedAt;
+  return db.get<{ startedAt: number }>(
+    sql`SELECT accepted_at_ms AS startedAt FROM local_runtime_turn_ingress
+      WHERE session_id = ${sessionId} AND accepted_sequence < ${current.sequence}
+      ORDER BY accepted_sequence DESC LIMIT 1`,
+  )?.startedAt;
 }
 
 async function recoverRepositoryProcessRestart(
@@ -373,30 +377,20 @@ async function releaseSessionMaintenanceLease(
       const lock = findSessionLock(tx, lease.sessionId);
       if (lock?.ownerId !== lease.leaseId) return;
       if (lock.ownerKind === MAINTENANCE_DELETING_OWNER_KIND) {
-        tx.update(sessionLocks)
-          .set({
-            ownerKind: SESSION_DELETION_OWNER_KIND,
-            acquiredAtMs: nowMs(),
-            expiresAtMs: DELETION_FENCE_EXPIRES_AT_MS,
-          })
-          .where(
-            and(
-              eq(sessionLocks.sessionId, lease.sessionId),
-              eq(sessionLocks.ownerId, lease.leaseId),
-            ),
-          )
-          .run();
+        tx.run(
+          sql`UPDATE local_runtime_session_locks
+            SET owner_kind = ${SESSION_DELETION_OWNER_KIND},
+              acquired_at_ms = ${nowMs()},
+              expires_at_ms = ${DELETION_FENCE_EXPIRES_AT_MS}
+            WHERE session_id = ${lease.sessionId} AND owner_id = ${lease.leaseId}`,
+        );
         return;
       }
       if (lock.ownerKind === MAINTENANCE_OWNER_KIND) {
-        tx.delete(sessionLocks)
-          .where(
-            and(
-              eq(sessionLocks.sessionId, lease.sessionId),
-              eq(sessionLocks.ownerId, lease.leaseId),
-            ),
-          )
-          .run();
+        tx.run(
+          sql`DELETE FROM local_runtime_session_locks
+            WHERE session_id = ${lease.sessionId} AND owner_id = ${lease.leaseId}`,
+        );
       }
     },
     { behavior: 'immediate' },
@@ -412,22 +406,23 @@ async function deleteTurnSessionData(
     (tx) => {
       const lock = findSessionLock(tx, sessionId);
       const turnIds = tx
-        .select({ turnId: turnIngress.turnId })
-        .from(turnIngress)
-        .where(eq(turnIngress.sessionId, sessionId))
-        .all()
+        .all<{ turnId: string }>(
+          sql`SELECT turn_id AS turnId FROM local_runtime_turn_ingress WHERE session_id = ${sessionId}`,
+        )
         .map(({ turnId }) => turnId);
       if (!lock && turnIds.length === 0) return;
       if (lock?.ownerKind !== SESSION_DELETION_OWNER_KIND) {
         throw new Error(`Session deletion is not quiescent: ${sessionId}`);
       }
-      tx.delete(turnIngressClientRequests)
-        .where(eq(turnIngressClientRequests.sessionId, sessionId))
-        .run();
+      tx.run(
+        sql`DELETE FROM local_runtime_turn_ingress_client_requests WHERE session_id = ${sessionId}`,
+      );
       if (turnIds.length > 0) {
-        tx.delete(turnIngressSequences).where(inArray(turnIngressSequences.turnId, turnIds)).run();
+        tx.run(
+          sql`DELETE FROM local_runtime_turn_ingress_sequences WHERE ${sql.in('turn_id', turnIds)}`,
+        );
       }
-      tx.delete(turnIngress).where(eq(turnIngress.sessionId, sessionId)).run();
+      tx.run(sql`DELETE FROM local_runtime_turn_ingress WHERE session_id = ${sessionId}`);
     },
     { behavior: 'immediate' },
   );
@@ -449,17 +444,16 @@ async function completeTurnSessionDeletion(
       if (!isLeaseOwnerCurrent(lock.ownerId)) {
         throw new Error(`Session deletion is owned by another Runtime: ${sessionId}`);
       }
-      const remainingTurn = tx
-        .select({ turnId: turnIngress.turnId })
-        .from(turnIngress)
-        .where(eq(turnIngress.sessionId, sessionId))
-        .get();
+      const remainingTurn = tx.get<{ turnId: string }>(
+        sql`SELECT turn_id AS turnId FROM local_runtime_turn_ingress
+          WHERE session_id = ${sessionId} LIMIT 1`,
+      );
       if (remainingTurn) {
         throw new Error(
           `Session deletion still has Turn data: ${sessionId}/${remainingTurn.turnId}`,
         );
       }
-      tx.delete(sessionLocks).where(eq(sessionLocks.sessionId, sessionId)).run();
+      tx.run(sql`DELETE FROM local_runtime_session_locks WHERE session_id = ${sessionId}`);
     },
     { behavior: 'immediate' },
   );
@@ -467,24 +461,25 @@ async function completeTurnSessionDeletion(
 
 const receiptQueries = new WeakMap<
   TurnRepositoryOptions['db'],
-  ReturnType<typeof prepareReceiptQuery>
+  PreparedStatement<TurnIngressRow>
 >();
 
-function prepareReceiptQuery(db: TurnRepositoryOptions['db']) {
-  return db
-    .select()
-    .from(turnIngress)
-    .where(eq(turnIngress.turnId, sql.placeholder('turnId')))
-    .prepare();
+function prepareReceiptQuery(db: TurnRepositoryOptions['db']): PreparedStatement<TurnIngressRow> {
+  return db.prepare<TurnIngressRow>(
+    `SELECT ${TURN_INGRESS_COLUMNS_SQL} FROM local_runtime_turn_ingress WHERE turn_id = ?`,
+  );
 }
 
-function readTurnReceipt(db: TurnRepositoryOptions['db'], turnId: string) {
+function readTurnReceipt(
+  db: TurnRepositoryOptions['db'],
+  turnId: string,
+): TurnIngressRow | undefined {
   let query = receiptQueries.get(db);
   if (!query) {
     query = prepareReceiptQuery(db);
     receiptQueries.set(db, query);
   }
-  return query.get({ turnId });
+  return query.get(turnId);
 }
 
 async function findTurnReceipt(
@@ -531,29 +526,26 @@ function findActiveTurn(
   nowMs: number,
   isOwnedByOtherRuntime: (ownerId: string) => boolean,
 ) {
-  const lock = db
-    .select({ ownerId: sessionLocks.ownerId, ownerKind: sessionLocks.ownerKind })
-    .from(sessionLocks)
-    .where(
-      and(
-        eq(sessionLocks.sessionId, sessionId),
-        inArray(sessionLocks.ownerKind, [
+  const lock = db.get<{ ownerId: string; ownerKind: string }>(
+    sql`SELECT owner_id AS ownerId, owner_kind AS ownerKind
+      FROM local_runtime_session_locks
+      WHERE session_id = ${sessionId}
+        AND ${sql.in('owner_kind', [
           'turn',
           'compaction',
           TURN_DELETING_OWNER_KIND,
           COMPACTION_DELETING_OWNER_KIND,
-        ]),
-        gt(sessionLocks.expiresAtMs, nowMs),
-      ),
-    )
-    .get();
+        ])}
+        AND expires_at_ms > ${nowMs}
+      LIMIT 1`,
+  );
   if (!lock) return undefined;
-  const accepted = db
-    .select({ turnId: turnIngress.turnId, busyReason: turnIngress.busyReason })
-    .from(turnIngress)
-    .where(and(eq(turnIngress.sessionId, sessionId), eq(turnIngress.status, 'accepted')))
-    .orderBy(desc(turnIngress.acceptedSequence))
-    .get();
+  const accepted = db.get<{ turnId: string; busyReason: string }>(
+    sql`SELECT turn_id AS turnId, source AS busyReason
+      FROM local_runtime_turn_ingress
+      WHERE session_id = ${sessionId} AND status = 'accepted'
+      ORDER BY accepted_sequence DESC LIMIT 1`,
+  );
   const busyReason = accepted ? storedBusyReason(accepted.busyReason) : undefined;
   if (!accepted || !busyReason) return undefined;
   return {
@@ -567,16 +559,10 @@ async function findSteeringReceipt(
   options: TurnRepositoryOptions,
   input: Parameters<TurnRepository['findSteeringReceipt']>[0],
 ): ReturnType<TurnRepository['findSteeringReceipt']> {
-  const mapping = options.db
-    .select({ turnId: turnIngressClientRequests.turnId })
-    .from(turnIngressClientRequests)
-    .where(
-      and(
-        eq(turnIngressClientRequests.sessionId, input.sessionId),
-        eq(turnIngressClientRequests.clientRequestId, input.clientRequestId),
-      ),
-    )
-    .get();
+  const mapping = options.db.get<{ turnId: string }>(
+    sql`SELECT turn_id AS turnId FROM local_runtime_turn_ingress_client_requests
+      WHERE session_id = ${input.sessionId} AND client_request_id = ${input.clientRequestId}`,
+  );
   return mapping ? findTurnReceipt(options, mapping.turnId) : undefined;
 }
 
@@ -586,37 +572,22 @@ async function reserveSteeringReceipt(
 ): ReturnType<TurnRepository['reserveSteeringReceipt']> {
   return options.db.transaction(
     (tx) => {
-      const existing = tx
-        .select({ turnId: turnIngressClientRequests.turnId })
-        .from(turnIngressClientRequests)
-        .where(
-          and(
-            eq(turnIngressClientRequests.sessionId, input.sessionId),
-            eq(turnIngressClientRequests.clientRequestId, input.clientRequestId),
-          ),
-        )
-        .get();
+      const existing = tx.get<{ turnId: string }>(
+        sql`SELECT turn_id AS turnId FROM local_runtime_turn_ingress_client_requests
+          WHERE session_id = ${input.sessionId} AND client_request_id = ${input.clientRequestId}`,
+      );
       if (existing) return { status: 'duplicate' as const, turnId: existing.turnId };
-      const accepted = tx
-        .select({ turnId: turnIngress.turnId })
-        .from(turnIngress)
-        .where(
-          and(
-            eq(turnIngress.sessionId, input.sessionId),
-            eq(turnIngress.turnId, input.turnId),
-            eq(turnIngress.status, 'accepted'),
-          ),
-        )
-        .get();
+      const accepted = tx.get<{ turnId: string }>(
+        sql`SELECT turn_id AS turnId FROM local_runtime_turn_ingress
+          WHERE session_id = ${input.sessionId} AND turn_id = ${input.turnId}
+            AND status = 'accepted'`,
+      );
       if (!accepted) return { status: 'not-accepted' as const };
-      tx.insert(turnIngressClientRequests)
-        .values({
-          sessionId: input.sessionId,
-          clientRequestId: input.clientRequestId,
-          turnId: input.turnId,
-          ordinal: 0,
-        })
-        .run();
+      tx.run(
+        sql`INSERT INTO local_runtime_turn_ingress_client_requests
+            (session_id, client_request_id, turn_id, ordinal)
+          VALUES (${input.sessionId}, ${input.clientRequestId}, ${input.turnId}, 0)`,
+      );
       insertReceiptAliases(tx, input);
       return { status: 'reserved' as const };
     },
@@ -630,18 +601,15 @@ async function releaseSteeringReceipt(
 ): Promise<void> {
   options.db.transaction(
     (tx) => {
-      tx.delete(turnIngressClientRequests)
-        .where(
-          and(
-            eq(turnIngressClientRequests.sessionId, input.sessionId),
-            inArray(turnIngressClientRequests.clientRequestId, [
+      tx.run(
+        sql`DELETE FROM local_runtime_turn_ingress_client_requests
+          WHERE session_id = ${input.sessionId}
+            AND ${sql.in('client_request_id', [
               input.clientRequestId,
               ...(input.receiptAliases ?? []),
-            ]),
-            eq(turnIngressClientRequests.turnId, input.turnId),
-          ),
-        )
-        .run();
+            ])}
+            AND turn_id = ${input.turnId}`,
+      );
     },
     { behavior: 'immediate' },
   );
@@ -654,35 +622,25 @@ async function revokeAdmission(
 ): Promise<boolean> {
   const committed = options.db.transaction(
     (tx) => {
-      const receipt = tx
-        .select({ status: turnIngress.status })
-        .from(turnIngress)
-        .where(
-          and(
-            eq(turnIngress.sessionId, input.sessionId),
-            eq(turnIngress.turnId, input.turnId),
-            eq(turnIngress.status, 'accepted'),
-          ),
-        )
-        .get();
+      const receipt = tx.get<{ status: string }>(
+        sql`SELECT status FROM local_runtime_turn_ingress
+          WHERE session_id = ${input.sessionId} AND turn_id = ${input.turnId}
+            AND status = 'accepted'`,
+      );
       const lock = findSessionLock(tx, input.sessionId);
       if (!receipt || lock?.ownerId !== input.leaseId || lock.ownerKind !== 'turn') {
         return { revoked: false, facts: [] };
       }
-      tx.delete(turnIngressClientRequests)
-        .where(eq(turnIngressClientRequests.turnId, input.turnId))
-        .run();
-      tx.delete(turnIngressSequences).where(eq(turnIngressSequences.turnId, input.turnId)).run();
-      tx.delete(turnIngress).where(eq(turnIngress.turnId, input.turnId)).run();
-      tx.delete(sessionLocks)
-        .where(
-          and(
-            eq(sessionLocks.sessionId, input.sessionId),
-            eq(sessionLocks.ownerId, input.leaseId),
-            eq(sessionLocks.ownerKind, 'turn'),
-          ),
-        )
-        .run();
+      tx.run(
+        sql`DELETE FROM local_runtime_turn_ingress_client_requests WHERE turn_id = ${input.turnId}`,
+      );
+      tx.run(sql`DELETE FROM local_runtime_turn_ingress_sequences WHERE turn_id = ${input.turnId}`);
+      tx.run(sql`DELETE FROM local_runtime_turn_ingress WHERE turn_id = ${input.turnId}`);
+      tx.run(
+        sql`DELETE FROM local_runtime_session_locks
+          WHERE session_id = ${input.sessionId} AND owner_id = ${input.leaseId}
+            AND owner_kind = 'turn'`,
+      );
       return {
         revoked: true,
         facts: options.priorityFence.revokedInTransaction(tx, {
@@ -822,15 +780,11 @@ function beginSessionDeletionInTransaction(
   recoverExpiredDeletionTurnInTransaction(tx, sessionId, now);
   const lock = findSessionLock(tx, sessionId);
   if (!lock) {
-    tx.insert(sessionLocks)
-      .values({
-        sessionId,
-        ownerId: makeDeletionOwnerId(),
-        ownerKind: SESSION_DELETION_OWNER_KIND,
-        acquiredAtMs: now,
-        expiresAtMs: DELETION_FENCE_EXPIRES_AT_MS,
-      })
-      .run();
+    tx.run(
+      sql`INSERT INTO local_runtime_session_locks
+          (session_id, owner_id, owner_kind, acquired_at_ms, expires_at_ms)
+        VALUES (${sessionId}, ${makeDeletionOwnerId()}, ${SESSION_DELETION_OWNER_KIND}, ${now}, ${DELETION_FENCE_EXPIRES_AT_MS})`,
+    );
     return { status: 'quiescent' };
   }
   if (lock.ownerKind === SESSION_DELETION_OWNER_KIND) {
@@ -838,21 +792,14 @@ function beginSessionDeletionInTransaction(
     if (isLeaseOwnerAlive(lock.ownerId) !== false) {
       throw new Error(`Session deletion is owned by another Runtime: ${sessionId}`);
     }
-    const reclaimed = tx
-      .update(sessionLocks)
-      .set({
-        ownerId: makeDeletionOwnerId(),
-        acquiredAtMs: now,
-        expiresAtMs: DELETION_FENCE_EXPIRES_AT_MS,
-      })
-      .where(
-        and(
-          eq(sessionLocks.sessionId, sessionId),
-          eq(sessionLocks.ownerId, lock.ownerId),
-          eq(sessionLocks.ownerKind, SESSION_DELETION_OWNER_KIND),
-        ),
-      )
-      .run();
+    const reclaimed = tx.run(
+      sql`UPDATE local_runtime_session_locks
+        SET owner_id = ${makeDeletionOwnerId()},
+          acquired_at_ms = ${now},
+          expires_at_ms = ${DELETION_FENCE_EXPIRES_AT_MS}
+        WHERE session_id = ${sessionId} AND owner_id = ${lock.ownerId}
+          AND owner_kind = ${SESSION_DELETION_OWNER_KIND}`,
+    );
     if (reclaimed.changes !== 1) {
       throw new Error(`Session deletion reclaim lost ownership: ${sessionId}`);
     }
@@ -863,10 +810,10 @@ function beginSessionDeletionInTransaction(
     throw new Error(`Session lock cannot enter deletion: ${sessionId}/${lock.ownerKind}`);
   }
   if (lock.ownerKind !== deletingKind) {
-    tx.update(sessionLocks)
-      .set({ ownerKind: deletingKind })
-      .where(and(eq(sessionLocks.sessionId, sessionId), eq(sessionLocks.ownerId, lock.ownerId)))
-      .run();
+    tx.run(
+      sql`UPDATE local_runtime_session_locks SET owner_kind = ${deletingKind}
+        WHERE session_id = ${sessionId} AND owner_id = ${lock.ownerId}`,
+    );
   }
   if (deletingKind === MAINTENANCE_DELETING_OWNER_KIND) {
     return { status: 'maintenance' };
@@ -884,28 +831,20 @@ function recoverExpiredDeletionTurnInTransaction(
     return;
   }
   if (lock.ownerKind === MAINTENANCE_DELETING_OWNER_KIND) {
-    tx.update(sessionLocks)
-      .set({
-        ownerKind: SESSION_DELETION_OWNER_KIND,
-        acquiredAtMs: completedAtMs,
-        expiresAtMs: DELETION_FENCE_EXPIRES_AT_MS,
-      })
-      .where(and(eq(sessionLocks.sessionId, sessionId), eq(sessionLocks.ownerId, lock.ownerId)))
-      .run();
+    tx.run(
+      sql`UPDATE local_runtime_session_locks
+        SET owner_kind = ${SESSION_DELETION_OWNER_KIND},
+          acquired_at_ms = ${completedAtMs},
+          expires_at_ms = ${DELETION_FENCE_EXPIRES_AT_MS}
+        WHERE session_id = ${sessionId} AND owner_id = ${lock.ownerId}`,
+    );
     return;
   }
   const turnId = requireAcceptedTurnId(tx, sessionId);
-  const updated = tx
-    .update(turnIngress)
-    .set({ status: 'failed', completedAtMs })
-    .where(
-      and(
-        eq(turnIngress.sessionId, sessionId),
-        eq(turnIngress.turnId, turnId),
-        eq(turnIngress.status, 'accepted'),
-      ),
-    )
-    .run();
+  const updated = tx.run(
+    sql`UPDATE local_runtime_turn_ingress SET status = 'failed', completed_at_ms = ${completedAtMs}
+      WHERE session_id = ${sessionId} AND turn_id = ${turnId} AND status = 'accepted'`,
+  );
   const promoted = releaseOrPromoteDeletionFence(tx, {
     sessionId,
     leaseId: lock.ownerId,
@@ -924,10 +863,10 @@ function abandonSessionDeletionInTransaction(
   const lock = findSessionLock(tx, sessionId);
   const ownerKind = lock ? fencedOwnerKind(lock.ownerKind) : undefined;
   if (lock && ownerKind) {
-    tx.update(sessionLocks)
-      .set({ ownerKind })
-      .where(and(eq(sessionLocks.sessionId, sessionId), eq(sessionLocks.ownerId, lock.ownerId)))
-      .run();
+    tx.run(
+      sql`UPDATE local_runtime_session_locks SET owner_kind = ${ownerKind}
+        WHERE session_id = ${sessionId} AND owner_id = ${lock.ownerId}`,
+    );
   }
   return readSessionDeletionState(tx, sessionId);
 }
@@ -944,16 +883,17 @@ function readSessionDeletionState(
 }
 
 function findSessionLock(db: RepositoryDb, sessionId: string) {
-  return db.select().from(sessionLocks).where(eq(sessionLocks.sessionId, sessionId)).get();
+  return db.get<SessionLockRow>(
+    sql`SELECT ${SESSION_LOCK_COLUMNS} FROM local_runtime_session_locks WHERE session_id = ${sessionId}`,
+  );
 }
 
 function requireAcceptedTurnId(db: RepositoryDb, sessionId: string): string {
-  const accepted = db
-    .select({ turnId: turnIngress.turnId })
-    .from(turnIngress)
-    .where(and(eq(turnIngress.sessionId, sessionId), eq(turnIngress.status, 'accepted')))
-    .orderBy(desc(turnIngress.acceptedSequence))
-    .get();
+  const accepted = db.get<{ turnId: string }>(
+    sql`SELECT turn_id AS turnId FROM local_runtime_turn_ingress
+      WHERE session_id = ${sessionId} AND status = 'accepted'
+      ORDER BY accepted_sequence DESC LIMIT 1`,
+  );
   if (!accepted) throw new Error(`Session deletion active Turn is missing: ${sessionId}`);
   return accepted.turnId;
 }
@@ -979,11 +919,10 @@ function fencedOwnerKind(ownerKind: string): string | undefined {
 }
 
 function findAcceptedQueueTurn(db: QueueLookupDb, query: QueueAcceptanceQuery) {
-  const receipt = db
-    .select()
-    .from(turnIngress)
-    .where(and(eq(turnIngress.sessionId, query.sessionId), eq(turnIngress.claimId, query.claimId)))
-    .get();
+  const receipt = db.get<TurnIngressRow>(
+    sql`SELECT ${TURN_INGRESS_COLUMNS} FROM local_runtime_turn_ingress
+      WHERE session_id = ${query.sessionId} AND claim_id = ${query.claimId}`,
+  );
   if (
     receipt &&
     receipt.claimSource === query.source &&
@@ -1018,31 +957,22 @@ function withRecoveredTerminalFacts<T extends object>(
 }
 
 function settleInTransaction(tx: Transaction, input: SettleTurnInput, completedAtMs: number) {
-  const lock = tx
-    .select({ ownerId: sessionLocks.ownerId, ownerKind: sessionLocks.ownerKind })
-    .from(sessionLocks)
-    .where(eq(sessionLocks.sessionId, input.sessionId))
-    .get();
-  const accepted = tx
-    .select({ turnId: turnIngress.turnId })
-    .from(turnIngress)
-    .where(and(eq(turnIngress.sessionId, input.sessionId), eq(turnIngress.status, 'accepted')))
-    .orderBy(desc(turnIngress.acceptedSequence))
-    .get();
+  const lock = tx.get<{ ownerId: string; ownerKind: string }>(
+    sql`SELECT owner_id AS ownerId, owner_kind AS ownerKind
+      FROM local_runtime_session_locks WHERE session_id = ${input.sessionId}`,
+  );
+  const accepted = tx.get<{ turnId: string }>(
+    sql`SELECT turn_id AS turnId FROM local_runtime_turn_ingress
+      WHERE session_id = ${input.sessionId} AND status = 'accepted'
+      ORDER BY accepted_sequence DESC LIMIT 1`,
+  );
   if (!lock || lock.ownerId !== input.leaseId || accepted?.turnId !== input.turnId) {
     return { status: 'stale-owner' as const };
   }
-  const updated = tx
-    .update(turnIngress)
-    .set({ status: input.outcome, completedAtMs })
-    .where(
-      and(
-        eq(turnIngress.turnId, input.turnId),
-        eq(turnIngress.sessionId, input.sessionId),
-        eq(turnIngress.status, 'accepted'),
-      ),
-    )
-    .run();
+  const updated = tx.run(
+    sql`UPDATE local_runtime_turn_ingress SET status = ${input.outcome}, completed_at_ms = ${completedAtMs}
+      WHERE turn_id = ${input.turnId} AND session_id = ${input.sessionId} AND status = 'accepted'`,
+  );
   const released = releaseOrPromoteDeletionFence(tx, {
     sessionId: input.sessionId,
     leaseId: input.leaseId,
@@ -1056,32 +986,29 @@ function settleInTransaction(tx: Transaction, input: SettleTurnInput, completedA
 }
 
 function findDuplicate(tx: Transaction, input: AdmitTurnInput): AdmitTurnResult | undefined {
-  const byTurn = tx.select().from(turnIngress).where(eq(turnIngress.turnId, input.turnId)).get();
+  const byTurn = tx.get<TurnIngressRow>(
+    sql`SELECT ${TURN_INGRESS_COLUMNS} FROM local_runtime_turn_ingress
+      WHERE turn_id = ${input.turnId}`,
+  );
   if (byTurn) return classifyDuplicate(byTurn, input);
   const byClientRequest = input.clientRequestId
-    ? tx
-        .select()
-        .from(turnIngress)
-        .where(
-          and(
-            eq(turnIngress.sessionId, input.sessionId),
-            eq(turnIngress.clientRequestId, input.clientRequestId),
-          ),
-        )
-        .get()
+    ? tx.get<TurnIngressRow>(
+        sql`SELECT ${TURN_INGRESS_COLUMNS} FROM local_runtime_turn_ingress
+          WHERE session_id = ${input.sessionId} AND client_request_id = ${input.clientRequestId}`,
+      )
     : undefined;
   if (byClientRequest) return classifyDuplicate(byClientRequest, input);
   const claimId = input.queueIngress?.claimId;
   const byClaim = claimId
-    ? tx.select().from(turnIngress).where(eq(turnIngress.claimId, claimId)).get()
+    ? tx.get<TurnIngressRow>(
+        sql`SELECT ${TURN_INGRESS_COLUMNS} FROM local_runtime_turn_ingress
+          WHERE claim_id = ${claimId}`,
+      )
     : undefined;
   return byClaim ? classifyDuplicate(byClaim, input) : undefined;
 }
 
-function classifyDuplicate(
-  receipt: typeof turnIngress.$inferSelect,
-  input: AdmitTurnInput,
-): AdmitTurnResult {
+function classifyDuplicate(receipt: TurnIngressRow, input: AdmitTurnInput): AdmitTurnResult {
   const exact =
     receipt.sessionId === input.sessionId &&
     storedBusyReason(receipt.busyReason) === input.busyReason &&
@@ -1103,54 +1030,47 @@ function insertAdmission(
   lease: { readonly leaseId: string; readonly nowMs: number; readonly leaseMs: number },
 ): AdmitTurnResult {
   const { leaseId, nowMs, leaseMs } = lease;
-  tx.insert(sessionLocks)
-    .values({
-      sessionId: input.sessionId,
-      ownerId: leaseId,
-      ownerKind: input.busyReason,
-      acquiredAtMs: nowMs,
-      expiresAtMs: nowMs + leaseMs,
-    })
-    .run();
-  const sequence = tx
-    .insert(turnIngressSequences)
-    .values({ turnId: input.turnId })
-    .returning({ value: turnIngressSequences.sequence })
-    .get().value;
-  tx.insert(turnIngress)
-    .values({
-      turnId: input.turnId,
-      sessionId: input.sessionId,
-      busyReason: input.busyReason,
-      ...(input.clientRequestId ? { clientRequestId: input.clientRequestId } : {}),
-      ...(input.queueIngress
-        ? {
-            claimId: input.queueIngress.claimId,
-            claimSource: input.queueIngress.provenance.source,
-            queueItemIdsJson: JSON.stringify([input.queueIngress.itemId]),
-          }
-        : {}),
-      inputJson: '{}',
-      status: 'accepted',
-      acceptedAtMs: nowMs,
-      acceptedSequence: sequence,
-      inputDigest: input.inputDigest,
-      inputMetadataJson: JSON.stringify({
-        ...input.inputMetadata,
-        ...(input.foreground ? { foreground: true } : {}),
-        ...(input.consumeQueuePause ? { consumeQueuePause: true } : {}),
-      }),
-    })
-    .run();
+  tx.run(
+    sql`INSERT INTO local_runtime_session_locks
+        (session_id, owner_id, owner_kind, acquired_at_ms, expires_at_ms)
+      VALUES (${input.sessionId}, ${leaseId}, ${input.busyReason}, ${nowMs}, ${nowMs + leaseMs})`,
+  );
+  const sequence = tx.get<{ value: number }>(
+    sql`INSERT INTO local_runtime_turn_ingress_sequences (turn_id)
+      VALUES (${input.turnId})
+      RETURNING sequence AS value`,
+  )!.value;
+  tx.run(
+    sql`INSERT INTO local_runtime_turn_ingress (
+        turn_id, session_id, source, client_request_id, claim_id, claim_source,
+        queue_item_ids_json, input_json, status, accepted_at_ms, accepted_sequence,
+        input_digest, input_metadata_json
+      ) VALUES (
+        ${input.turnId},
+        ${input.sessionId},
+        ${input.busyReason},
+        ${input.clientRequestId ? input.clientRequestId : null},
+        ${input.queueIngress ? input.queueIngress.claimId : null},
+        ${input.queueIngress ? input.queueIngress.provenance.source : null},
+        ${input.queueIngress ? JSON.stringify([input.queueIngress.itemId]) : null},
+        '{}',
+        'accepted',
+        ${nowMs},
+        ${sequence},
+        ${input.inputDigest},
+        ${JSON.stringify({
+          ...input.inputMetadata,
+          ...(input.foreground ? { foreground: true } : {}),
+          ...(input.consumeQueuePause ? { consumeQueuePause: true } : {}),
+        })}
+      )`,
+  );
   if (input.clientRequestId) {
-    tx.insert(turnIngressClientRequests)
-      .values({
-        sessionId: input.sessionId,
-        clientRequestId: input.clientRequestId,
-        turnId: input.turnId,
-        ordinal: 0,
-      })
-      .run();
+    tx.run(
+      sql`INSERT INTO local_runtime_turn_ingress_client_requests
+          (session_id, client_request_id, turn_id, ordinal)
+        VALUES (${input.sessionId}, ${input.clientRequestId}, ${input.turnId}, 0)`,
+    );
     insertReceiptAliases(tx, input);
   }
   return { status: 'accepted', leaseId, acceptedSequence: sequence, acceptedAtMs: nowMs };

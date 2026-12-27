@@ -262,12 +262,6 @@ async function runLoop(
 				return;
 			}
 
-			// PTC programs the model emitted inside its reasoning trace (a fenced
-			// block in a thinking block) become real tool calls on the message.
-			for (const call of (await config.syntheticToolCalls?.(message)) ?? []) {
-				message.content.push(call);
-			}
-
 			// Check for tool calls
 			const toolCalls = message.content.filter((c) => c.type === "toolCall");
 
@@ -430,7 +424,10 @@ async function streamAssistantResponse(
 
 			case "done":
 			case "error": {
-				const finalMessage = normalizeUnexpectedToolCall(await response.result(), config);
+				const finalMessage = applySyntheticToolCalls(
+					normalizeUnexpectedToolCall(await response.result(), config),
+					config,
+				);
 				if (addedPartial) {
 					context.messages[context.messages.length - 1] = finalMessage;
 				} else {
@@ -445,7 +442,10 @@ async function streamAssistantResponse(
 		}
 	}
 
-	const finalMessage = normalizeUnexpectedToolCall(await response.result(), config);
+	const finalMessage = applySyntheticToolCalls(
+		normalizeUnexpectedToolCall(await response.result(), config),
+		config,
+	);
 	if (addedPartial) {
 		context.messages[context.messages.length - 1] = finalMessage;
 	} else {
@@ -454,6 +454,24 @@ async function streamAssistantResponse(
 	}
 	await emit({ type: "message_end", message: finalMessage });
 	return finalMessage;
+}
+
+/**
+ * A fenced PTC block the model emitted inside its reasoning trace or response
+ * becomes a real run_code call before the assistant message closes, so the
+ * event bridge sees the tool call while the message is still active.
+ */
+function applySyntheticToolCalls(
+	message: AssistantMessage,
+	config: AgentLoopConfig,
+): AssistantMessage {
+	if (message.stopReason === "error" || message.stopReason === "aborted") {
+		return message;
+	}
+	for (const call of config.syntheticToolCalls?.(message) ?? []) {
+		message.content.push(call);
+	}
+	return message;
 }
 
 function normalizeUnexpectedToolCall(

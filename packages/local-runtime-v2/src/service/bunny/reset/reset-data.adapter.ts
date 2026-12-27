@@ -8,8 +8,8 @@ import {
   clearBunnyFirstUses,
   type BunnyStore,
 } from '../../../infra/db/bunny-store.js';
-import { bunnyMemoryCursors, bunnySettings } from '../../../infra/db/schema/bunny-store.js';
 import { restoreBunnyStore } from '../../../infra/db/bunny-store-restore.js';
+import { sql } from '../../../infra/db/sql.js';
 import {
   createAgentRoutines,
   type AgentRoutineRows,
@@ -144,9 +144,9 @@ export function createBunnyResetData(
       const spaces = system.artifactCatalog.library.summary().spaces;
       ownedSpaceIds = spaces.map((space) => space.id);
       const settings = bunny
-        .select()
-        .from(bunnySettings)
-        .all()
+        .all<{ key: string; valueJson: string }>(
+          sql`SELECT key, value_json AS valueJson FROM bunny_settings`,
+        )
         .filter((row) => row.key.startsWith(BUNNY_SETTING_PREFIX));
       const assetMarks = library.imports(ownedSpaceIds);
       return {
@@ -173,7 +173,10 @@ export function createBunnyResetData(
           runs: routineRows.runs,
           assetMarks,
           mediaDescriptions: mediaDescriptions.snapshot(),
-          memoryCursors: bunny.select().from(bunnyMemoryCursors).all(),
+          memoryCursors: bunny.all(
+            sql`SELECT session_id AS sessionId, through_row_id AS throughRowId, updated_at_ms AS updatedAtMs
+              FROM local_runtime_bunny_memory_cursors`,
+          ),
           settings,
           ...Object.fromEntries(owners.map((owner) => [owner.name, owner.snapshot()])),
         },
@@ -212,7 +215,7 @@ export function createBunnyResetData(
         // Deleting the task rows is what unlinks the task Sessions from Bunny: they stay
         // unarchived and read as Sessions an ordinary Agent created. Events cascade.
         bunnyTasks.clear(tx);
-        tx.delete(bunnyMemoryCursors).run();
+        tx.run(sql`DELETE FROM local_runtime_bunny_memory_cursors`);
         library.clear(tx, ownedSpaceIds);
         // The other settings (permission mode, task model) survive a reset; introductions start over.
         clearBunnyFirstUses(tx);

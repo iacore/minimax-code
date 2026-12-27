@@ -1,9 +1,5 @@
-
-
-import { and, desc, eq, isNull, isNotNull, lt, or, sql, type SQL } from 'drizzle-orm';
-
 import type { AppDb } from '../../../infra/db/client.js';
-import { cronDefinitions } from '../../../infra/db/schema/cron.js';
+import { sql, type SqlFragment } from '../../../infra/db/sql.js';
 import { CronRepositoryError } from '../errors.js';
 import {
   type CronDefinitionPatch,
@@ -14,6 +10,38 @@ import {
   type NewCronDefinitionRecord,
 } from '../contracts.js';
 import { sequentialUuid } from '@mavis/shared/sequential-id';
+
+interface CronDefinitionRow {
+  readonly cronId: string;
+  readonly schedulerId: string;
+  readonly agentName: string;
+  readonly name: string;
+  readonly prompt: string;
+  readonly targetSessionId: string | null;
+  readonly revision: number;
+  readonly deletedAtMs: number | null;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+  readonly project: string | null;
+  readonly model: string | null;
+  readonly sessionTargetMode: string;
+}
+
+const DEFINITION_COLUMNS = sql.literal(`
+  cron_id AS cronId,
+  scheduler_id AS schedulerId,
+  agent_name AS agentName,
+  name AS name,
+  prompt AS prompt,
+  target_session_id AS targetSessionId,
+  revision AS revision,
+  deleted_at_ms AS deletedAtMs,
+  created_at_ms AS createdAtMs,
+  updated_at_ms AS updatedAtMs,
+  project AS project,
+  model AS model,
+  session_target_mode AS sessionTargetMode
+`);
 
 export class SqliteCronDefinitionRepository implements CronDefinitionRepository {
   constructor(
@@ -30,24 +58,15 @@ export class SqliteCronDefinitionRepository implements CronDefinitionRepository 
     const storedTarget = toStoredSessionTarget(input.sessionTarget);
     timestamp(input.createdAtMs, 'createdAtMs');
     try {
-      this.db
-        .insert(cronDefinitions)
-        .values({
-          cronId,
-          schedulerId,
-          agentName,
-          name,
-          prompt,
-          sessionTargetMode: storedTarget.mode,
-          targetSessionId: storedTarget.sessionId,
-          project: optionalText(input.project),
-          model: optionalText(input.model),
-          revision: 0,
-          deletedAtMs: null,
-          createdAtMs: input.createdAtMs,
-          updatedAtMs: input.createdAtMs,
-        })
-        .run();
+      this.db.run(sql`
+        INSERT INTO local_runtime_v2_cron_definitions
+          (cron_id, scheduler_id, agent_name, name, prompt, session_target_mode,
+           target_session_id, project, model, revision, deleted_at_ms, created_at_ms, updated_at_ms)
+        VALUES
+          (${cronId}, ${schedulerId}, ${agentName}, ${name}, ${prompt}, ${storedTarget.mode},
+           ${storedTarget.sessionId}, ${optionalText(input.project)}, ${optionalText(input.model)},
+           0, NULL, ${input.createdAtMs}, ${input.createdAtMs})
+      `);
     } catch (error) {
       if (sqliteConstraint(error)) {
         throw new CronRepositoryError('CRON_CONFLICT', 'Cron definition identity already exists');
@@ -59,59 +78,58 @@ export class SqliteCronDefinitionRepository implements CronDefinitionRepository 
 
   get(cronId: string, includeDeleted = false): CronDefinitionRecord | undefined {
     text(cronId, 'cronId');
-    const row = this.db
-      .select()
-      .from(cronDefinitions)
-      .where(
-        includeDeleted
-          ? eq(cronDefinitions.cronId, cronId)
-          : and(eq(cronDefinitions.cronId, cronId), isNull(cronDefinitions.deletedAtMs)),
-      )
-      .get();
+    const where = includeDeleted
+      ? sql`cron_id = ${cronId}`
+      : sql`cron_id = ${cronId} AND deleted_at_ms IS NULL`;
+    const row = this.db.get<CronDefinitionRow>(
+      sql`
+        SELECT ${DEFINITION_COLUMNS}
+        FROM local_runtime_v2_cron_definitions
+        WHERE ${where}
+      `,
+    );
     return row ? mapDefinition(row) : undefined;
   }
 
   getBySchedulerId(schedulerId: string, includeDeleted = false): CronDefinitionRecord | undefined {
     text(schedulerId, 'schedulerId');
-    const row = this.db
-      .select()
-      .from(cronDefinitions)
-      .where(
-        includeDeleted
-          ? eq(cronDefinitions.schedulerId, schedulerId)
-          : and(eq(cronDefinitions.schedulerId, schedulerId), isNull(cronDefinitions.deletedAtMs)),
-      )
-      .get();
+    const where = includeDeleted
+      ? sql`scheduler_id = ${schedulerId}`
+      : sql`scheduler_id = ${schedulerId} AND deleted_at_ms IS NULL`;
+    const row = this.db.get<CronDefinitionRow>(
+      sql`
+        SELECT ${DEFINITION_COLUMNS}
+        FROM local_runtime_v2_cron_definitions
+        WHERE ${where}
+      `,
+    );
     return row ? mapDefinition(row) : undefined;
   }
 
   listPage(query: CronDefinitionPageQuery): CronDefinitionRecord[] {
     if (!Number.isSafeInteger(query.take) || query.take <= 0) invalid('take is invalid');
-    const filters: SQL[] = [];
-    if (!query.includeDeleted) filters.push(isNull(cronDefinitions.deletedAtMs));
+    const filters: SqlFragment[] = [];
+    if (!query.includeDeleted) filters.push(sql`deleted_at_ms IS NULL`);
     if (query.agentName !== undefined) {
-      filters.push(eq(cronDefinitions.agentName, text(query.agentName, 'agentName')));
+      filters.push(sql`agent_name = ${text(query.agentName, 'agentName')}`);
     }
     if (query.before) {
       timestamp(query.before.createdAtMs, 'before.createdAtMs');
       text(query.before.cronId, 'before.cronId');
       filters.push(
-        or(
-          lt(cronDefinitions.createdAtMs, query.before.createdAtMs),
-          and(
-            eq(cronDefinitions.createdAtMs, query.before.createdAtMs),
-            lt(cronDefinitions.cronId, query.before.cronId),
-          ),
-        ) as SQL,
+        sql`(created_at_ms < ${query.before.createdAtMs} OR (created_at_ms = ${query.before.createdAtMs} AND cron_id < ${query.before.cronId}))`,
       );
     }
     return this.db
-      .select()
-      .from(cronDefinitions)
-      .where(and(...filters))
-      .orderBy(desc(cronDefinitions.createdAtMs), desc(cronDefinitions.cronId))
-      .limit(query.take)
-      .all()
+      .all<CronDefinitionRow>(
+        sql`
+          SELECT ${DEFINITION_COLUMNS}
+          FROM local_runtime_v2_cron_definitions
+          WHERE ${sql.and(filters)}
+          ORDER BY created_at_ms DESC, cron_id DESC
+          LIMIT ${query.take}
+        `,
+      )
       .map(mapDefinition);
   }
 
@@ -124,19 +142,24 @@ export class SqliteCronDefinitionRepository implements CronDefinitionRepository 
     const current = this.requireExpected(cronId, expectedRevision);
     timestamp(nowMs, 'nowMs');
     if (isEmptyDefinitionPatch(patch)) return current;
+    const values = definitionUpdateValues(current, patch, nowMs);
     let result: unknown;
     try {
-      result = this.db
-        .update(cronDefinitions)
-        .set(definitionUpdateValues(current, patch, nowMs))
-        .where(
-          and(
-            eq(cronDefinitions.cronId, cronId),
-            eq(cronDefinitions.revision, expectedRevision),
-            isNull(cronDefinitions.deletedAtMs),
-          ),
-        )
-        .run();
+      result = this.db.run(sql`
+        UPDATE local_runtime_v2_cron_definitions
+        SET
+          name = ${values.name},
+          prompt = ${values.prompt},
+          session_target_mode = ${values.sessionTargetMode},
+          target_session_id = ${values.targetSessionId},
+          model = ${values.model},
+          project = ${values.project},
+          revision = revision + 1,
+          updated_at_ms = ${values.updatedAtMs}
+        WHERE cron_id = ${cronId}
+          AND revision = ${expectedRevision}
+          AND deleted_at_ms IS NULL
+      `);
     } catch (error) {
       throwDefinitionWriteError(error);
     }
@@ -148,22 +171,14 @@ export class SqliteCronDefinitionRepository implements CronDefinitionRepository 
     const activeCronId = text(cronId, 'cronId');
     const targetSessionId = text(sessionId, 'sessionId');
     timestamp(nowMs, 'nowMs');
-    const result = this.db
-      .update(cronDefinitions)
-      .set({
-        targetSessionId,
-        revision: sql`${cronDefinitions.revision} + 1`,
-        updatedAtMs: nowMs,
-      })
-      .where(
-        and(
-          eq(cronDefinitions.cronId, activeCronId),
-          eq(cronDefinitions.sessionTargetMode, 'sessionId'),
-          isNull(cronDefinitions.targetSessionId),
-          isNull(cronDefinitions.deletedAtMs),
-        ),
-      )
-      .run();
+    const result = this.db.run(sql`
+      UPDATE local_runtime_v2_cron_definitions
+      SET target_session_id = ${targetSessionId}, revision = revision + 1, updated_at_ms = ${nowMs}
+      WHERE cron_id = ${activeCronId}
+        AND session_target_mode = 'sessionId'
+        AND target_session_id IS NULL
+        AND deleted_at_ms IS NULL
+    `);
     if (changes(result) === 1) return this.require(activeCronId);
     const current = this.get(activeCronId);
     if (!current) throw new CronRepositoryError('CRON_NOT_FOUND', 'Cron definition not found');
@@ -174,21 +189,13 @@ export class SqliteCronDefinitionRepository implements CronDefinitionRepository 
   tombstone(cronId: string, expectedRevision: number, nowMs: number): CronDefinitionRecord {
     this.requireExpected(cronId, expectedRevision);
     timestamp(nowMs, 'nowMs');
-    const result = this.db
-      .update(cronDefinitions)
-      .set({
-        deletedAtMs: nowMs,
-        revision: sql`${cronDefinitions.revision} + 1`,
-        updatedAtMs: nowMs,
-      })
-      .where(
-        and(
-          eq(cronDefinitions.cronId, cronId),
-          eq(cronDefinitions.revision, expectedRevision),
-          isNull(cronDefinitions.deletedAtMs),
-        ),
-      )
-      .run();
+    const result = this.db.run(sql`
+      UPDATE local_runtime_v2_cron_definitions
+      SET deleted_at_ms = ${nowMs}, revision = revision + 1, updated_at_ms = ${nowMs}
+      WHERE cron_id = ${cronId}
+        AND revision = ${expectedRevision}
+        AND deleted_at_ms IS NULL
+    `);
     this.assertChanged(result, cronId, expectedRevision);
     return this.require(cronId, true);
   }
@@ -196,7 +203,7 @@ export class SqliteCronDefinitionRepository implements CronDefinitionRepository 
   hardDelete(cronId: string): boolean {
     text(cronId, 'cronId');
     return (
-      changes(this.db.delete(cronDefinitions).where(eq(cronDefinitions.cronId, cronId)).run()) === 1
+      changes(this.db.run(sql`DELETE FROM local_runtime_v2_cron_definitions WHERE cron_id = ${cronId}`)) === 1
     );
   }
 
@@ -249,7 +256,6 @@ function definitionUpdateValues(
     targetSessionId: storedTarget.sessionId,
     model: patch.model === undefined ? current.model : optionalText(patch.model),
     project: patch.project === undefined ? current.project : optionalText(patch.project),
-    revision: sql`${cronDefinitions.revision} + 1`,
     updatedAtMs: nowMs,
   };
 }
@@ -283,8 +289,7 @@ function toStoredSessionTarget(target: CronSessionTarget): StoredSessionTarget {
   };
 }
 
-function mapDefinition(value: unknown): CronDefinitionRecord {
-  const row = value as typeof cronDefinitions.$inferSelect;
+function mapDefinition(row: CronDefinitionRow): CronDefinitionRecord {
   return {
     cronId: row.cronId,
     schedulerId: row.schedulerId,
@@ -340,21 +345,37 @@ export function changes(value: unknown): number {
 }
 
 function sqliteConstraint(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
+  if (typeof error !== 'object' || error === null) return false;
+  if (
     'code' in error &&
-    typeof error.code === 'string' &&
-    error.code.startsWith('SQLITE_CONSTRAINT')
+    typeof (error as { code: unknown }).code === 'string' &&
+    (error as { code: string }).code.startsWith('SQLITE_CONSTRAINT')
+  ) {
+    return true;
+  }
+  const reason = 'reason' in error ? (error as { reason?: unknown }).reason : undefined;
+  if (typeof reason !== 'object' || reason === null) return false;
+  const tag = '_tag' in reason ? (reason as { _tag?: unknown })._tag : undefined;
+  if (tag === 'ConstraintError' || tag === 'UniqueViolation') return true;
+  const cause = 'cause' in reason ? (reason as { cause?: unknown }).cause : undefined;
+  return (
+    typeof cause === 'object' &&
+    cause !== null &&
+    'code' in cause &&
+    typeof (cause as { code: unknown }).code === 'string' &&
+    (cause as { code: string }).code.startsWith('SQLITE_CONSTRAINT')
   );
 }
 
 /** Existing targets include paused definitions; deleted definitions no longer classify a session. */
 export function listCronTargetSessionIds(db: AppDb): string[] {
   return db
-    .select({ id: cronDefinitions.targetSessionId })
-    .from(cronDefinitions)
-    .where(and(isNull(cronDefinitions.deletedAtMs), isNotNull(cronDefinitions.targetSessionId)))
-    .all()
-    .map((row) => row.id!);
+    .all<{ id: string }>(
+      sql`
+        SELECT target_session_id AS id
+        FROM local_runtime_v2_cron_definitions
+        WHERE deleted_at_ms IS NULL AND target_session_id IS NOT NULL
+      `,
+    )
+    .map((row) => row.id);
 }

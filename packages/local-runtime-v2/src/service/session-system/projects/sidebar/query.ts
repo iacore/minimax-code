@@ -1,11 +1,9 @@
 import { listInternalDefaultRootIds } from '../../shared/internal-default-roots.js';
 import { projectListActivityExpression } from '../repo/activity.js';
-import { and, asc, desc, eq, getTableColumns, gt, inArray, lte, sql } from 'drizzle-orm';
 import type { AppDb } from '../../../../infra/db/client.js';
+import { sql, type SqlFragment } from '../../../../infra/db/sql.js';
 import { projectListPositionExpression } from '../../shared/project-list-position.js';
-import { sessions as s } from '../../../../infra/db/schema/sessions.js';
-import { projects as p } from '../../../../infra/db/schema/projects.js';
-import { decodeSessionRow } from '../../sessions/repo/codec.js';
+import { decodeSessionRow, type SessionStorageRow } from '../../sessions/repo/codec.js';
 import {
   SidebarQueryError,
   type SidebarEntry,
@@ -29,6 +27,116 @@ import {
   tupleAfter,
   TRUSTED_IM_MARKER,
 } from './predicate.js';
+
+const PROJECT_COLUMNS = sql.literal(`
+  project_id AS projectId,
+  project_kind AS projectKind,
+  workspace_dir AS workspaceDir,
+  pinned AS pinned,
+  hidden AS hidden,
+  order_index AS orderIndex,
+  recent_at_ms AS recentAtMs,
+  session_count AS sessionCount,
+  extra_data_json AS extraDataJson,
+  created_at_ms AS createdAtMs,
+  updated_at_ms AS updatedAtMs,
+  display_name AS displayName,
+  listed_at_ms AS listedAtMs
+`);
+const SESSION_COLUMNS = sql.literal(`
+  local_runtime_sessions.session_id AS sessionId,
+  local_runtime_sessions.record_json AS recordJson,
+  local_runtime_sessions.updated_at_ms AS updatedAtMs,
+  local_runtime_sessions.columnar_version AS columnarVersion,
+  local_runtime_sessions.agent_name AS agentName,
+  local_runtime_sessions.runtime AS runtime,
+  local_runtime_sessions.session_type AS sessionType,
+  local_runtime_sessions.status AS status,
+  local_runtime_sessions.archived AS archived,
+  local_runtime_sessions.visibility AS visibility,
+  local_runtime_sessions.session_kind AS sessionKind,
+  local_runtime_sessions.purpose AS purpose,
+  local_runtime_sessions.purpose_kind AS purposeKind,
+  local_runtime_sessions.origin_cron_id AS originCronId,
+  local_runtime_sessions.parent_session_id AS parentSessionId,
+  local_runtime_sessions.workspace_dir AS workspaceDir,
+  local_runtime_sessions.project_workspace_dir AS projectWorkspaceDir,
+  local_runtime_sessions.is_default_workspace AS isDefaultWorkspace,
+  local_runtime_sessions.title AS title,
+  local_runtime_sessions.created_at_ms AS createdAtMs,
+  local_runtime_sessions.error_message AS errorMessage,
+  local_runtime_sessions.error_code AS errorCode,
+  local_runtime_sessions.extra_data_json AS extraDataJson,
+  local_runtime_sessions.project_id AS projectId,
+  local_runtime_sessions.history_relative_dir AS historyRelativeDir
+`);
+
+interface ProjectColumnsRow {
+  readonly projectId: number;
+  readonly projectKind: string;
+  readonly workspaceDir: string | null;
+  readonly pinned: number;
+  readonly hidden: number;
+  readonly orderIndex: number;
+  readonly recentAtMs: number | null;
+  readonly sessionCount: number;
+  readonly extraDataJson: string;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+  readonly displayName: string | null;
+  readonly listedAtMs: number | null;
+  readonly latestActivityAtMs: number;
+}
+interface SidebarExtraProjectRow extends ProjectColumnsRow {
+  readonly matchedCount: number;
+}
+interface SidebarProjectRow extends SidebarExtraProjectRow {
+  readonly listPosition: number;
+}
+interface SidebarSessionProject {
+  readonly projectId: number;
+  readonly projectKind: string;
+}
+interface SidebarSessionJoinRow extends SessionStorageRow {
+  readonly projectProjectId: number;
+  readonly projectProjectKind: string;
+  readonly done: unknown;
+}
+interface SidebarPreviewRow extends SidebarSessionJoinRow {
+  readonly rank: number;
+}
+interface SidebarSessionRow {
+  readonly record: SessionStorageRow;
+  readonly project: SidebarSessionProject;
+  readonly done: unknown;
+}
+
+function projectFromRow(row: ProjectColumnsRow) {
+  return {
+    projectId: row.projectId,
+    projectKind: row.projectKind,
+    workspaceDir: row.workspaceDir,
+    pinned: row.pinned,
+    hidden: row.hidden,
+    orderIndex: row.orderIndex,
+    recentAtMs: row.recentAtMs,
+    latestActivityAtMs: row.latestActivityAtMs,
+    sessionCount: row.sessionCount,
+    extraDataJson: row.extraDataJson,
+    createdAtMs: row.createdAtMs,
+    updatedAtMs: row.updatedAtMs,
+    displayName: row.displayName,
+    listedAtMs: row.listedAtMs,
+  };
+}
+
+function sessionJoinFromRow(row: SidebarSessionJoinRow): SidebarSessionRow {
+  return {
+    record: row,
+    project: { projectId: row.projectProjectId, projectKind: row.projectProjectKind },
+    done: row.done,
+  };
+}
 
 export class SidebarQueryService {
   constructor(
@@ -59,79 +167,81 @@ export class SidebarQueryService {
     const sessionLimit = pageLimit(input.sessionLimit, 6);
     const last = readCursor(input.cursor, q, 'projects');
     return this.db.transaction((tx) => {
-      const count = tx.$count(s, and(eq(s.projectId, p.projectId), sidebarPredicate(q)));
+      const count = sql`(SELECT count(*) FROM local_runtime_sessions
+        WHERE local_runtime_sessions.project_id = local_runtime_projects.project_id
+          AND ${sidebarPredicate(q)})`;
       // Preview/count still exclude pinned sessions through sidebarPredicate.
       const isListedProject = listedProjectPredicate(tx, {
         internalRootIds: q.internalRootIds,
         query: q,
       });
-      const counts = tx
-        .select({ projectId: s.projectId, total: sql<number>`count(*)`.as('total') })
-        .from(s)
-        .innerJoin(p, eq(p.projectId, s.projectId))
-        .where(sidebarPredicate(q))
-        .groupBy(s.projectId)
-        .as('sidebar_project_counts');
-      const rows = tx
-        .select({
-          project: { ...getTableColumns(p), latestActivityAtMs: projectListActivityExpression },
-          matchedCount: sql<number>`coalesce(${counts.total}, 0)`,
-          // The cursor carries the same position the page is ordered by.
-          listPosition: projectListPositionExpression,
-        })
-        .from(p)
-        .leftJoin(counts, eq(counts.projectId, p.projectId))
-        .where(
-          and(
-            sidebarProjectPredicate(q),
-            hasFilters ? gt(counts.total, 0) : isListedProject,
-            tupleAfter(
-              [
-                sql`${p.pinned}`,
-                sql`${p.orderIndex}`,
-                projectListPositionExpression,
-                sql`${p.projectId}`,
-              ],
-              last,
-              [true, false, true, false],
-            ),
-          ),
-        )
-        // A stable position, not activity: adding, moving or running tasks keeps the list in place.
-        .orderBy(
-          desc(p.pinned),
-          asc(p.orderIndex),
-          desc(projectListPositionExpression),
-          asc(p.projectId),
-        )
-        .limit(limit + 1)
-        .all();
+      const projectConditions: (SqlFragment | undefined)[] = [
+        sidebarProjectPredicate(q),
+        hasFilters ? sql`sidebar_project_counts.total > 0` : isListedProject,
+        tupleAfter(
+          [
+            sql`local_runtime_projects.pinned`,
+            sql`local_runtime_projects.order_index`,
+            projectListPositionExpression,
+            sql`local_runtime_projects.project_id`,
+          ],
+          last,
+          [true, false, true, false],
+        ),
+      ];
+      const rows = tx.all<SidebarProjectRow>(sql`
+        SELECT ${PROJECT_COLUMNS},
+          ${projectListActivityExpression} AS latestActivityAtMs,
+          coalesce(sidebar_project_counts.total, 0) AS matchedCount,
+          ${projectListPositionExpression} AS listPosition
+        FROM local_runtime_projects
+        LEFT JOIN (
+          SELECT local_runtime_sessions.project_id AS projectId, count(*) AS total
+          FROM local_runtime_sessions
+          INNER JOIN local_runtime_projects
+            ON local_runtime_projects.project_id = local_runtime_sessions.project_id
+          WHERE ${sidebarPredicate(q)}
+          GROUP BY local_runtime_sessions.project_id
+        ) AS sidebar_project_counts
+          ON sidebar_project_counts.projectId = local_runtime_projects.project_id
+        WHERE ${sql.and(projectConditions.filter((condition): condition is SqlFragment => condition !== undefined))}
+        ORDER BY local_runtime_projects.pinned DESC,
+          local_runtime_projects.order_index ASC,
+          ${projectListPositionExpression} DESC,
+          local_runtime_projects.project_id ASC
+        LIMIT ${limit + 1}
+      `);
       const page = rows.slice(0, limit);
       // Resolve selection by session ID, not by the current project page. Only the
       // first page may carry an extra group; later pages retain ordinary boundaries.
-      const activeRow = input.activeSessionId
-        ? tx
-            .select({ record: s, project: p, done: isDone })
-            .from(s)
-            .innerJoin(p, eq(s.projectId, p.projectId))
-            .where(and(eq(s.sessionId, input.activeSessionId), sidebarPredicate(q)))
-            .get()
+      const activeRowRaw = input.activeSessionId
+        ? tx.get<SidebarSessionJoinRow>(sql`
+            SELECT ${SESSION_COLUMNS},
+              local_runtime_projects.project_id AS projectProjectId,
+              local_runtime_projects.project_kind AS projectProjectKind,
+              ${isDone} AS done
+            FROM local_runtime_sessions
+            INNER JOIN local_runtime_projects
+              ON local_runtime_projects.project_id = local_runtime_sessions.project_id
+            WHERE local_runtime_sessions.session_id = ${input.activeSessionId}
+              AND ${sidebarPredicate(q)}
+          `)
         : undefined;
+      const activeRow = activeRowRaw ? sessionJoinFromRow(activeRowRaw) : undefined;
       const selectedProject = (() => {
         if (
           last ||
           !activeRow ||
-          page.some((row) => row.project.projectId === activeRow.project.projectId)
+          page.some((row) => row.projectId === activeRow.project.projectId)
         )
           return undefined;
-        return tx
-          .select({
-            project: { ...getTableColumns(p), latestActivityAtMs: projectListActivityExpression },
-            matchedCount: count,
-          })
-          .from(p)
-          .where(eq(p.projectId, activeRow.project.projectId))
-          .get();
+        return tx.get<SidebarExtraProjectRow>(sql`
+          SELECT ${PROJECT_COLUMNS},
+            ${projectListActivityExpression} AS latestActivityAtMs,
+            ${count} AS matchedCount
+          FROM local_runtime_projects
+          WHERE local_runtime_projects.project_id = ${activeRow.project.projectId}
+        `);
       })();
       // The sidebar renders the default ("no project") bucket as its own section,
       // so the first page always carries it when it is listed. Like the selected
@@ -140,70 +250,73 @@ export class SidebarQueryService {
       const defaultProject = (() => {
         if (
           last ||
-          page.some((row) => row.project.projectKind === 'default') ||
-          selectedProject?.project.projectKind === 'default'
+          page.some((row) => row.projectKind === 'default') ||
+          selectedProject?.projectKind === 'default'
         )
           return undefined;
-        return tx
-          .select({
-            project: { ...getTableColumns(p), latestActivityAtMs: projectListActivityExpression },
-            matchedCount: count,
-          })
-          .from(p)
-          .where(
-            and(
-              eq(p.projectKind, 'default'),
-              sidebarProjectPredicate(q),
-              hasFilters ? gt(count, 0) : isListedProject,
-            ),
-          )
-          .get();
+        const conditions: SqlFragment[] = [
+          sql`local_runtime_projects.project_kind = 'default'`,
+          sidebarProjectPredicate(q),
+          hasFilters ? sql`${count} > 0` : isListedProject,
+        ];
+        return tx.get<SidebarExtraProjectRow>(sql`
+          SELECT ${PROJECT_COLUMNS},
+            ${projectListActivityExpression} AS latestActivityAtMs,
+            ${count} AS matchedCount
+          FROM local_runtime_projects
+          WHERE ${sql.and(conditions)}
+        `);
       })();
       const extraRows = [defaultProject, selectedProject].filter(
         (row): row is NonNullable<typeof row> => row !== undefined,
       );
-      const ids = [...page, ...extraRows].map((r) => r.project.projectId);
+      const ids = [...page, ...extraRows].map((r) => r.projectId);
       const previews = new Map<number, SidebarEntry[]>();
       if (ids.length) {
-        const ranked = tx.$with('sidebar_ranked').as(
-          tx
-            .select({
-              id: s.sessionId,
-              rank: sql<number>`row_number() OVER (PARTITION BY ${s.projectId} ORDER BY ${s.updatedAtMs} DESC, ${s.createdAtMs} DESC, ${s.sessionId} ASC)`.as(
-                'preview_rank',
-              ),
-            })
-            .from(s)
-            .innerJoin(p, eq(s.projectId, p.projectId))
-            .where(and(inArray(s.projectId, ids), sidebarPredicate(q))),
-        );
-        const entries = tx
-          .with(ranked)
-          .select({ record: s, project: p, done: isDone, rank: ranked.rank })
-          .from(ranked)
-          .innerJoin(s, eq(s.sessionId, ranked.id))
-          .innerJoin(p, eq(p.projectId, s.projectId))
-          .where(lte(ranked.rank, sessionLimit + 1))
-          .orderBy(asc(ranked.rank))
-          .all();
+        const entries = tx.all<SidebarPreviewRow>(sql`
+          WITH sidebar_ranked AS (
+            SELECT local_runtime_sessions.session_id AS id,
+              row_number() OVER (
+                PARTITION BY local_runtime_sessions.project_id
+                ORDER BY local_runtime_sessions.updated_at_ms DESC,
+                  local_runtime_sessions.created_at_ms DESC,
+                  local_runtime_sessions.session_id ASC
+              ) AS rank
+            FROM local_runtime_sessions
+            INNER JOIN local_runtime_projects
+              ON local_runtime_projects.project_id = local_runtime_sessions.project_id
+            WHERE ${sql.in('local_runtime_sessions.project_id', ids)}
+              AND ${sidebarPredicate(q)}
+          )
+          SELECT ${SESSION_COLUMNS},
+            local_runtime_projects.project_id AS projectProjectId,
+            local_runtime_projects.project_kind AS projectProjectKind,
+            ${isDone} AS done,
+            sidebar_ranked.rank AS rank
+          FROM sidebar_ranked
+          INNER JOIN local_runtime_sessions ON local_runtime_sessions.session_id = sidebar_ranked.id
+          INNER JOIN local_runtime_projects ON local_runtime_projects.project_id = local_runtime_sessions.project_id
+          WHERE sidebar_ranked.rank <= ${sessionLimit + 1}
+          ORDER BY sidebar_ranked.rank ASC
+        `);
         for (const row of entries) {
-          const list = previews.get(row.project.projectId) ?? [];
-          list.push(entry(row, q));
-          previews.set(row.project.projectId, list);
+          const list = previews.get(row.projectProjectId) ?? [];
+          list.push(entry(sessionJoinFromRow(row), q));
+          previews.set(row.projectProjectId, list);
         }
       }
       const groups: SidebarGroup[] = [...page, ...extraRows].map((row) => {
-        const entries = previews.get(row.project.projectId) ?? [];
+        const entries = previews.get(row.projectId) ?? [];
         const shown = entries.slice(0, sessionLimit);
         return {
           project: {
-            ...row.project,
-            projectKind: row.project.projectKind as 'default' | 'workspace',
-            pinned: !!row.project.pinned,
-            hidden: !!row.project.hidden,
+            ...projectFromRow(row),
+            projectKind: row.projectKind as 'default' | 'workspace',
+            pinned: !!row.pinned,
+            hidden: !!row.hidden,
           },
           entries: shown,
-          ...(activeRow?.project.projectId === row.project.projectId &&
+          ...(activeRow?.project.projectId === row.projectId &&
           (selectedProject ||
             !shown.some((value) => value.session.sessionId === activeRow.record.sessionId))
             ? { activeEntry: entry(activeRow, q) }
@@ -211,7 +324,7 @@ export class SidebarQueryService {
           matchedCount: Number(row.matchedCount),
           hasMoreSessions: entries.length > sessionLimit,
           ...(entries.length > sessionLimit
-            ? { nextSessionCursor: sessionCursor(q, shown.at(-1)!, row.project.projectId) }
+            ? { nextSessionCursor: sessionCursor(q, shown.at(-1)!, row.projectId) }
             : {}),
         };
       });
@@ -223,10 +336,10 @@ export class SidebarQueryService {
         ...(rows.length > limit && tail
           ? {
               nextCursor: cursor(q, 'projects', [
-                tail.project.pinned,
-                tail.project.orderIndex,
+                tail.pinned,
+                tail.orderIndex,
                 Number(tail.listPosition),
-                tail.project.projectId,
+                tail.projectId,
               ]),
             }
           : {}),
@@ -240,25 +353,34 @@ export class SidebarQueryService {
     const q = this.normalizeQuery({ ...input, allProjects: projectId === undefined });
     const limit = pageLimit(input.limit, projectId === undefined ? 20 : 6);
     const last = readCursor(input.cursor, q, 'sessions', projectId);
-    const rows = this.db
-      .select({ record: s, project: p, done: isDone })
-      .from(s)
-      .innerJoin(p, eq(p.projectId, s.projectId))
-      .where(
-        and(
-          projectId === undefined ? undefined : eq(s.projectId, projectId),
-          sidebarPredicate(q, projectId !== undefined),
-          tupleAfter([sql`${s.updatedAtMs}`, sql`${s.createdAtMs}`, sql`${s.sessionId}`], last, [
-            true,
-            true,
-            false,
-          ]),
-        ),
-      )
-      .orderBy(desc(s.updatedAtMs), desc(s.createdAtMs), asc(s.sessionId))
-      .limit(limit + 1)
-      .all();
-    const entries = rows.slice(0, limit).map((row) => entry(row, q));
+    const conditions: (SqlFragment | undefined)[] = [
+      projectId === undefined ? undefined : sql`local_runtime_sessions.project_id = ${projectId}`,
+      sidebarPredicate(q, projectId !== undefined),
+      tupleAfter(
+        [
+          sql`local_runtime_sessions.updated_at_ms`,
+          sql`local_runtime_sessions.created_at_ms`,
+          sql`local_runtime_sessions.session_id`,
+        ],
+        last,
+        [true, true, false],
+      ),
+    ];
+    const rows = this.db.all<SidebarSessionJoinRow>(sql`
+      SELECT ${SESSION_COLUMNS},
+        local_runtime_projects.project_id AS projectProjectId,
+        local_runtime_projects.project_kind AS projectProjectKind,
+        ${isDone} AS done
+      FROM local_runtime_sessions
+      INNER JOIN local_runtime_projects
+        ON local_runtime_projects.project_id = local_runtime_sessions.project_id
+      WHERE ${sql.and(conditions.filter((condition): condition is SqlFragment => condition !== undefined))}
+      ORDER BY local_runtime_sessions.updated_at_ms DESC,
+        local_runtime_sessions.created_at_ms DESC,
+        local_runtime_sessions.session_id ASC
+      LIMIT ${limit + 1}
+    `);
+    const entries = rows.slice(0, limit).map((row) => entry(sessionJoinFromRow(row), q));
     return {
       entries,
       context: q.context,
@@ -276,28 +398,28 @@ export class SidebarQueryService {
     );
     const last = readCursor(input.cursor, q, 'agents');
     const limit = pageLimit(input.limit, 50);
-    const rows = this.db
-      .select({ name: canonicalOwner })
-      .from(s)
-      .innerJoin(p, eq(p.projectId, s.projectId))
-      .where(
-        and(
-          eligible(false, q.internalRootIds, false, q),
-          // Unconfigured legacy CLI roots alone are not evidence of a usable Agent.
-          // Preserve real branch tasks, configured roots and explicit Desktop/IM roots.
-          sql`(${s.sessionType} <> 'root'
-          OR ${canonicalOwner} IN (SELECT value FROM json_each(${JSON.stringify(rootAgentNames)}))
-          OR json_extract(${s.recordJson}, '$.runLocation') IS NOT NULL
-          OR ${s.purpose} = ${TRUSTED_IM_MARKER}
-          OR substr(${s.purpose}, -${TRUSTED_IM_MARKER.length + 1}) = ${`\n${TRUSTED_IM_MARKER}`})`,
-          sql`length(trim(${canonicalOwner})) > 0`,
-          last ? sql`${canonicalOwner} > ${last[0]}` : undefined,
-        ),
-      )
-      .groupBy(canonicalOwner)
-      .orderBy(asc(canonicalOwner))
-      .limit(limit + 1)
-      .all();
+    const conditions: (SqlFragment | undefined)[] = [
+      eligible(false, q.internalRootIds, false, q),
+      // Unconfigured legacy CLI roots alone are not evidence of a usable Agent.
+      // Preserve real branch tasks, configured roots and explicit Desktop/IM roots.
+      sql`(local_runtime_sessions.session_type <> 'root'
+        OR ${canonicalOwner} IN (SELECT value FROM json_each(${JSON.stringify(rootAgentNames)}))
+        OR json_extract(local_runtime_sessions.record_json, '$.runLocation') IS NOT NULL
+        OR local_runtime_sessions.purpose = ${TRUSTED_IM_MARKER}
+        OR substr(local_runtime_sessions.purpose, -${TRUSTED_IM_MARKER.length + 1}) = ${`\n${TRUSTED_IM_MARKER}`})`,
+      sql`length(trim(${canonicalOwner})) > 0`,
+      last ? sql`${canonicalOwner} > ${last[0]}` : undefined,
+    ];
+    const rows = this.db.all<{ name: string }>(sql`
+      SELECT ${canonicalOwner} AS name
+      FROM local_runtime_sessions
+      INNER JOIN local_runtime_projects
+        ON local_runtime_projects.project_id = local_runtime_sessions.project_id
+      WHERE ${sql.and(conditions.filter((condition): condition is SqlFragment => condition !== undefined))}
+      GROUP BY ${canonicalOwner}
+      ORDER BY ${canonicalOwner} ASC
+      LIMIT ${limit + 1}
+    `);
     return {
       names: rows.slice(0, limit).map((r) => r.name),
       context: q.context,
@@ -314,25 +436,30 @@ export class SidebarQueryService {
       cronTargetIds,
       filter: { showBunnyCreatedSessions: true },
     });
-    const row = this.db
-      .select({ record: s, project: p, done: isDone })
-      .from(s)
-      .innerJoin(p, eq(p.projectId, s.projectId))
-      .where(and(eq(s.sessionId, sessionId), eligible(false, q.internalRootIds, false, q)))
-      .get();
+    const row = this.db.get<SidebarSessionJoinRow>(sql`
+      SELECT ${SESSION_COLUMNS},
+        local_runtime_projects.project_id AS projectProjectId,
+        local_runtime_projects.project_kind AS projectProjectKind,
+        ${isDone} AS done
+      FROM local_runtime_sessions
+      INNER JOIN local_runtime_projects
+        ON local_runtime_projects.project_id = local_runtime_sessions.project_id
+      WHERE local_runtime_sessions.session_id = ${sessionId}
+        AND ${eligible(false, q.internalRootIds, false, q)}
+    `);
     if (!row) {
-      const exists = this.db
-        .select({ id: s.sessionId })
-        .from(s)
-        .where(eq(s.sessionId, sessionId))
-        .get();
+      const exists = this.db.get<{ id: string }>(sql`
+        SELECT local_runtime_sessions.session_id AS id
+        FROM local_runtime_sessions
+        WHERE local_runtime_sessions.session_id = ${sessionId}
+      `);
       throw new SidebarQueryError(
         exists ? 'SIDEBAR_SESSION_NOT_OPENABLE' : 'SESSION_NOT_FOUND',
         'Session is not available',
         exists ? 403 : 404,
       );
     }
-    return entry(row, q);
+    return entry(sessionJoinFromRow(row), q);
   }
 }
 function cursor(q: NormalizedSidebarQuery, kind: string, last: unknown[], projectId?: number) {
@@ -353,10 +480,7 @@ function sessionCursor(q: NormalizedSidebarQuery, value: SidebarEntry, projectId
     projectId,
   );
 }
-function entry(
-  row: { record: typeof s.$inferSelect; project: typeof p.$inferSelect; done: unknown },
-  q: NormalizedSidebarQuery,
-): SidebarEntry {
+function entry(row: SidebarSessionRow, q: NormalizedSidebarQuery): SidebarEntry {
   const session = decodeSessionRow(row.record);
   return {
     session,

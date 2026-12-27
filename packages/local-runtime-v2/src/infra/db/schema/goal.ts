@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { index, integer, sqliteTable, text, uniqueIndex } from '../schema-core.js';
 
 /**
  * The Goal owner's authoritative table. A Session holds at most one current Goal;

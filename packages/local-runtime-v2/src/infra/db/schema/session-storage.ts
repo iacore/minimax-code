@@ -1,6 +1,6 @@
 import { pptPreviewArtifacts, pptPreviewRequests, pptPreviewEvents } from './ppt-preview.js';
 import { taskSuggestions } from './task-suggestions.js';
-import { getTableConfig, SQLiteSyncDialect, type AnySQLiteTable } from 'drizzle-orm/sqlite-core';
+import { getTableConfig, SQLiteSyncDialect, type AnySQLiteTable } from '../schema-core.js';
 
 import {
   fileHistoryMigrations,
@@ -140,7 +140,7 @@ export const SESSION_STORAGE_TRIGGER_METADATA = Array.from(
 
 const dialect = new SQLiteSyncDialect();
 
-/** schema-consistency 等 production consumer 使用的稳定、无 Drizzle 依赖泄漏的 metadata。 */
+/** schema-consistency 等 production consumer 使用的稳定 metadata。 */
 export const SESSION_STORAGE_TABLE_METADATA = {
   required: [
     ...SESSION_STORAGE_SCHEMA.active,
@@ -231,12 +231,12 @@ function tableMetadata(table: AnySQLiteTable): {
       primaryKeyOrdinal: column.primary ? 1 : Math.max(0, compositePrimaryKey.indexOf(column) + 1),
       autoIncrement: 'autoIncrement' in column && column.autoIncrement === true,
     })),
-    indexes: config.indexes.map((index) => index.config.name),
-    indexDefinitions: config.indexes.map((index) => ({
+    indexes: config.indexes.map((index: any) => index.config.name),
+    indexDefinitions: config.indexes.map((index: any) => ({
       name: index.config.name,
       table: config.name,
       unique: index.config.unique,
-      columns: index.config.columns.map((column) =>
+      columns: index.config.columns.map((column: any) =>
         normalizeIndexColumnSql(dialect.sqlToQuery(column.getSQL(), 'indexes').sql, config.name),
       ),
       collations: index.config.columns.map(() => 'BINARY'),
@@ -247,13 +247,17 @@ function tableMetadata(table: AnySQLiteTable): {
           )
         : null,
     })),
-    checks: config.checks.map((constraint) =>
+    checks: config.checks.map((constraint: any) =>
       normalizeConstraintSql(dialect.sqlToQuery(constraint.value, 'indexes').sql, config.name),
     ),
-    foreignKeys: config.foreignKeys.flatMap((foreignKey) => {
-      const reference = foreignKey.reference();
+    foreignKeys: config.foreignKeys.flatMap((foreignKey: any) => {
+      const reference = foreignKey.reference() as {
+        readonly foreignTable: any;
+        readonly columns: readonly any[];
+        readonly foreignColumns: readonly any[];
+      };
       const foreignTable = getTableConfig(reference.foreignTable).name;
-      return reference.columns.map((column, index) => ({
+      return reference.columns.map((column: any, index: number) => ({
         from: column.name,
         table: foreignTable,
         to: requireColumn(reference.foreignColumns, index).name,

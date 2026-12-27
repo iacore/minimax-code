@@ -1,7 +1,5 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
-
-import type { AppDb } from '../../infra/db/client.js';
-import { queryCollapseViewStates } from '../../infra/db/schema/query-collapse.js';
+import type { AppDb, PreparedStatement } from '../../infra/db/client.js';
+import { sql } from '../../infra/db/sql.js';
 
 export interface QueryCollapseViewState {
   readonly sessionId: string;
@@ -52,6 +50,26 @@ export interface QueryCollapseStateOptions {
   readonly nowMs?: () => number;
 }
 
+interface QueryCollapseRow {
+  readonly sessionId: string;
+  readonly queryKey: string;
+  readonly currentTurnId: string;
+  readonly forceExpanded: number;
+  readonly processingStartedAtMs: number;
+  readonly processingFinishedAtMs: number | null;
+  readonly updatedAtMs: number;
+}
+
+const QUERY_COLLAPSE_COLUMNS = `
+  session_id AS sessionId,
+  query_key AS queryKey,
+  current_turn_id AS currentTurnId,
+  force_expanded AS forceExpanded,
+  processing_started_at_ms AS processingStartedAtMs,
+  processing_finished_at_ms AS processingFinishedAtMs,
+  updated_at_ms AS updatedAtMs
+`;
+
 /**
  * Query display sidecar with Turn fencing. It deliberately does not own Turn
  * admission or execution: currentTurnId only prevents stale lifecycle writes.
@@ -61,37 +79,30 @@ export function createQueryCollapseState(options: QueryCollapseStateOptions): Qu
   return {
     start: async (input) => {
       const now = nowMs();
-      options.db
-        .insert(queryCollapseViewStates)
-        .values({
-          sessionId: input.sessionId,
-          queryKey: input.queryKey,
-          currentTurnId: input.currentTurnId,
-          forceExpanded: 0,
-          processingStartedAtMs: now,
-          processingFinishedAtMs: null,
-          updatedAtMs: now,
-        })
-        .onConflictDoUpdate({
-          target: [queryCollapseViewStates.sessionId, queryCollapseViewStates.queryKey],
-          set: {
-            currentTurnId: input.currentTurnId,
-            forceExpanded: 0,
-            processingStartedAtMs: sql<number>`CASE
-              WHEN ${queryCollapseViewStates.processingFinishedAtMs} IS NULL
-              THEN ${queryCollapseViewStates.processingStartedAtMs}
-              WHEN ${queryCollapseViewStates.processingFinishedAtMs} >= ${queryCollapseViewStates.processingStartedAtMs}
-              THEN ${now} - (
-                ${queryCollapseViewStates.processingFinishedAtMs} -
-                ${queryCollapseViewStates.processingStartedAtMs}
-              )
-              ELSE ${now}
-            END`,
-            processingFinishedAtMs: null,
-            updatedAtMs: now,
-          },
-        })
-        .run();
+      options.db.run(sql`
+        INSERT INTO local_runtime_query_view_states (
+          session_id, query_key, current_turn_id, force_expanded,
+          processing_started_at_ms, processing_finished_at_ms, updated_at_ms
+        ) VALUES (
+          ${input.sessionId}, ${input.queryKey}, ${input.currentTurnId}, 0,
+          ${now}, NULL, ${now}
+        )
+        ON CONFLICT (session_id, query_key) DO UPDATE SET
+          current_turn_id = excluded.current_turn_id,
+          force_expanded = 0,
+          processing_started_at_ms = CASE
+            WHEN local_runtime_query_view_states.processing_finished_at_ms IS NULL
+            THEN local_runtime_query_view_states.processing_started_at_ms
+            WHEN local_runtime_query_view_states.processing_finished_at_ms >= local_runtime_query_view_states.processing_started_at_ms
+            THEN ${now} - (
+              local_runtime_query_view_states.processing_finished_at_ms -
+              local_runtime_query_view_states.processing_started_at_ms
+            )
+            ELSE ${now}
+          END,
+          processing_finished_at_ms = NULL,
+          updated_at_ms = ${now}
+      `);
       const state = readByKey(options.db, input.sessionId, input.queryKey);
       if (!state) {
         throw new Error(`Query collapse state missing: ${input.sessionId}/${input.queryKey}`);
@@ -100,40 +111,30 @@ export function createQueryCollapseState(options: QueryCollapseStateOptions): Qu
     },
     finish: async (input) => {
       const now = nowMs();
-      const result = options.db
-        .update(queryCollapseViewStates)
-        .set({
-          forceExpanded: sql`CASE
-            WHEN ${queryCollapseViewStates.forceExpanded} = 1 OR ${input.forceExpanded ? 1 : 0} = 1
-            THEN 1 ELSE 0 END`,
-          processingFinishedAtMs: now,
-          updatedAtMs: now,
-        })
-        .where(
-          and(
-            eq(queryCollapseViewStates.sessionId, input.sessionId),
-            eq(queryCollapseViewStates.queryKey, input.queryKey),
-            eq(queryCollapseViewStates.currentTurnId, input.currentTurnId),
-            isNull(queryCollapseViewStates.processingFinishedAtMs),
-          ),
-        )
-        .run();
+      const result = options.db.run(sql`
+        UPDATE local_runtime_query_view_states
+        SET force_expanded = CASE
+            WHEN force_expanded = 1 OR ${input.forceExpanded ? 1 : 0} = 1
+            THEN 1 ELSE 0 END,
+          processing_finished_at_ms = ${now},
+          updated_at_ms = ${now}
+        WHERE session_id = ${input.sessionId}
+          AND query_key = ${input.queryKey}
+          AND current_turn_id = ${input.currentTurnId}
+          AND processing_finished_at_ms IS NULL
+      `);
       if (result.changes === 0) return undefined;
       const state = readByKey(options.db, input.sessionId, input.queryKey);
       return state ? toState(state) : undefined;
     },
     findByCurrentTurn: async (sessionId, currentTurnId) => {
-      const state = options.db
-        .select()
-        .from(queryCollapseViewStates)
-        .where(
-          and(
-            eq(queryCollapseViewStates.sessionId, sessionId),
-            eq(queryCollapseViewStates.currentTurnId, currentTurnId),
-          ),
-        )
-        .orderBy(desc(queryCollapseViewStates.updatedAtMs), desc(queryCollapseViewStates.queryKey))
-        .get();
+      const state = options.db.get<QueryCollapseRow>(sql`
+        SELECT ${sql.literal(QUERY_COLLAPSE_COLUMNS)}
+        FROM local_runtime_query_view_states
+        WHERE session_id = ${sessionId} AND current_turn_id = ${currentTurnId}
+        ORDER BY updated_at_ms DESC, query_key DESC
+        LIMIT 1
+      `);
       return state ? toState(state) : undefined;
     },
     findProcessingByCurrentTurn: async (sessionId, currentTurnId) => {
@@ -147,44 +148,39 @@ export function createQueryCollapseState(options: QueryCollapseStateOptions): Qu
     listByKeys: async (input) => readByKeys(options.db, input),
     list: async (sessionId) =>
       options.db
-        .select()
-        .from(queryCollapseViewStates)
-        .where(eq(queryCollapseViewStates.sessionId, sessionId))
-        .orderBy(
-          asc(queryCollapseViewStates.processingStartedAtMs),
-          asc(queryCollapseViewStates.queryKey),
+        .all<QueryCollapseRow>(
+          sql`
+            SELECT ${sql.literal(QUERY_COLLAPSE_COLUMNS)}
+            FROM local_runtime_query_view_states
+            WHERE session_id = ${sessionId}
+            ORDER BY processing_started_at_ms ASC, query_key ASC
+          `,
         )
-        .all()
         .map(toState),
     forceExpandForTurn: async (sessionId, currentTurnId) => {
       const now = nowMs();
-      const result = options.db
-        .update(queryCollapseViewStates)
-        .set({ forceExpanded: 1, updatedAtMs: now })
-        .where(
-          and(
-            eq(queryCollapseViewStates.sessionId, sessionId),
-            eq(queryCollapseViewStates.currentTurnId, currentTurnId),
-          ),
-        )
-        .run();
+      const result = options.db.run(sql`
+        UPDATE local_runtime_query_view_states
+        SET force_expanded = 1, updated_at_ms = ${now}
+        WHERE session_id = ${sessionId} AND current_turn_id = ${currentTurnId}
+      `);
       if (result.changes === 0) return undefined;
       const state = readByCurrentTurn(options.db, sessionId, currentTurnId);
       return state ? toState(state) : undefined;
     },
     recoverUnfinished: async () => {
-      const unfinished = options.db
-        .select()
-        .from(queryCollapseViewStates)
-        .where(isNull(queryCollapseViewStates.processingFinishedAtMs))
-        .all();
+      const unfinished = options.db.all<QueryCollapseRow>(sql`
+        SELECT ${sql.literal(QUERY_COLLAPSE_COLUMNS)}
+        FROM local_runtime_query_view_states
+        WHERE processing_finished_at_ms IS NULL
+      `);
       if (unfinished.length === 0) return [];
       const now = nowMs();
-      options.db
-        .update(queryCollapseViewStates)
-        .set({ forceExpanded: 1, processingFinishedAtMs: now, updatedAtMs: now })
-        .where(isNull(queryCollapseViewStates.processingFinishedAtMs))
-        .run();
+      options.db.run(sql`
+        UPDATE local_runtime_query_view_states
+        SET force_expanded = 1, processing_finished_at_ms = ${now}, updated_at_ms = ${now}
+        WHERE processing_finished_at_ms IS NULL
+      `);
       return unfinished.map((state) =>
         toState({
           ...state,
@@ -195,29 +191,22 @@ export function createQueryCollapseState(options: QueryCollapseStateOptions): Qu
       );
     },
     deleteSession: async (sessionId) => {
-      options.db
-        .delete(queryCollapseViewStates)
-        .where(eq(queryCollapseViewStates.sessionId, sessionId))
-        .run();
+      options.db.run(sql`DELETE FROM local_runtime_query_view_states WHERE session_id = ${sessionId}`);
     },
   };
 }
 
 function readByCurrentTurn(db: AppDb, sessionId: string, currentTurnId: string) {
-  return db
-    .select()
-    .from(queryCollapseViewStates)
-    .where(
-      and(
-        eq(queryCollapseViewStates.sessionId, sessionId),
-        eq(queryCollapseViewStates.currentTurnId, currentTurnId),
-      ),
-    )
-    .orderBy(desc(queryCollapseViewStates.updatedAtMs), desc(queryCollapseViewStates.queryKey))
-    .get();
+  return db.get<QueryCollapseRow>(sql`
+    SELECT ${sql.literal(QUERY_COLLAPSE_COLUMNS)}
+    FROM local_runtime_query_view_states
+    WHERE session_id = ${sessionId} AND current_turn_id = ${currentTurnId}
+    ORDER BY updated_at_ms DESC, query_key DESC
+    LIMIT 1
+  `);
 }
 
-const processingQueries = new WeakMap<AppDb, ReturnType<typeof prepareProcessingQuery>>();
+const processingQueries = new WeakMap<AppDb, PreparedStatement<QueryCollapseRow>>();
 
 function readProcessingByCurrentTurn(db: AppDb, sessionId: string, currentTurnId: string) {
   let query = processingQueries.get(db);
@@ -225,35 +214,25 @@ function readProcessingByCurrentTurn(db: AppDb, sessionId: string, currentTurnId
     query = prepareProcessingQuery(db);
     processingQueries.set(db, query);
   }
-  return query.get({ sessionId, currentTurnId });
+  return query.get(sessionId, currentTurnId);
 }
 
-function prepareProcessingQuery(db: AppDb) {
-  return db
-    .select()
-    .from(queryCollapseViewStates)
-    .where(
-      and(
-        eq(queryCollapseViewStates.sessionId, sql.placeholder('sessionId')),
-        eq(queryCollapseViewStates.currentTurnId, sql.placeholder('currentTurnId')),
-        isNull(queryCollapseViewStates.processingFinishedAtMs),
-      ),
-    )
-    .orderBy(desc(queryCollapseViewStates.updatedAtMs), desc(queryCollapseViewStates.queryKey))
-    .prepare();
+function prepareProcessingQuery(db: AppDb): PreparedStatement<QueryCollapseRow> {
+  return db.prepare<QueryCollapseRow>(`
+    SELECT ${QUERY_COLLAPSE_COLUMNS}
+    FROM local_runtime_query_view_states
+    WHERE session_id = ? AND current_turn_id = ? AND processing_finished_at_ms IS NULL
+    ORDER BY updated_at_ms DESC, query_key DESC
+    LIMIT 1
+  `);
 }
 
 function readByKey(db: AppDb, sessionId: string, queryKey: string) {
-  return db
-    .select()
-    .from(queryCollapseViewStates)
-    .where(
-      and(
-        eq(queryCollapseViewStates.sessionId, sessionId),
-        eq(queryCollapseViewStates.queryKey, queryKey),
-      ),
-    )
-    .get();
+  return db.get<QueryCollapseRow>(sql`
+    SELECT ${sql.literal(QUERY_COLLAPSE_COLUMNS)}
+    FROM local_runtime_query_view_states
+    WHERE session_id = ${sessionId} AND query_key = ${queryKey}
+  `);
 }
 
 function readByKeys(
@@ -262,16 +241,11 @@ function readByKeys(
 ): QueryCollapseViewState[] {
   const queryKeys = [...new Set(input.queryKeys.filter((queryKey) => queryKey.length > 0))];
   if (queryKeys.length === 0) return [];
-  const states = db
-    .select()
-    .from(queryCollapseViewStates)
-    .where(
-      and(
-        eq(queryCollapseViewStates.sessionId, input.sessionId),
-        inArray(queryCollapseViewStates.queryKey, queryKeys),
-      ),
-    )
-    .all();
+  const states = db.all<QueryCollapseRow>(sql`
+    SELECT ${sql.literal(QUERY_COLLAPSE_COLUMNS)}
+    FROM local_runtime_query_view_states
+    WHERE session_id = ${input.sessionId} AND ${sql.in('query_key', queryKeys)}
+  `);
   const statesByKey = new Map(states.map((state) => [state.queryKey, state]));
   return queryKeys.flatMap((queryKey) => {
     const state = statesByKey.get(queryKey);
@@ -279,7 +253,7 @@ function readByKeys(
   });
 }
 
-function toState(row: typeof queryCollapseViewStates.$inferSelect): QueryCollapseViewState {
+function toState(row: QueryCollapseRow): QueryCollapseViewState {
   return {
     sessionId: row.sessionId,
     queryKey: row.queryKey,

@@ -1,5 +1,4 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { sql } from 'drizzle-orm';
 import type { AppDb } from './client.js';
 
 const WRITE_LOCK_BUDGET_MS = 10_000;
@@ -35,19 +34,19 @@ export async function runWithWriteLock<T>(
     if (hasContended) throwIfWaitAborted(options.signal);
     const remaining = deadline - performance.now();
     if (remaining <= 0) throw lastBusy;
-    const previous = db.get<{ timeout: number }>(sql`PRAGMA busy_timeout`).timeout;
+    const previous = db.get<{ timeout: number }>('PRAGMA busy_timeout')?.timeout ?? 5000;
     let entered = false;
     try {
       const nativeWaitMs = options.signal?.aborted
         ? 0
         : Math.ceil(Math.min(WRITE_LOCK_ATTEMPT_MS, remaining));
-      db.run(sql.raw(`PRAGMA busy_timeout = ${nativeWaitMs}`));
+      db.run(`PRAGMA busy_timeout = ${nativeWaitMs}`);
       return db.transaction(
         (tx) => {
           entered = true;
           // Only lock acquisition gets a short timeout. Restore the connection's
           // policy before callbacks (including nested transactions) can use it.
-          db.run(sql.raw(`PRAGMA busy_timeout = ${previous}`));
+          db.run(`PRAGMA busy_timeout = ${previous}`);
           return mutation(tx);
         },
         { behavior: 'immediate' },
@@ -57,7 +56,7 @@ export async function runWithWriteLock<T>(
       lastBusy = error;
     } finally {
       // No await occurs while the shared connection has a temporary timeout.
-      db.run(sql.raw(`PRAGMA busy_timeout = ${previous}`));
+      db.run(`PRAGMA busy_timeout = ${previous}`);
     }
     hasContended = true;
     throwIfWaitAborted(options.signal);

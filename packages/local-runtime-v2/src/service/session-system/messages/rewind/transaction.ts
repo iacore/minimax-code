@@ -1,12 +1,5 @@
-import { and, asc, desc, eq, gte, inArray } from 'drizzle-orm';
-
 import type { AppDb } from '../../../../infra/db/client.js';
-import {
-  messageRows,
-  sessionAssetIndexState,
-  sessionAssets,
-} from '../../../../infra/db/schema/messages.js';
-import { tokenUsage } from '../../../../infra/db/schema/usage.js';
+import { sql } from '../../../../infra/db/sql.js';
 import type { SessionRewindCommitInput, SessionRewindCommitResult } from './contracts.js';
 import { SESSION_ASSET_INDEX_VERSION } from '../../files/index-policy.js';
 import { MessageWriteObservers } from '../repo/write-observers.js';
@@ -27,30 +20,25 @@ export function commitSessionRewind(
         : [...input.expectedDeletedMessageIds];
       assertExpectedSuffix(input, deletedMessageIds);
       if (target) {
-        tx.delete(messageRows)
-          .where(and(eq(messageRows.sessionId, input.sessionId), gte(messageRows.id, target.id)))
-          .run();
+        tx.run(
+          sql`DELETE FROM local_runtime_message_rows
+            WHERE session_id = ${input.sessionId} AND id >= ${target.id}`,
+        );
         if (deletedMessageIds.length > 0) {
-          tx.delete(sessionAssets)
-            .where(
-              and(
-                eq(sessionAssets.sessionId, input.sessionId),
-                inArray(sessionAssets.messageId, deletedMessageIds),
-              ),
-            )
-            .run();
+          tx.run(
+            sql`DELETE FROM local_runtime_session_assets
+              WHERE session_id = ${input.sessionId}
+                AND ${sql.in('msg_id', [...deletedMessageIds])}`,
+          );
         }
         writes.deleted(tx, { sessionId: input.sessionId, messageIds: deletedMessageIds });
       }
       if (input.affectedTurnIds.length > 0) {
-        tx.delete(tokenUsage)
-          .where(
-            and(
-              eq(tokenUsage.sessionId, input.sessionId),
-              inArray(tokenUsage.turnId, input.affectedTurnIds),
-            ),
-          )
-          .run();
+        tx.run(
+          sql`DELETE FROM local_runtime_token_usage
+            WHERE session_id = ${input.sessionId}
+              AND ${sql.in('turn_id', [...input.affectedTurnIds])}`,
+        );
       }
       const displayRevision = latestDisplayRevision(tx, input.sessionId);
       markAssetIndexCurrent(tx, input.sessionId, displayRevision, nowMs());
@@ -64,31 +52,20 @@ function requireTargetOrIdempotent(db: AppDb, input: SessionRewindCommitInput) {
   if (!input.fromMessageId.startsWith('msg-user-v1-')) {
     throw new Error(`Rewind target must be a committed user message: ${input.fromMessageId}`);
   }
-  const target = db
-    .select({ id: messageRows.id, role: messageRows.role })
-    .from(messageRows)
-    .where(
-      and(
-        eq(messageRows.sessionId, input.sessionId),
-        eq(messageRows.messageId, input.fromMessageId),
-      ),
-    )
-    .get();
+  const target = db.get<{ id: number; role: string | null }>(
+    sql`SELECT id AS id, role AS role FROM local_runtime_message_rows
+      WHERE session_id = ${input.sessionId} AND msg_id = ${input.fromMessageId}`,
+  );
   if (target?.role === 'user') return target;
   const remaining =
     input.expectedDeletedMessageIds.length === 0
       ? undefined
-      : db
-          .select({ id: messageRows.id })
-          .from(messageRows)
-          .where(
-            and(
-              eq(messageRows.sessionId, input.sessionId),
-              inArray(messageRows.messageId, input.expectedDeletedMessageIds),
-            ),
-          )
-          .limit(1)
-          .get();
+      : db.get<{ id: number }>(
+          sql`SELECT id AS id FROM local_runtime_message_rows
+            WHERE session_id = ${input.sessionId}
+              AND ${sql.in('msg_id', [...input.expectedDeletedMessageIds])}
+            LIMIT 1`,
+        );
   if (!remaining) return undefined;
   throw new Error(
     `Rewind target user message not found: ${input.sessionId}/${input.fromMessageId}`,
@@ -97,11 +74,11 @@ function requireTargetOrIdempotent(db: AppDb, input: SessionRewindCommitInput) {
 
 function readDeletedMessageIds(db: AppDb, sessionId: string, targetId: number): string[] {
   return db
-    .select({ messageId: messageRows.messageId })
-    .from(messageRows)
-    .where(and(eq(messageRows.sessionId, sessionId), gte(messageRows.id, targetId)))
-    .orderBy(asc(messageRows.id))
-    .all()
+    .all<{ messageId: string }>(
+      sql`SELECT msg_id AS messageId FROM local_runtime_message_rows
+        WHERE session_id = ${sessionId} AND id >= ${targetId}
+        ORDER BY id ASC`,
+    )
     .map(({ messageId }) => messageId);
 }
 
@@ -121,13 +98,12 @@ function assertExpectedSuffix(
 
 function latestDisplayRevision(db: AppDb, sessionId: string): number {
   return (
-    db
-      .select({ id: messageRows.id })
-      .from(messageRows)
-      .where(eq(messageRows.sessionId, sessionId))
-      .orderBy(desc(messageRows.id))
-      .limit(1)
-      .get()?.id ?? 0
+    db.get<{ id: number }>(
+      sql`SELECT id AS id FROM local_runtime_message_rows
+        WHERE session_id = ${sessionId}
+        ORDER BY id DESC
+        LIMIT 1`,
+    )?.id ?? 0
   );
 }
 
@@ -137,16 +113,17 @@ function markAssetIndexCurrent(
   displayRevision: number,
   indexedAtMs: number,
 ): void {
-  const state = {
-    sessionId,
-    indexVersion: SESSION_ASSET_INDEX_VERSION,
-    indexedThroughMessageRowId: displayRevision,
-    indexedAtMs,
-    status: 'ready',
-    errorJson: null,
-  };
-  db.insert(sessionAssetIndexState)
-    .values(state)
-    .onConflictDoUpdate({ target: sessionAssetIndexState.sessionId, set: state })
-    .run();
+  db.run(
+    sql`INSERT INTO local_runtime_session_asset_index_state (
+      session_id, index_version, indexed_through_message_row_id, indexed_at_ms, status, error_json
+    ) VALUES (
+      ${sessionId}, ${SESSION_ASSET_INDEX_VERSION}, ${displayRevision}, ${indexedAtMs}, 'ready', NULL
+    )
+    ON CONFLICT (session_id) DO UPDATE SET
+      index_version = excluded.index_version,
+      indexed_through_message_row_id = excluded.indexed_through_message_row_id,
+      indexed_at_ms = excluded.indexed_at_ms,
+      status = excluded.status,
+      error_json = excluded.error_json`,
+  );
 }

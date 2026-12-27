@@ -1,4 +1,4 @@
-import { customType, index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { customType, index, integer, sqliteTable, text } from '../schema-core.js';
 
 const dynamicAgentRole = customType<{ data: unknown; driverData: unknown }>({
   dataType: () => 'INTEGER',

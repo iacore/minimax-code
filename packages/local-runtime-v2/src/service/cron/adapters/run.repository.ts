@@ -1,9 +1,5 @@
-
-
-import { and, asc, desc, eq, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
-
 import type { AppDb } from '../../../infra/db/client.js';
-import { cronDefinitions, cronRuns } from '../../../infra/db/schema/cron.js';
+import { sql, type SqlFragment } from '../../../infra/db/sql.js';
 import { CronRepositoryError } from '../errors.js';
 import {
   type MarkCronRunFailedInput,
@@ -14,6 +10,46 @@ import {
 } from '../contracts.js';
 import { changes, invalid, text, timestamp } from './definition.repository.js';
 import { sequentialUuid } from '@mavis/shared/sequential-id';
+
+interface CronRunRow {
+  readonly runId: string;
+  readonly cronId: string;
+  readonly schedulerTriggerId: string | null;
+  readonly manualRequestId: string | null;
+  readonly triggerSource: string;
+  readonly sessionId: string | null;
+  readonly status: string;
+  readonly createdAtMs: number;
+  readonly executionClaimedAtMs: number | null;
+  readonly deliveredAtMs: number | null;
+  readonly failedAtMs: number | null;
+  readonly errorCode: string | null;
+  readonly error: string | null;
+  readonly deliveryInputJson: string | null;
+  readonly retryAtMs: number | null;
+  readonly retryAttempt: number;
+  readonly scheduledForMs: number | null;
+}
+
+const RUN_COLUMNS = sql.literal(`
+  run_id AS runId,
+  cron_id AS cronId,
+  scheduler_trigger_id AS schedulerTriggerId,
+  manual_request_id AS manualRequestId,
+  trigger_source AS triggerSource,
+  session_id AS sessionId,
+  status AS status,
+  created_at_ms AS createdAtMs,
+  execution_claimed_at_ms AS executionClaimedAtMs,
+  delivered_at_ms AS deliveredAtMs,
+  failed_at_ms AS failedAtMs,
+  error_code AS errorCode,
+  error AS error,
+  delivery_input_json AS deliveryInputJson,
+  retry_at_ms AS retryAtMs,
+  retry_attempt AS retryAttempt,
+  scheduled_for_ms AS scheduledForMs
+`);
 
 export class SqliteCronRunRepository implements CronRunRepository {
   constructor(
@@ -30,25 +66,17 @@ export class SqliteCronRunRepository implements CronRunRepository {
     const manualRequestId = requestId === undefined ? null : text(requestId, 'requestId');
     const activeCronId = text(cronId, 'cronId');
     timestamp(createdAtMs, 'createdAtMs');
-    const activeDefinition = this.db
-      .select({
-        runId: sql<string>`${manualRunId}`.as('run_id'),
-        cronId: cronDefinitions.cronId,
-        schedulerTriggerId: sql<null>`NULL`.as('scheduler_trigger_id'),
-        manualRequestId: sql<string | null>`${manualRequestId}`.as('manual_request_id'),
-        triggerSource: sql<'manual'>`'manual'`.as('trigger_source'),
-        sessionId: sql<null>`NULL`.as('session_id'),
-        status: sql<'pending'>`'pending'`.as('status'),
-        createdAtMs: sql<number>`${createdAtMs}`.as('created_at_ms'),
-        executionClaimedAtMs: sql<null>`NULL`.as('execution_claimed_at_ms'),
-        deliveredAtMs: sql<null>`NULL`.as('delivered_at_ms'),
-        failedAtMs: sql<null>`NULL`.as('failed_at_ms'),
-        errorCode: sql<null>`NULL`.as('error_code'),
-        error: sql<null>`NULL`.as('error'),
-      })
-      .from(cronDefinitions)
-      .where(and(eq(cronDefinitions.cronId, activeCronId), isNull(cronDefinitions.deletedAtMs)));
-    const result = this.db.insert(cronRuns).select(activeDefinition).run();
+    const result = this.db.run(sql`
+      INSERT INTO local_runtime_v2_cron_runs
+        (run_id, cron_id, scheduler_trigger_id, manual_request_id, trigger_source, session_id,
+         status, created_at_ms, execution_claimed_at_ms, delivered_at_ms, failed_at_ms,
+         error_code, error)
+      SELECT
+        ${manualRunId}, cron_id, NULL, ${manualRequestId}, 'manual', NULL,
+        'pending', ${createdAtMs}, NULL, NULL, NULL, NULL, NULL
+      FROM local_runtime_v2_cron_definitions
+      WHERE cron_id = ${activeCronId} AND deleted_at_ms IS NULL
+    `);
     if (changes(result) !== 1) {
       throw new CronRepositoryError('CRON_NOT_FOUND', 'Cron definition not found');
     }
@@ -85,111 +113,113 @@ export class SqliteCronRunRepository implements CronRunRepository {
 
   get(runId: string): CronRun | undefined {
     text(runId, 'runId');
-    const row = this.db.select().from(cronRuns).where(eq(cronRuns.runId, runId)).get();
+    const row = this.db.get<CronRunRow>(
+      sql`
+        SELECT ${RUN_COLUMNS}
+        FROM local_runtime_v2_cron_runs
+        WHERE run_id = ${runId}
+      `,
+    );
     return row ? mapRun(row) : undefined;
   }
 
   getByManualRequestId(requestId: string): CronRun | undefined {
     text(requestId, 'requestId');
-    const row = this.db
-      .select()
-      .from(cronRuns)
-      .where(eq(cronRuns.manualRequestId, requestId))
-      .get();
+    const row = this.db.get<CronRunRow>(
+      sql`
+        SELECT ${RUN_COLUMNS}
+        FROM local_runtime_v2_cron_runs
+        WHERE manual_request_id = ${requestId}
+      `,
+    );
     return row ? mapRun(row) : undefined;
   }
 
   getBySchedulerTriggerId(schedulerTriggerId: string): CronRun | undefined {
     text(schedulerTriggerId, 'schedulerTriggerId');
-    const row = this.db
-      .select()
-      .from(cronRuns)
-      .where(eq(cronRuns.schedulerTriggerId, schedulerTriggerId))
-      .get();
+    const row = this.db.get<CronRunRow>(
+      sql`
+        SELECT ${RUN_COLUMNS}
+        FROM local_runtime_v2_cron_runs
+        WHERE scheduler_trigger_id = ${schedulerTriggerId}
+      `,
+    );
     return row ? mapRun(row) : undefined;
   }
 
   listPage(query: CronRunPageQuery): CronRun[] {
     text(query.cronId, 'cronId');
     if (!Number.isSafeInteger(query.take) || query.take <= 0) invalid('take is invalid');
-    const filters: SQL[] = [eq(cronRuns.cronId, query.cronId)];
+    const filters: SqlFragment[] = [sql`cron_id = ${query.cronId}`];
     if (query.before) {
       timestamp(query.before.createdAtMs, 'before.createdAtMs');
       text(query.before.runId, 'before.runId');
       filters.push(
-        or(
-          lt(cronRuns.createdAtMs, query.before.createdAtMs),
-          and(
-            eq(cronRuns.createdAtMs, query.before.createdAtMs),
-            lt(cronRuns.runId, query.before.runId),
-          ),
-        ) as SQL,
+        sql`(created_at_ms < ${query.before.createdAtMs} OR (created_at_ms = ${query.before.createdAtMs} AND run_id < ${query.before.runId}))`,
       );
     }
     return this.db
-      .select()
-      .from(cronRuns)
-      .where(and(...filters))
-      .orderBy(desc(cronRuns.createdAtMs), desc(cronRuns.runId))
-      .limit(query.take)
-      .all()
+      .all<CronRunRow>(
+        sql`
+          SELECT ${RUN_COLUMNS}
+          FROM local_runtime_v2_cron_runs
+          WHERE ${sql.and(filters)}
+          ORDER BY created_at_ms DESC, run_id DESC
+          LIMIT ${query.take}
+        `,
+      )
       .map(mapRun);
   }
 
   listPending(): CronRun[] {
     return this.db
-      .select()
-      .from(cronRuns)
-      .where(eq(cronRuns.status, 'pending'))
-      .orderBy(asc(cronRuns.createdAtMs), asc(cronRuns.runId))
-      .all()
+      .all<CronRunRow>(
+        sql`
+          SELECT ${RUN_COLUMNS}
+          FROM local_runtime_v2_cron_runs
+          WHERE status = 'pending'
+          ORDER BY created_at_ms ASC, run_id ASC
+        `,
+      )
       .map(mapRun);
   }
 
   hasPendingForCronId(cronId: string): boolean {
     text(cronId, 'cronId');
     return (
-      this.db
-        .select({ present: sql<number>`1` })
-        .from(cronRuns)
-        .where(and(eq(cronRuns.cronId, cronId), eq(cronRuns.status, 'pending')))
-        .limit(1)
-        .get() !== undefined
+      this.db.get<{ present: number }>(
+        sql`
+          SELECT 1 AS present
+          FROM local_runtime_v2_cron_runs
+          WHERE cron_id = ${cronId} AND status = 'pending'
+          LIMIT 1
+        `,
+      ) !== undefined
     );
   }
 
   claimExecution(runId: string, claimedAtMs: number): CronRun | undefined {
     text(runId, 'runId');
     timestamp(claimedAtMs, 'claimedAtMs');
-    const result = this.db
-      .update(cronRuns)
-      .set({ executionClaimedAtMs: claimedAtMs })
-      .where(
-        and(
-          eq(cronRuns.runId, runId),
-          eq(cronRuns.status, 'pending'),
-          isNull(cronRuns.executionClaimedAtMs),
-        ),
-      )
-      .run();
+    const result = this.db.run(sql`
+      UPDATE local_runtime_v2_cron_runs
+      SET execution_claimed_at_ms = ${claimedAtMs}
+      WHERE run_id = ${runId} AND status = 'pending' AND execution_claimed_at_ms IS NULL
+    `);
     return changes(result) === 1 ? this.require(runId) : undefined;
   }
 
   attachSession(runId: string, sessionId: string): boolean {
     text(runId, 'runId');
     text(sessionId, 'sessionId');
-    const result = this.db
-      .update(cronRuns)
-      .set({ sessionId })
-      .where(
-        and(
-          eq(cronRuns.runId, runId),
-          eq(cronRuns.status, 'pending'),
-          isNull(cronRuns.sessionId),
-          isNotNull(cronRuns.executionClaimedAtMs),
-        ),
-      )
-      .run();
+    const result = this.db.run(sql`
+      UPDATE local_runtime_v2_cron_runs
+      SET session_id = ${sessionId}
+      WHERE run_id = ${runId}
+        AND status = 'pending'
+        AND session_id IS NULL
+        AND execution_claimed_at_ms IS NOT NULL
+    `);
     if (changes(result) === 1) return true;
     const current = this.get(runId);
     return (
@@ -202,18 +232,14 @@ export class SqliteCronRunRepository implements CronRunRepository {
   markDelivered(runId: string, deliveredAtMs: number): boolean {
     text(runId, 'runId');
     timestamp(deliveredAtMs, 'deliveredAtMs');
-    const result = this.db
-      .update(cronRuns)
-      .set({ status: 'delivered', deliveredAtMs })
-      .where(
-        and(
-          eq(cronRuns.runId, runId),
-          eq(cronRuns.status, 'pending'),
-          isNotNull(cronRuns.sessionId),
-          isNotNull(cronRuns.executionClaimedAtMs),
-        ),
-      )
-      .run();
+    const result = this.db.run(sql`
+      UPDATE local_runtime_v2_cron_runs
+      SET status = 'delivered', delivered_at_ms = ${deliveredAtMs}
+      WHERE run_id = ${runId}
+        AND status = 'pending'
+        AND session_id IS NOT NULL
+        AND execution_claimed_at_ms IS NOT NULL
+    `);
     if (changes(result) === 1) return true;
     return sameTerminal(this.get(runId), 'delivered');
   }
@@ -222,29 +248,26 @@ export class SqliteCronRunRepository implements CronRunRepository {
     text(input.runId, 'runId');
     timestamp(input.failedAtMs, 'failedAtMs');
     text(input.errorCode, 'errorCode');
-    const result = this.db
-      .update(cronRuns)
-      .set({
-        status: 'failed',
-        failedAtMs: input.failedAtMs,
-        errorCode: input.errorCode,
-        error: input.error ?? null,
-      })
-      .where(
-        and(
-          eq(cronRuns.runId, input.runId),
-          eq(cronRuns.status, 'pending'),
-          isNotNull(cronRuns.executionClaimedAtMs),
-        ),
-      )
-      .run();
+    const result = this.db.run(sql`
+      UPDATE local_runtime_v2_cron_runs
+      SET
+        status = 'failed',
+        failed_at_ms = ${input.failedAtMs},
+        error_code = ${input.errorCode},
+        error = ${input.error ?? null}
+      WHERE run_id = ${input.runId}
+        AND status = 'pending'
+        AND execution_claimed_at_ms IS NOT NULL
+    `);
     if (changes(result) === 1) return true;
     return sameTerminal(this.get(input.runId), 'failed');
   }
 
   deleteByCronId(cronId: string): number {
     text(cronId, 'cronId');
-    return changes(this.db.delete(cronRuns).where(eq(cronRuns.cronId, cronId)).run());
+    return changes(
+      this.db.run(sql`DELETE FROM local_runtime_v2_cron_runs WHERE cron_id = ${cronId}`),
+    );
   }
 
   private insertPending(input: {
@@ -258,24 +281,16 @@ export class SqliteCronRunRepository implements CronRunRepository {
     const runId = text(input.runId, 'runId');
     const cronId = text(input.cronId, 'cronId');
     timestamp(input.createdAtMs, 'createdAtMs');
-    this.db
-      .insert(cronRuns)
-      .values({
-        runId,
-        cronId,
-        schedulerTriggerId: input.schedulerTriggerId ?? null,
-        manualRequestId: input.requestId ?? null,
-        triggerSource: input.triggerSource,
-        sessionId: null,
-        status: 'pending',
-        createdAtMs: input.createdAtMs,
-        executionClaimedAtMs: null,
-        deliveredAtMs: null,
-        failedAtMs: null,
-        errorCode: null,
-        error: null,
-      })
-      .run();
+    this.db.run(sql`
+      INSERT INTO local_runtime_v2_cron_runs
+        (run_id, cron_id, scheduler_trigger_id, manual_request_id, trigger_source, session_id,
+         status, created_at_ms, execution_claimed_at_ms, delivered_at_ms, failed_at_ms,
+         error_code, error)
+      VALUES
+        (${runId}, ${cronId}, ${input.schedulerTriggerId ?? null}, ${input.requestId ?? null},
+         ${input.triggerSource}, NULL, 'pending', ${input.createdAtMs}, NULL, NULL, NULL,
+         NULL, NULL)
+    `);
     return this.require(runId);
   }
 
@@ -286,8 +301,7 @@ export class SqliteCronRunRepository implements CronRunRepository {
   }
 }
 
-function mapRun(value: unknown): CronRun {
-  const row = value as typeof cronRuns.$inferSelect;
+function mapRun(row: CronRunRow): CronRun {
   const triggerSource = row.triggerSource as unknown;
   const status = row.status as unknown;
   if (triggerSource !== 'manual' && triggerSource !== 'scheduled') {
@@ -317,7 +331,7 @@ interface OptionalRunFields {
   error?: string;
 }
 
-function optionalRunFields(row: typeof cronRuns.$inferSelect): OptionalRunFields {
+function optionalRunFields(row: CronRunRow): OptionalRunFields {
   return {
     ...optionalRunIdentityFields(row),
     ...optionalRunClaimFields(row),
@@ -325,7 +339,7 @@ function optionalRunFields(row: typeof cronRuns.$inferSelect): OptionalRunFields
   };
 }
 
-function optionalRunIdentityFields(row: typeof cronRuns.$inferSelect): OptionalRunFields {
+function optionalRunIdentityFields(row: CronRunRow): OptionalRunFields {
   const fields: OptionalRunFields = {};
   if (row.schedulerTriggerId !== null) {
     fields.schedulerTriggerId = storedText(row.schedulerTriggerId, 'schedulerTriggerId');
@@ -337,7 +351,7 @@ function optionalRunIdentityFields(row: typeof cronRuns.$inferSelect): OptionalR
   return fields;
 }
 
-function optionalRunClaimFields(row: typeof cronRuns.$inferSelect): OptionalRunFields {
+function optionalRunClaimFields(row: CronRunRow): OptionalRunFields {
   const fields: OptionalRunFields = {};
   if (row.executionClaimedAtMs !== null) {
     fields.executionClaimedAtMs = storedTimestamp(row.executionClaimedAtMs, 'executionClaimedAtMs');
@@ -345,7 +359,7 @@ function optionalRunClaimFields(row: typeof cronRuns.$inferSelect): OptionalRunF
   return fields;
 }
 
-function optionalRunTerminalFields(row: typeof cronRuns.$inferSelect): OptionalRunFields {
+function optionalRunTerminalFields(row: CronRunRow): OptionalRunFields {
   const fields: OptionalRunFields = {};
   if (row.deliveredAtMs !== null) {
     fields.deliveredAtMs = storedTimestamp(row.deliveredAtMs, 'deliveredAtMs');

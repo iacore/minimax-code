@@ -1,4 +1,4 @@
-import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { integer, primaryKey, sqliteTable, text } from '../schema-core.js';
 
 /** Provenance of works installed from a Work Share link. */
 export const shareInstallations = sqliteTable(

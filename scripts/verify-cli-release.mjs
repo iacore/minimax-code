@@ -39,7 +39,7 @@ try {
   delete env.NODE_OPTIONS;
   execFileSync('npm', ['install', '--global', '--prefix', prefix,
     '--registry=https://registry.npmjs.org/', '--include=optional', '--ignore-scripts=false',
-    '--allow-scripts=better-sqlite3', '--no-audit', '--no-fund', archive],
+    '--no-audit', '--no-fund', archive],
   { cwd: home, env, stdio: 'inherit', timeout: 300000 });
   const installed = path.join(prefix, 'lib/node_modules/@minimax-ai/code');
   const release = JSON.parse(readFileSync(path.join(installed, 'release.json'), 'utf8'));
@@ -49,9 +49,10 @@ try {
   const result = execFileSync(path.join(prefix, 'bin/mcode'), ['--version'], { cwd: home, env, encoding: 'utf8', timeout: 30000 });
   assert.equal(result.trim(), version);
   const require = createRequire(path.join(installed, 'package.json'));
-  const Database = require('better-sqlite3');
-  const db = new Database(':memory:');
-  try { assert.equal(db.prepare('select 42 as value').get().value, 42); } finally { db.close(); }
+  const sqliteProbe = execFileSync(process.env.BUN_BIN ?? 'bun', [
+    '-e', "import { Database } from 'bun:sqlite'; const db = new Database(':memory:'); try { if (db.prepare('select 42 as value').get().value !== 42) process.exit(1); } finally { db.close(); }",
+  ], { cwd: home, env, encoding: 'utf8', timeout: 30000 });
+  assert.equal(sqliteProbe, '');
   assert.match(execFileSync(require('@vscode/ripgrep').rgPath, ['--version'], { encoding: 'utf8' }), /ripgrep/);
   execFileSync(process.execPath, ['--test', 'test/smoke.test.mjs', 'test/byok.test.mjs'], {
     cwd: root, env: { ...env, MCODE_TEST_CLI: path.join(installed, 'cli.js') }, stdio: 'inherit', timeout: 240000,

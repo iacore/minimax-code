@@ -2,17 +2,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { AppDb } from "../../src/infra/db/client.js";
 import { DatabaseClient } from "../../src/infra/db/client.js";
+import { sql } from "../../src/infra/db/sql.js";
 import { initializeDatabase } from "../../src/infra/db/initialize.js";
-import {
-  legacyQueues,
-  queueItems,
-  queueRowMigrations,
-} from "../../src/infra/db/schema/queue.js";
 import {
   createQueueRepository,
   createQueueTurnAdmissionPriorityFence,
@@ -1035,27 +1030,19 @@ describe("QueueRepository claims, recovery, and migration", () => {
       message: message("legacy"),
       createdAt: 1,
     };
-    client.db
-      .insert(legacyQueues)
-      .values({
-        sessionId: "legacy",
-        itemsJson: JSON.stringify([legacy]),
-      })
-      .run();
+    client.db.run(
+      sql`INSERT INTO local_runtime_queues (session_id, items_json) VALUES (${"legacy"}, ${JSON.stringify([legacy])})`,
+    );
     expect(await queue.list("legacy")).toEqual([]);
     expect(
-      client.db
-        .select()
-        .from(queueRowMigrations)
-        .where(eq(queueRowMigrations.sessionId, "legacy"))
-        .get(),
+      client.db.get(
+        sql`SELECT session_id AS sessionId FROM local_runtime_queue_row_migrations WHERE session_id = ${"legacy"}`,
+      ),
     ).toBeDefined();
     expect(
-      client.db
-        .select()
-        .from(legacyQueues)
-        .where(eq(legacyQueues.sessionId, "legacy"))
-        .get(),
+      client.db.get(
+        sql`SELECT session_id AS sessionId FROM local_runtime_queues WHERE session_id = ${"legacy"}`,
+      ),
     ).toBeDefined();
   });
 });
@@ -1117,38 +1104,27 @@ describe("QueueRepository mutations, recovery, and deletion", () => {
     ).rejects.toBeInstanceOf(QueueEnqueueAdmissionError);
 
     const { client, queue } = await setup();
-    client.db
-      .insert(queueItems)
-      .values({
-        sessionId: "corrupt",
-        itemId: "bad",
-        status: "queued",
-        createdAtMs: 1,
-        dataJson: "{",
-      })
-      .run();
+    client.db.run(
+      sql`INSERT INTO local_runtime_queue_items (session_id, item_id, status, created_at_ms, data_json)
+        VALUES (${"corrupt"}, ${"bad"}, ${"queued"}, ${1}, ${"{"})`,
+    );
     await expect(queue.list("corrupt")).rejects.toBeInstanceOf(
       QueueDataCorruptionError,
     );
 
-    client.db
-      .insert(legacyQueues)
-      .values({ sessionId: "legacy-corrupt", itemsJson: "{" })
-      .run();
+    client.db.run(
+      sql`INSERT INTO local_runtime_queues (session_id, items_json) VALUES (${"legacy-corrupt"}, ${"{"})`,
+    );
     await expect(queue.list("legacy-corrupt")).resolves.toEqual([]);
     expect(
-      client.db
-        .select()
-        .from(queueRowMigrations)
-        .where(eq(queueRowMigrations.sessionId, "legacy-corrupt"))
-        .get(),
+      client.db.get(
+        sql`SELECT session_id AS sessionId FROM local_runtime_queue_row_migrations WHERE session_id = ${"legacy-corrupt"}`,
+      ),
     ).toBeDefined();
     expect(
-      client.db
-        .select()
-        .from(legacyQueues)
-        .where(eq(legacyQueues.sessionId, "legacy-corrupt"))
-        .get(),
+      client.db.get(
+        sql`SELECT session_id AS sessionId FROM local_runtime_queues WHERE session_id = ${"legacy-corrupt"}`,
+      ),
     ).toBeDefined();
   });
 
@@ -1164,7 +1140,7 @@ describe("QueueRepository mutations, recovery, and deletion", () => {
     const first = await queue.enqueue(input("one", "d1"));
     const second = await queue.enqueue(input("two", "d2"));
     if (!first || !second) throw new Error("Queue fixture missing");
-    const before = client.db.select().from(queueItems).all();
+    const before = client.db.all(sql`SELECT * FROM local_runtime_queue_items ORDER BY id`);
     blocked = true;
 
     await expect(
@@ -1187,7 +1163,7 @@ describe("QueueRepository mutations, recovery, and deletion", () => {
       }),
     ).rejects.toBeInstanceOf(QueueEnqueueAdmissionError);
 
-    expect(client.db.select().from(queueItems).all()).toEqual(before);
+    expect(client.db.all(sql`SELECT * FROM local_runtime_queue_items ORDER BY id`)).toEqual(before);
   });
 });
 

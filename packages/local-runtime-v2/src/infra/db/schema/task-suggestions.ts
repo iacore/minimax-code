@@ -5,7 +5,7 @@ import {
   sqliteTable,
   text,
   uniqueIndex,
-} from 'drizzle-orm/sqlite-core';
+} from '../schema-core.js';
 
 export const taskSuggestions = sqliteTable(
   'local_runtime_task_suggestions',

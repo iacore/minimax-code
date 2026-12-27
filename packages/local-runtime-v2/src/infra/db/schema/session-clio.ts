@@ -1,5 +1,5 @@
-import { sql } from 'drizzle-orm';
-import { check, index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { sql } from '../schema-core.js';
+import { check, index, integer, primaryKey, sqliteTable, text } from '../schema-core.js';
 
 /**
  * Durable Session Clio source state, partitioned by the identity that produced it.

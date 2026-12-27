@@ -108,7 +108,7 @@ export async function updateLocalConfigFile(
   } catch (err) {
     throw toLocalConfigError(err);
   } finally {
-    await release?.().catch(() => undefined);
+    await release?.()?.catch(() => undefined);
   }
 }
 
@@ -183,7 +183,7 @@ export async function compareAndSetLocalModelContext(
   } catch (err) {
     throw toLocalConfigError(err);
   } finally {
-    await release?.().catch(() => undefined);
+    await release?.()?.catch(() => undefined);
   }
 }
 
@@ -278,7 +278,7 @@ export async function updateLocalByokConfig(
   } catch (err) {
     throw toLocalConfigError(err);
   } finally {
-    await release?.().catch(() => undefined);
+    await release?.()?.catch(() => undefined);
   }
 }
 

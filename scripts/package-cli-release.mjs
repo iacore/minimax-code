@@ -90,7 +90,7 @@ export async function packageCliRelease({ tag, out }) {
 
 Built from https://github.com/MiniMax-AI/minimax-code/tree/${revision}.
 Install this tar.gz with npm. Node.js must satisfy the package engines requirement.
-Keep optional dependencies enabled and allow better-sqlite3 installation scripts.
+Runs on Bun (bun:sqlite is built in).
 Update by installing a newer GitHub release archive; the built-in updater follows npm.
 The archive uses the same package name, mcode command and user data as the official npm CLI.
 See https://github.com/MiniMax-AI/minimax-code/blob/${revision}/docs/installation.md.

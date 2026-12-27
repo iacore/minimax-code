@@ -1,6 +1,7 @@
-import * as undici from 'undici';
 // The package path, not the bare name: Bun aliases `undici` to its own shim,
-// which has no Socks5ProxyAgent; `undici/index.js` loads the real package.
+// which has no Socks5ProxyAgent and a separate global dispatcher;
+// `undici/index.js` loads the real package for both classes and globals.
+import * as undici from 'undici/index.js';
 import { Agent, buildConnector, Dispatcher, ProxyAgent, Socks5ProxyAgent } from 'undici/index.js';
 
 const LOOPBACK_NO_PROXY_ENTRIES = ['localhost', '127.0.0.1', '::1'] as const;

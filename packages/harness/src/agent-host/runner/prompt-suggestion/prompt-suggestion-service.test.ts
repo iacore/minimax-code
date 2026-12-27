@@ -954,7 +954,7 @@ describe('suggestion request built from the recent conversation', () => {
     const [model, context, options] = f.stream.mock.calls[0]!;
     expect(model).toBe(f.capture.prepared.model);
     expect(context.systemPrompt).toBeUndefined();
-    expect(context.tools).toBeUndefined();
+    expect(context.tools).toEqual([]);
     expect(context.messages).toHaveLength(1);
     const prompt = context.messages[0].content as string;
     expect(prompt).toContain('<user>修复这个 bug 并跑测试</user>');

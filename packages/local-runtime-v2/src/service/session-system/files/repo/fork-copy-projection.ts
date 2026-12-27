@@ -1,9 +1,8 @@
 import { collectMessageAssetItems } from '@mavis/shared/asset-markup';
-import { and, desc, eq } from 'drizzle-orm';
 
 import type { AppDb } from '../../../../infra/db/client.js';
+import { sql } from '../../../../infra/db/sql.js';
 import { SESSION_ASSET_INDEX_VERSION } from '../index-policy.js';
-import { messageRows, sessionAssetIndexState } from '../../../../infra/db/schema/messages.js';
 
 export interface ForkAssetProjection {
   readonly messageId: string;
@@ -23,49 +22,42 @@ export function reconcileForkDisplayAssets(
     byMessage.set(outcome.messageId, replacements);
   }
   for (const [messageId, replacements] of byMessage) {
-    const row = db
-      .select({ dataJson: messageRows.dataJson })
-      .from(messageRows)
-      .where(and(eq(messageRows.sessionId, targetSessionId), eq(messageRows.messageId, messageId)))
-      .get();
+    const row = db.get<{ dataJson: string }>(
+      sql`SELECT data_json AS dataJson FROM local_runtime_message_rows
+        WHERE session_id = ${targetSessionId} AND msg_id = ${messageId}`,
+    );
     if (!row) continue;
     const nextDataJson = rewriteForkDisplayAssetData(row.dataJson, replacements);
     if (nextDataJson === row.dataJson) continue;
-    db.update(messageRows)
-      .set({ dataJson: nextDataJson })
-      .where(and(eq(messageRows.sessionId, targetSessionId), eq(messageRows.messageId, messageId)))
-      .run();
+    db.run(
+      sql`UPDATE local_runtime_message_rows SET data_json = ${nextDataJson}
+        WHERE session_id = ${targetSessionId} AND msg_id = ${messageId}`,
+    );
   }
 }
 
 export function removeForkDisplayAssets(db: AppDb, targetSessionId: string): void {
-  const rows = db
-    .select({ messageId: messageRows.messageId, dataJson: messageRows.dataJson })
-    .from(messageRows)
-    .where(eq(messageRows.sessionId, targetSessionId))
-    .all();
+  const rows = db.all<{ messageId: string; dataJson: string }>(
+    sql`SELECT msg_id AS messageId, data_json AS dataJson
+      FROM local_runtime_message_rows WHERE session_id = ${targetSessionId}`,
+  );
   for (const row of rows) {
     const replacements = forkAssetRemovalMap(row.dataJson);
     if (replacements.size === 0) continue;
     const nextDataJson = rewriteForkDisplayAssetData(row.dataJson, replacements);
-    db.update(messageRows)
-      .set({ dataJson: nextDataJson })
-      .where(
-        and(eq(messageRows.sessionId, targetSessionId), eq(messageRows.messageId, row.messageId)),
-      )
-      .run();
+    db.run(
+      sql`UPDATE local_runtime_message_rows SET data_json = ${nextDataJson}
+        WHERE session_id = ${targetSessionId} AND msg_id = ${row.messageId}`,
+    );
   }
 }
 
 export function markAssetIndexCurrent(db: AppDb, sessionId: string, indexedAtMs: number): void {
   const latestRowId =
-    db
-      .select({ id: messageRows.id })
-      .from(messageRows)
-      .where(eq(messageRows.sessionId, sessionId))
-      .orderBy(desc(messageRows.id))
-      .limit(1)
-      .get()?.id ?? 0;
+    db.get<{ id: number }>(
+      sql`SELECT id FROM local_runtime_message_rows
+        WHERE session_id = ${sessionId} ORDER BY id DESC LIMIT 1`,
+    )?.id ?? 0;
   const state = {
     sessionId,
     indexVersion: SESSION_ASSET_INDEX_VERSION,
@@ -74,10 +66,20 @@ export function markAssetIndexCurrent(db: AppDb, sessionId: string, indexedAtMs:
     status: 'ready',
     errorJson: null,
   };
-  db.insert(sessionAssetIndexState)
-    .values(state)
-    .onConflictDoUpdate({ target: sessionAssetIndexState.sessionId, set: state })
-    .run();
+  db.run(
+    sql`INSERT INTO local_runtime_session_asset_index_state
+      (session_id, index_version, indexed_through_message_row_id, indexed_at_ms, status, error_json)
+      VALUES (
+        ${state.sessionId}, ${state.indexVersion}, ${state.indexedThroughMessageRowId},
+        ${state.indexedAtMs}, ${state.status}, ${state.errorJson}
+      )
+      ON CONFLICT (session_id) DO UPDATE SET
+        index_version = excluded.index_version,
+        indexed_through_message_row_id = excluded.indexed_through_message_row_id,
+        indexed_at_ms = excluded.indexed_at_ms,
+        status = excluded.status,
+        error_json = excluded.error_json`,
+  );
 }
 
 function rewriteForkDisplayAssetData(

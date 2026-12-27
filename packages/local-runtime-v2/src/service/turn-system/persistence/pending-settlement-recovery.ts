@@ -1,6 +1,4 @@
-import { and, eq } from 'drizzle-orm';
-
-import { sessionLocks, turnIngress } from '../../../infra/db/schema/turn.js';
+import { sql } from '../../../infra/db/sql.js';
 import type { QueueCommittedFact } from '../../session-system/index.js';
 import type {
   TurnRecoveryTerminalFact,
@@ -83,29 +81,20 @@ export function recoverPendingSettlementInTransaction(
   pending: PendingSettlement,
   completedAtMs: number,
 ): TurnRecoveryTerminalFact | undefined {
-  const lock = tx
-    .select({ ownerId: sessionLocks.ownerId, ownerKind: sessionLocks.ownerKind })
-    .from(sessionLocks)
-    .where(eq(sessionLocks.sessionId, pending.sessionId))
-    .get();
-  const receipt = tx
-    .select({ status: turnIngress.status })
-    .from(turnIngress)
-    .where(
-      and(eq(turnIngress.sessionId, pending.sessionId), eq(turnIngress.turnId, pending.turnId)),
-    )
-    .get();
+  const lock = tx.get<{ ownerId: string; ownerKind: string }>(
+    sql`SELECT owner_id AS ownerId, owner_kind AS ownerKind
+      FROM local_runtime_session_locks WHERE session_id = ${pending.sessionId}`,
+  );
+  const receipt = tx.get<{ status: string }>(
+    sql`SELECT status FROM local_runtime_turn_ingress
+      WHERE session_id = ${pending.sessionId} AND turn_id = ${pending.turnId}`,
+  );
   if (lock?.ownerId !== pending.leaseId || receipt?.status !== 'accepted') return undefined;
-  tx.update(turnIngress)
-    .set({ status: 'failed', completedAtMs })
-    .where(
-      and(
-        eq(turnIngress.sessionId, pending.sessionId),
-        eq(turnIngress.turnId, pending.turnId),
-        eq(turnIngress.status, 'accepted'),
-      ),
-    )
-    .run();
+  tx.run(
+    sql`UPDATE local_runtime_turn_ingress SET status = 'failed', completed_at_ms = ${completedAtMs}
+      WHERE session_id = ${pending.sessionId} AND turn_id = ${pending.turnId}
+        AND status = 'accepted'`,
+  );
   releaseOrPromoteDeletionFence(tx, {
     sessionId: pending.sessionId,
     leaseId: pending.leaseId,
@@ -130,23 +119,20 @@ export function releaseOrPromoteDeletionFence(
     readonly completedAtMs: number;
   },
 ) {
-  const ownership = and(
-    eq(sessionLocks.sessionId, input.sessionId),
-    eq(sessionLocks.ownerId, input.leaseId),
-  );
   if (
     input.ownerKind === TURN_DELETING_OWNER_KIND ||
     input.ownerKind === COMPACTION_DELETING_OWNER_KIND
   ) {
-    return tx
-      .update(sessionLocks)
-      .set({
-        ownerKind: SESSION_DELETION_OWNER_KIND,
-        acquiredAtMs: input.completedAtMs,
-        expiresAtMs: DELETION_FENCE_EXPIRES_AT_MS,
-      })
-      .where(ownership)
-      .run();
+    return tx.run(
+      sql`UPDATE local_runtime_session_locks
+        SET owner_kind = ${SESSION_DELETION_OWNER_KIND},
+          acquired_at_ms = ${input.completedAtMs},
+          expires_at_ms = ${DELETION_FENCE_EXPIRES_AT_MS}
+        WHERE session_id = ${input.sessionId} AND owner_id = ${input.leaseId}`,
+    );
   }
-  return tx.delete(sessionLocks).where(ownership).run();
+  return tx.run(
+    sql`DELETE FROM local_runtime_session_locks
+      WHERE session_id = ${input.sessionId} AND owner_id = ${input.leaseId}`,
+  );
 }

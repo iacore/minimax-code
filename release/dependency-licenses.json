@@ -1313,14 +1313,6 @@
       "homepage": "https://github.com/beatgammit/base64-js"
     },
     {
-      "name": "better-sqlite3",
-      "versions": [
-        "12.11.1"
-      ],
-      "license": "MIT",
-      "homepage": "http://github.com/WiseLibs/better-sqlite3"
-    },
-    {
       "name": "bignumber.js",
       "versions": [
         "9.3.1"
@@ -1769,14 +1761,6 @@
       ],
       "license": "Apache-2.0",
       "homepage": "https://github.com/eslint/doctrine"
-    },
-    {
-      "name": "drizzle-orm",
-      "versions": [
-        "0.45.2"
-      ],
-      "license": "Apache-2.0",
-      "homepage": "https://orm.drizzle.team"
     },
     {
       "name": "dunder-proto",

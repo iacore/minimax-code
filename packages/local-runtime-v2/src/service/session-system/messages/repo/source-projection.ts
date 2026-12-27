@@ -1,10 +1,5 @@
-import { and, eq, sql } from 'drizzle-orm';
-
 import type { AppDb } from '../../../../infra/db/client.js';
-import {
-  sessionResources,
-  sessionTurnResources,
-} from '../../../../infra/db/schema/session-resources.js';
+import { sql } from '../../../../infra/db/sql.js';
 import type { NormalizedDisplayMessage } from './contract.js';
 
 const MAX_JSON_TEXT_LENGTH = 2_000_000;
@@ -58,81 +53,59 @@ export function syncMessageSourceProjection(
   message: NormalizedDisplayMessage,
   nowMs: number,
 ): void {
-  db.delete(sessionTurnResources)
-    .where(
-      and(
-        eq(sessionTurnResources.sessionId, sessionId),
-        eq(sessionTurnResources.messageId, message.msgId),
-      ),
-    )
-    .run();
+  db.run(
+    sql`DELETE FROM session_turn_resources
+      WHERE session_id = ${sessionId} AND msg_id = ${message.msgId}`,
+  );
 
   const projections = collectMessageSourceProjections(message.dataJson);
   if (projections.length === 0) return;
 
   let nextResourceIndex =
-    (db
-      .select({ value: sql<number>`coalesce(max(${sessionResources.resourceIndex}), 0)` })
-      .from(sessionResources)
-      .where(eq(sessionResources.sessionId, sessionId))
-      .get()?.value ?? 0) + 1;
+    (db.get<{ value: number }>(
+      sql`SELECT coalesce(max(resource_index), 0) AS value
+        FROM session_resources WHERE session_id = ${sessionId}`,
+    )?.value ?? 0) + 1;
 
   projections.forEach((projection, resourceOrdinal) => {
-    const existing = db
-      .select({
-        resourceIndex: sessionResources.resourceIndex,
-        resourceDataJson: sessionResources.resourceDataJson,
-      })
-      .from(sessionResources)
-      .where(
-        and(
-          eq(sessionResources.sessionId, sessionId),
-          eq(sessionResources.resourceType, projection.type),
-          eq(sessionResources.resourceKey, projection.resourceKey),
-        ),
-      )
-      .get();
+    const existing = db.get<{ resourceIndex: number; resourceDataJson: string }>(
+      sql`SELECT resource_index AS resourceIndex, resource_data_json AS resourceDataJson
+        FROM session_resources
+        WHERE session_id = ${sessionId}
+          AND resource_type = ${projection.type}
+          AND resource_key = ${projection.resourceKey}`,
+    );
     const resourceIndex = existing?.resourceIndex ?? nextResourceIndex++;
     const resourceData = mergeResourceData(existing?.resourceDataJson, projection);
     const resourceDataJson = JSON.stringify({ version: 1, ...resourceData });
 
     if (existing) {
-      db.update(sessionResources)
-        .set({ resourceDataJson, updatedAtMs: nowMs })
-        .where(
-          and(
-            eq(sessionResources.sessionId, sessionId),
-            eq(sessionResources.resourceIndex, resourceIndex),
-          ),
-        )
-        .run();
+      db.run(
+        sql`UPDATE session_resources
+          SET resource_data_json = ${resourceDataJson}, updated_at_ms = ${nowMs}
+          WHERE session_id = ${sessionId} AND resource_index = ${resourceIndex}`,
+      );
     } else {
-      db.insert(sessionResources)
-        .values({
-          sessionId,
-          resourceIndex,
-          resourceType: projection.type,
-          sourceId: `${projection.type}:${String(resourceIndex)}`,
-          resourceKey: projection.resourceKey,
-          resourceDataJson,
-          resourceDataVersion: 1,
-          createdAtMs: message.createdAtMs,
-          updatedAtMs: nowMs,
-        })
-        .run();
+      db.run(
+        sql`INSERT INTO session_resources (
+          session_id, resource_index, resource_type, source_id, resource_key,
+          resource_data_json, resource_data_version, created_at_ms, updated_at_ms
+        ) VALUES (
+          ${sessionId}, ${resourceIndex}, ${projection.type},
+          ${projection.type + ':' + String(resourceIndex)}, ${projection.resourceKey},
+          ${resourceDataJson}, 1, ${message.createdAtMs}, ${nowMs}
+        )`,
+      );
     }
 
-    db.insert(sessionTurnResources)
-      .values({
-        sessionId,
-        turnId: message.turnId ?? message.msgId,
-        messageId: message.msgId,
-        resourceIndex,
-        resourceOrdinal,
-        toolCallId: projection.toolCallId,
-        createdAtMs: message.createdAtMs,
-      })
-      .run();
+    db.run(
+      sql`INSERT INTO session_turn_resources (
+        session_id, turn_id, msg_id, resource_index, resource_ordinal, tool_call_id, created_at_ms
+      ) VALUES (
+        ${sessionId}, ${message.turnId ?? message.msgId}, ${message.msgId},
+        ${resourceIndex}, ${resourceOrdinal}, ${projection.toolCallId}, ${message.createdAtMs}
+      )`,
+    );
   });
 }
 

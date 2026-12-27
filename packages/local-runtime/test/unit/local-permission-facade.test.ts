@@ -1383,6 +1383,9 @@ describe('LocalPermissionFacade', () => {
       '%s preserves quoted home-like rm targets through the Windows execution plan',
       async (permissionMode) => {
         const homeDir = String.raw`C:\Users\alice`;
+        // Bun's os.homedir() reads HOME only at process start; mock the export
+        // so env stubs and production code see the simulated Windows home.
+        const homeSpy = vi.spyOn(os, 'homedir').mockReturnValue(homeDir);
         vi.stubEnv('HOME', homeDir);
         vi.stubEnv('USERPROFILE', homeDir);
         try {
@@ -1427,6 +1430,7 @@ describe('LocalPermissionFacade', () => {
             }
           }
         } finally {
+          homeSpy.mockRestore();
           vi.unstubAllEnvs();
         }
       },

@@ -3,17 +3,10 @@ import { resolveBunnyHomeDir } from '@mavis/shared/local-runtime-paths';
 import type { Dirent } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { and, eq, inArray, max } from 'drizzle-orm';
 import type { SessionReportArtifact, SessionReportCapability } from '@mavis/session-report';
 import type { AppDb } from '../../infra/db/client.js';
-import { messageRows } from '../../infra/db/schema/messages.js';
+import { sql } from '../../infra/db/sql.js';
 import { BUNNY_SETTING_PREFIX, type BunnyDb } from '../../infra/db/bunny-store.js';
-import {
-  bunnyAssignmentTaskEvents,
-  bunnyAssignmentTasks,
-  bunnySettings,
-} from '../../infra/db/schema/bunny-store.js';
-import { schedulerJobs } from '../../infra/db/schema/scheduler.js';
 import {
   SPACE_CONTEXT_FILE,
   type SessionAssignment,
@@ -126,13 +119,21 @@ export function createBunnyFeedbackReport(options: BunnyFeedbackReportOptions) {
     const result = new Map<string, number>();
     for (let index = 0; index < sessionIds.length; index += 500) {
       const chunk = sessionIds.slice(index, index + 500);
-      const scope = inArray(messageRows.sessionId, chunk);
-      const rows = db
-        .select({ sessionId: messageRows.sessionId, at: max(messageRows.createdAtMs) })
-        .from(messageRows)
-        .where(role ? and(scope, eq(messageRows.role, role)) : scope)
-        .groupBy(messageRows.sessionId)
-        .all();
+      const rows = db.all<{ sessionId: string; at: number | null }>(
+        role
+          ? sql`
+              SELECT session_id AS sessionId, max(created_at_ms) AS at
+              FROM local_runtime_message_rows
+              WHERE ${sql.in('session_id', chunk)} AND role = ${role}
+              GROUP BY session_id
+            `
+          : sql`
+              SELECT session_id AS sessionId, max(created_at_ms) AS at
+              FROM local_runtime_message_rows
+              WHERE ${sql.in('session_id', chunk)}
+              GROUP BY session_id
+            `,
+      );
       for (const row of rows) if (row.at !== null) result.set(row.sessionId, row.at);
     }
     return result;
@@ -493,6 +494,82 @@ async function spaceMemoryArtifacts(
   return artifacts;
 }
 
+interface RawAssignmentTaskRow {
+  readonly taskId: string;
+  readonly sessionId: string;
+  readonly assignerSessionId: string;
+  readonly assignerAgentName: string;
+  readonly assignerWasRoot: number | null;
+  readonly via: string;
+  readonly depth: number;
+  readonly reportBack: number;
+  readonly assignedAtMs: number;
+  readonly goal: string | null;
+  readonly doneWhen: string | null;
+  readonly userWords: string | null;
+  readonly originChannel: string | null;
+  readonly requestId: string | null;
+  readonly requestAssignerSessionId: string | null;
+  readonly pendingStartContent: string | null;
+  readonly pendingStartQueuedAtMs: number | null;
+  readonly pendingStartAttachments: string | null;
+  readonly completionState: string | null;
+  readonly completionBy: string | null;
+  readonly completionAtMs: number | null;
+  readonly completionSummary: string | null;
+  readonly reviewSessionId: string | null;
+  readonly reviewTurnId: string | null;
+  readonly reviewReportKey: string | null;
+  readonly reviewSummary: string | null;
+  readonly lastReportedKey: string | null;
+  readonly revision: number;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+}
+
+interface RawAssignmentTaskEventRow {
+  readonly seq: number;
+  readonly taskId: string;
+  readonly type: string;
+  readonly payload: string;
+  readonly dedupeKey: string | null;
+  readonly createdAtMs: number;
+}
+
+interface RawSchedulerJobRow {
+  readonly schedulerId: string;
+  readonly handlerKey: string;
+  readonly scheduleJson: string;
+  readonly runCount: number;
+  readonly state: string;
+  readonly nextRunAtMs: number | null;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+  readonly scheduleGeneration: number;
+}
+
+function parseJsonColumn<T>(value: string | null): T | null {
+  return value === null ? null : (JSON.parse(value) as T);
+}
+
+function parseAssignmentTaskRow(row: RawAssignmentTaskRow) {
+  return {
+    ...row,
+    assignerWasRoot: row.assignerWasRoot === null ? null : Number(row.assignerWasRoot) === 1,
+    reportBack: Number(row.reportBack) === 1,
+    doneWhen: parseJsonColumn<string[]>(row.doneWhen),
+    originChannel: parseJsonColumn<{
+      platform: string;
+      clientName: string;
+      chatId: string;
+      chatType: string;
+      senderId?: string;
+      threadId?: string;
+    }>(row.originChannel),
+    pendingStartAttachments: parseJsonColumn<string[]>(row.pendingStartAttachments),
+  };
+}
+
 async function collectState(input: {
   db: AppDb;
   bunnyDb: BunnyDb;
@@ -508,20 +585,48 @@ async function collectState(input: {
   const tasks = input.sessionIds.length
     ? chunked(input.sessionIds, (chunk) =>
         bunnyDb
-          .select()
-          .from(bunnyAssignmentTasks)
-          .where(inArray(bunnyAssignmentTasks.sessionId, chunk))
-          .all(),
+          .all<RawAssignmentTaskRow>(
+            sql`
+              SELECT task_id AS taskId, session_id AS sessionId,
+                     assigner_session_id AS assignerSessionId,
+                     assigner_agent_name AS assignerAgentName,
+                     assigner_was_root AS assignerWasRoot, via AS via, depth AS depth,
+                     report_back AS reportBack, assigned_at_ms AS assignedAtMs, goal AS goal,
+                     done_when_json AS doneWhen, user_words AS userWords,
+                     origin_channel_json AS originChannel, request_id AS requestId,
+                     request_assigner_session_id AS requestAssignerSessionId,
+                     pending_start_content AS pendingStartContent,
+                     pending_start_queued_at_ms AS pendingStartQueuedAtMs,
+                     pending_start_attachments_json AS pendingStartAttachments,
+                     completion_state AS completionState, completion_by AS completionBy,
+                     completion_at_ms AS completionAtMs, completion_summary AS completionSummary,
+                     review_session_id AS reviewSessionId, review_turn_id AS reviewTurnId,
+                     review_report_key AS reviewReportKey, review_summary AS reviewSummary,
+                     last_reported_key AS lastReportedKey, revision AS revision,
+                     created_at_ms AS createdAtMs, updated_at_ms AS updatedAtMs
+              FROM local_runtime_assignment_tasks
+              WHERE ${sql.in('session_id', chunk)}
+            `,
+          )
+          .map(parseAssignmentTaskRow),
       )
     : [];
   const taskIds = tasks.map((task) => task.taskId);
   const taskEvents = taskIds.length
     ? chunked(taskIds, (chunk) =>
         bunnyDb
-          .select()
-          .from(bunnyAssignmentTaskEvents)
-          .where(inArray(bunnyAssignmentTaskEvents.taskId, chunk))
-          .all(),
+          .all<RawAssignmentTaskEventRow>(
+            sql`
+              SELECT seq AS seq, task_id AS taskId, type AS type, payload_json AS payload,
+                     dedupe_key AS dedupeKey, created_at_ms AS createdAtMs
+              FROM local_runtime_assignment_task_events
+              WHERE ${sql.in('task_id', chunk)}
+            `,
+          )
+          .map((row) => ({
+            ...row,
+            payload: JSON.parse(row.payload) as Record<string, unknown>,
+          })),
       )
     : [];
   const schedulerIds = input.routines.map((row) => row.schedulerId);
@@ -537,14 +642,28 @@ async function collectState(input: {
     routines: input.routines,
     routineSchedules: schedulerIds.length
       ? chunked(schedulerIds, (chunk) =>
-          db.select().from(schedulerJobs).where(inArray(schedulerJobs.schedulerId, chunk)).all(),
+          db
+            .all<RawSchedulerJobRow>(
+              sql`
+                SELECT scheduler_id AS schedulerId, handler_key AS handlerKey,
+                       schedule_json AS scheduleJson, run_count AS runCount, state AS state,
+                       next_run_at_ms AS nextRunAtMs, created_at_ms AS createdAtMs,
+                       updated_at_ms AS updatedAtMs, schedule_generation AS scheduleGeneration
+                FROM local_runtime_v2_scheduler_jobs
+                WHERE ${sql.in('scheduler_id', chunk)}
+              `,
+            )
+            .map((row) => ({
+              ...row,
+              scheduleJson: JSON.parse(row.scheduleJson) as unknown,
+            })),
         )
       : [],
     runs: input.runs,
     settings: bunnyDb
-      .select()
-      .from(bunnySettings)
-      .all()
+      .all<{ key: string; valueJson: string }>(
+        sql`SELECT key AS key, value_json AS valueJson FROM bunny_settings`,
+      )
       .filter((row) => row.key.startsWith(BUNNY_SETTING_PREFIX)),
     tasks,
     taskEvents,

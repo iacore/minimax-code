@@ -9,7 +9,7 @@ import { TuiWelcome } from "../../../../../src/tui/shell/welcome/component.js";
 import { stripAnsi } from "../../../../../src/tui/rendering/text.js";
 import { LIGHTWEIGHT_SESSION_PURPOSE } from "@mavis/protocol/local";
 
-const defaultQueueLabel = `${formatTuiShortcut("alt+enter")} queue`;
+const defaultQueueLabel = `${formatTuiShortcut("alt+enter")} remind`;
 
 const idleChat = {
   status: "idle" as const,
@@ -303,18 +303,18 @@ describe("visible presentation selector", () => {
   });
 
   it.each([
-    { keys: "ctrl+enter", attachmentCount: 0, label: "Ctrl+Enter queue" },
+    { keys: "ctrl+enter", attachmentCount: 0, label: "Ctrl+Enter remind" },
     {
       keys: "ctrl+enter",
       attachmentCount: 1,
-      label: "1 attachment · Ctrl+Enter queue",
+      label: "1 attachment · Ctrl+Enter remind",
     },
     {
       keys: ["ctrl+enter", "alt+enter"],
       attachmentCount: 2,
-      label: "2 attachments · Ctrl+Enter / Alt+Enter queue",
+      label: "2 attachments · Ctrl+Enter / Alt+Enter remind",
     },
-    { keys: [], attachmentCount: 0, label: "Unbound queue" },
+    { keys: [], attachmentCount: 0, label: "Unbound remind" },
   ] as const)(
     "uses the effective queue binding in the merged draft label: $label",
     ({ keys, attachmentCount, label }) => {

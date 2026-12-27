@@ -13,6 +13,8 @@ The Civet compiler is embedded as the `lean4civet` git submodule. After
 cloning, initialize it and build the package once (`dist/` is gitignored):
 
 ```sh
+git clone --recurse-submodules <repo-url> mcode
+# in an existing checkout:
 git submodule update --init lean4civet
 (cd lean4civet && lake build)
 ```

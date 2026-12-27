@@ -1,8 +1,8 @@
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { integer, sqliteTable, text } from '../schema-core.js';
 
 /**
  * Read-only mapping of the v1-owned Questionnaire table. The v1 migration
- * remains the sole DDL owner while v2 compatibility adapters use typed Drizzle
+ * remains the sole DDL owner while v2 compatibility adapters use typed raw SQL
  * expressions against the shared database.
  */
 export const questionnaireRequests = sqliteTable('questionnaire_requests', {

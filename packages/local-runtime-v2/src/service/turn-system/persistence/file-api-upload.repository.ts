@@ -1,7 +1,5 @@
-import { and, eq } from 'drizzle-orm';
-
 import type { AppDb } from '../../../infra/db/client.js';
-import { fileApiUploads } from '../../../infra/db/schema/file-api.js';
+import { sql } from '../../../infra/db/sql.js';
 import type {
   FileApiUploadKey,
   FileApiUploadStore,
@@ -46,58 +44,68 @@ export function createFileApiUploadStoreSource(options: {
   };
 }
 
+interface FileApiUploadRow {
+  readonly sessionId: string;
+  readonly cacheKey: string;
+  readonly contentHash: string;
+  readonly endpointHash: string;
+  readonly callerIdentityHash: string;
+  readonly ttlSec: number;
+  readonly fileId: string;
+  readonly expiresAtMs: number;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+}
+
+const FILE_API_UPLOAD_COLUMNS = sql.literal(`
+  session_id AS sessionId, cache_key AS cacheKey, content_hash AS contentHash,
+  endpoint_hash AS endpointHash, caller_identity_hash AS callerIdentityHash,
+  ttl_sec AS ttlSec, file_id AS fileId, expires_at_ms AS expiresAtMs,
+  created_at_ms AS createdAtMs, updated_at_ms AS updatedAtMs
+`);
+
 function createSessionStore(db: AppDb, sessionId: string, nowMs: () => number): FileApiUploadStore {
   return {
     get: (cacheKey, key) => {
-      const row = db
-        .select()
-        .from(fileApiUploads)
-        .where(and(eq(fileApiUploads.sessionId, sessionId), eq(fileApiUploads.cacheKey, cacheKey)))
-        .get();
+      const row = db.get<FileApiUploadRow>(
+        sql`SELECT ${FILE_API_UPLOAD_COLUMNS} FROM local_runtime_file_api_uploads
+          WHERE session_id = ${sessionId} AND cache_key = ${cacheKey}`,
+      );
       if (!row || !matchesKey(row, key)) return undefined;
       if (row.expiresAtMs <= nowMs()) {
-        db.delete(fileApiUploads)
-          .where(
-            and(eq(fileApiUploads.sessionId, sessionId), eq(fileApiUploads.cacheKey, cacheKey)),
-          )
-          .run();
+        db.run(
+          sql`DELETE FROM local_runtime_file_api_uploads
+            WHERE session_id = ${sessionId} AND cache_key = ${cacheKey}`,
+        );
         return undefined;
       }
       return { fileId: row.fileId, expiresAtMs: row.expiresAtMs };
     },
     set: (cacheKey, _entry, record) => {
       const now = nowMs();
-      db.insert(fileApiUploads)
-        .values({
-          sessionId,
-          cacheKey,
-          contentHash: record.contentHash,
-          endpointHash: record.endpointHash,
-          callerIdentityHash: record.callerIdentityHash,
-          ttlSec: record.ttlSec,
-          fileId: record.fileId,
-          expiresAtMs: record.expiresAtMs,
-          createdAtMs: now,
-          updatedAtMs: now,
-        })
-        .onConflictDoUpdate({
-          target: [fileApiUploads.sessionId, fileApiUploads.cacheKey],
-          set: {
-            contentHash: record.contentHash,
-            endpointHash: record.endpointHash,
-            callerIdentityHash: record.callerIdentityHash,
-            ttlSec: record.ttlSec,
-            fileId: record.fileId,
-            expiresAtMs: record.expiresAtMs,
-            updatedAtMs: now,
-          },
-        })
-        .run();
+      db.run(
+        sql`INSERT INTO local_runtime_file_api_uploads (
+            session_id, cache_key, content_hash, endpoint_hash, caller_identity_hash,
+            ttl_sec, file_id, expires_at_ms, created_at_ms, updated_at_ms
+          ) VALUES (
+            ${sessionId}, ${cacheKey}, ${record.contentHash}, ${record.endpointHash},
+            ${record.callerIdentityHash}, ${record.ttlSec}, ${record.fileId},
+            ${record.expiresAtMs}, ${now}, ${now}
+          )
+          ON CONFLICT (session_id, cache_key) DO UPDATE SET
+            content_hash = excluded.content_hash,
+            endpoint_hash = excluded.endpoint_hash,
+            caller_identity_hash = excluded.caller_identity_hash,
+            ttl_sec = excluded.ttl_sec,
+            file_id = excluded.file_id,
+            expires_at_ms = excluded.expires_at_ms,
+            updated_at_ms = excluded.updated_at_ms`,
+      );
     },
   };
 }
 
-function matchesKey(row: typeof fileApiUploads.$inferSelect, key: FileApiUploadKey): boolean {
+function matchesKey(row: FileApiUploadRow, key: FileApiUploadKey): boolean {
   return (
     row.contentHash === key.contentHash &&
     row.endpointHash === key.endpointHash &&

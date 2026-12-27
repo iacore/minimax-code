@@ -1,23 +1,16 @@
 import { createHash } from 'node:crypto';
 
-import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
-
 import type { AppDb } from '../../../../infra/db/client.js';
-import { projects } from '../../../../infra/db/schema/projects.js';
-import { sessionFtsKeys, sessions } from '../../../../infra/db/schema/sessions.js';
+import { sql, type SqlFragment } from '../../../../infra/db/sql.js';
 import {
   latestMessageMatch,
   messageSnippet,
   sessionHasMessageMatch,
 } from '../../messages/repo/search-match.js';
 import { isPrimarySessionAgentName, PRIMARY_SESSION_AGENT_NAMES } from '../agent-name.js';
+import { normalizeAbsolutePath } from '../../shared/path-normalization.js';
 import { sessionInVisibleProject } from '../../shared/project-removal.js';
 import type { SessionRecord, SessionSearchMessageMatch } from './contract.js';
-import {
-  projectKeySql,
-  projectKeysPredicate,
-  workspaceDirsPredicate,
-} from './drizzle/list-predicates.js';
 import { recencyCursorPredicate, recencyOrder, type RecencyCursor } from './pagination.js';
 
 /** 决定哪些 Session 参与搜索的条件，标题和内容两段共用。 */
@@ -57,12 +50,14 @@ interface RecencyRow {
 }
 
 export function writeSessionSearchDocument(db: AppDb, record: SessionRecord): void {
-  db.insert(sessionFtsKeys).values({ sessionId: record.sessionId }).onConflictDoNothing().run();
-  const key = db
-    .select({ rowId: sessionFtsKeys.ftsRowId })
-    .from(sessionFtsKeys)
-    .where(eq(sessionFtsKeys.sessionId, record.sessionId))
-    .get();
+  db.run(
+    sql`INSERT INTO local_runtime_session_fts_keys (session_id) VALUES (${record.sessionId})
+      ON CONFLICT DO NOTHING`,
+  );
+  const key = db.get<{ rowId: number }>(
+    sql`SELECT fts_rowid AS rowId FROM local_runtime_session_fts_keys
+      WHERE session_id = ${record.sessionId}`,
+  );
   if (!key) throw new Error(`Session FTS key missing for ${record.sessionId}`);
   db.run(sql`DELETE FROM local_runtime_sessions_fts WHERE rowid = ${key.rowId}`);
   db.run(sql`INSERT INTO local_runtime_sessions_fts(
@@ -77,11 +72,10 @@ export function writeSessionSearchDocument(db: AppDb, record: SessionRecord): vo
 }
 
 export function deleteSessionSearchDocument(db: AppDb, sessionId: string): void {
-  const key = db
-    .select({ rowId: sessionFtsKeys.ftsRowId })
-    .from(sessionFtsKeys)
-    .where(eq(sessionFtsKeys.sessionId, sessionId))
-    .get();
+  const key = db.get<{ rowId: number }>(
+    sql`SELECT fts_rowid AS rowId FROM local_runtime_session_fts_keys
+      WHERE session_id = ${sessionId}`,
+  );
   if (key) db.run(sql`DELETE FROM local_runtime_sessions_fts WHERE rowid = ${key.rowId}`);
 }
 
@@ -100,7 +94,7 @@ export function searchSessionIds(db: AppDb, options: SessionSearchOptions): Sess
   if (cursor?.kind === 'content') return { sessionIds: [], hasMore: false };
   // 一元加号让这个条件不参与选索引：从 FTS 命中反查 Session 的话，最近更新顺序得临时排序。
   const rows = recencySearchRows(db, options, cursor?.after, [
-    sql`+${sessions.sessionId} IN (${titleMatchSessionIds(query)})`,
+    sql`+local_runtime_sessions.session_id IN (${titleMatchSessionIds(query)})`,
   ]);
   const page = rows.slice(0, options.limit);
   const hasMore = rows.length > options.limit;
@@ -134,8 +128,8 @@ export function searchSessionContentIds(
     options,
     cursor?.kind === 'content' ? cursor.after : undefined,
     [
-      sql`${sessions.sessionId} NOT IN (${titleMatchSessionIds(query)})`,
-      sessionHasMessageMatch(sessions.sessionId, options.keyword),
+      sql`local_runtime_sessions.session_id NOT IN (${titleMatchSessionIds(query)})`,
+      sessionHasMessageMatch(sql`local_runtime_sessions.session_id`, options.keyword),
     ],
   );
   const page = rows.slice(0, options.limit);
@@ -155,23 +149,24 @@ function recencySearchRows(
   db: AppDb,
   options: SessionSearchOptions,
   after: RecencyCursor | undefined,
-  match: readonly SQL[],
+  match: readonly SqlFragment[],
 ): RecencyRow[] {
-  return db
-    .select({
-      sessionId: sessions.sessionId,
-      updatedAtMs: sessions.updatedAtMs,
-      createdAtMs: sessions.createdAtMs,
-    })
-    .from(sessions)
-    .where(and(searchableSessionPredicate(options), recencyCursorPredicate(after), ...match))
-    .orderBy(...recencyOrder())
-    .limit(options.limit + 1)
-    .all();
+  const predicates: SqlFragment[] = [searchableSessionPredicate(options)];
+  const cursor = recencyCursorPredicate(after);
+  if (cursor) predicates.push(cursor);
+  predicates.push(...match);
+  const [updatedOrder, createdOrder, idOrder] = recencyOrder();
+  return db.all<RecencyRow>(
+    sql`SELECT session_id AS sessionId, updated_at_ms AS updatedAtMs, created_at_ms AS createdAtMs
+      FROM local_runtime_sessions
+      WHERE ${sql.and(predicates)}
+      ORDER BY ${updatedOrder}, ${createdOrder}, ${idOrder}
+      LIMIT ${options.limit + 1}`,
+  );
 }
 
 /** 标题搜索文档命中关键词的 Session id。 */
-function titleMatchSessionIds(query: string): SQL {
+function titleMatchSessionIds(query: string): SqlFragment {
   return sql`SELECT session_id FROM local_runtime_sessions_fts
     WHERE local_runtime_sessions_fts MATCH ${query}`;
 }
@@ -182,20 +177,20 @@ export function sessionProjectKeys(
   records: readonly SessionRecord[],
 ): Readonly<Record<string, string>> {
   if (records.length === 0) return {};
-  return Object.fromEntries(
-    db
-      .select({ sessionId: sessions.sessionId, projectKey: projectKeySql() })
-      .from(sessions)
-      .innerJoin(projects, eq(projects.projectId, sessions.projectId))
-      .where(
-        inArray(
-          sessions.sessionId,
-          records.map(({ sessionId }) => sessionId),
-        ),
-      )
-      .all()
-      .map(({ sessionId, projectKey }) => [sessionId, projectKey]),
+  const rows = db.all<{ sessionId: string; projectKey: string }>(
+    sql`SELECT local_runtime_sessions.session_id AS sessionId, ${projectKeySql()} AS projectKey
+      FROM local_runtime_sessions
+      INNER JOIN local_runtime_projects
+        ON local_runtime_projects.project_id = local_runtime_sessions.project_id
+      WHERE local_runtime_sessions.session_id IN ${sql.in(records.map(({ sessionId }) => sessionId))}`,
   );
+  return Object.fromEntries(rows.map(({ sessionId, projectKey }) => [sessionId, projectKey]));
+}
+
+/** 项目行的 key：`default` 或 `workspace:<项目目录>`。 */
+function projectKeySql(): SqlFragment {
+  return sql`CASE WHEN local_runtime_projects.project_kind = 'default' THEN 'default'
+    ELSE 'workspace:' || local_runtime_projects.workspace_dir END`;
 }
 
 /** 本页每个 Session 再按索引查一次，取最新的命中消息；正文没有命中就没有。 */
@@ -216,26 +211,58 @@ function sessionMessageMatch(
  * 标题搜索和内容搜索会返回的 Session，也就是用户在侧栏能看到的 Session：已从侧栏移除的项目里的
  * 任务不算。再按筛选条件收窄：只看选中的工作目录，要求包含归档时不再排除归档。
  */
-function searchableSessionPredicate(scope: SessionSearchScope): SQL {
+function searchableSessionPredicate(scope: SessionSearchScope): SqlFragment {
+  const conditions: SqlFragment[] = [
+    sql`local_runtime_sessions.columnar_version = 3`,
+    ...(scope.includeArchived ? [] : [sql`local_runtime_sessions.archived = 0`]),
+    sql`local_runtime_sessions.visibility <> 'hidden'`,
+    sql`local_runtime_sessions.session_kind NOT IN ('peek', 'cron')`,
+    sessionInVisibleProject(),
+  ];
+  const primaryAgent = primaryAgentSearchPredicate(scope.agentName);
+  if (primaryAgent) conditions.push(primaryAgent);
   // 项目 key 和侧栏的项目一致；传了就以它为准，工作目录只给还不认项目 key 的旧调用方用。
   const workspaces = scope.projectKeys?.length
     ? projectKeysPredicate(scope.projectKeys)
     : workspaceDirsPredicate(scope.workspaceDirs);
-  return sql`${sessions.columnarVersion} = 3
-    ${scope.includeArchived ? sql`` : sql`AND ${sessions.archived} = 0`}
-    AND ${sessions.visibility} <> 'hidden'
-    AND ${sessions.sessionKind} NOT IN ('peek', 'cron')
-    AND ${sessionInVisibleProject()}
-    ${primaryAgentSearchPredicate(scope.agentName)}
-    ${workspaces ? sql`AND ${workspaces}` : sql``}`;
+  if (workspaces) conditions.push(workspaces);
+  return sql`(${sql.and(conditions)})`;
 }
 
-function primaryAgentSearchPredicate(agentName: string | undefined): SQL {
-  if (!agentName) return sql``;
+function primaryAgentSearchPredicate(agentName: string | undefined): SqlFragment | undefined {
+  if (!agentName) return undefined;
   // 一元加号让含两个名字的 IN 不参与选索引：按名字分段走索引的话，最近更新顺序得临时排序。
   return isPrimarySessionAgentName(agentName)
-    ? sql`AND +${sessions.agentName} IN (${PRIMARY_SESSION_AGENT_NAMES[0]}, ${PRIMARY_SESSION_AGENT_NAMES[1]})`
-    : sql`AND ${sessions.agentName} = ${agentName}`;
+    ? sql`+local_runtime_sessions.agent_name IN (${PRIMARY_SESSION_AGENT_NAMES[0]}, ${PRIMARY_SESSION_AGENT_NAMES[1]})`
+    : sql`local_runtime_sessions.agent_name = ${agentName}`;
+}
+
+/** Windows 路径不区分大小写，按小写比较。 */
+const WINDOWS_PATH = /^[A-Za-z]:[\\/]|^\\\\/u;
+
+/** 落在其中任一工作目录；每个目录按 `workspaceDir` 同样的规则比较。空列表不限。 */
+function workspaceDirsPredicate(
+  workspaceDirs: readonly string[] | undefined,
+): SqlFragment | undefined {
+  return workspaceDirs?.length ? sql.or(workspaceDirs.map(workspacePredicate)) : undefined;
+}
+
+function workspacePredicate(workspaceDir: string): SqlFragment {
+  const normalized = normalizeAbsolutePath(workspaceDir);
+  if (!normalized) return sql`0`;
+  return WINDOWS_PATH.test(normalized)
+    ? sql`lower(local_runtime_sessions.workspace_dir) = ${normalized.toLocaleLowerCase()}`
+    : sql`local_runtime_sessions.workspace_dir = ${normalized}`;
+}
+
+/**
+ * 属于其中任一项目的 Session。项目 key 和侧栏、项目接口一致：默认项目是 `default`，工作区项目是
+ * `workspace:<项目目录>`（worktree 已归到主仓库）。Session 和项目的对应关系是 `project_id`。
+ */
+function projectKeysPredicate(projectKeys: readonly string[]): SqlFragment {
+  // 一元加号让它不参与选索引：从项目索引反查会话的话，最近更新顺序得临时排序。
+  return sql`+local_runtime_sessions.project_id IN (SELECT local_runtime_projects.project_id FROM local_runtime_projects
+    WHERE ${projectKeySql()} IN (SELECT value FROM json_each(${JSON.stringify(projectKeys)})))`;
 }
 
 function toSessionSearchTerms(value: string | null | undefined): string {

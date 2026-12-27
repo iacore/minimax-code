@@ -52,7 +52,7 @@ export async function writeTuiStatusLineSetting(
     );
   } finally {
     if (temporaryCreated && temporaryPath) await fs.unlink(temporaryPath).catch(() => undefined);
-    await release?.().catch(() => undefined);
+    await release?.()?.catch(() => undefined);
   }
 }
 

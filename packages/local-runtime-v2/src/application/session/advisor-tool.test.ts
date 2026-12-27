@@ -176,7 +176,7 @@ describe('advisor tool execution', () => {
     const request = provider.requests[0];
     expect(provider.requests).toHaveLength(1);
     expect(request?.context.systemPrompt).toContain('You are an advisor to a coding agent.');
-    expect(request?.context.tools).toBeUndefined();
+    expect(request?.context.tools).toEqual([]);
     expect(request?.context.messages).toHaveLength(1);
     expect(request?.context.messages[0]?.role).toBe('user');
     expect(JSON.stringify(request?.context.messages[0])).toContain('Refactor the parser');
@@ -616,7 +616,7 @@ async function runAdvisorTurn(
 
 describe('advisor tool interrupted by user steering', () => {
   const STEERED_TEXT =
-    'The user sent a new message, so this advisor consultation was interrupted. Read the new message and decide whether to consult the advisor again.';
+    'The user sent a new message while this tool was running; the tool call was interrupted.';
 
   it('stops the advisor request on a user steer and lets the Turn continue without re-asking', async () => {
     const steering = userSteering();
@@ -636,7 +636,7 @@ describe('advisor tool interrupted by user steering', () => {
     expect(turn.toolResult).toMatchObject({
       toolName: 'advisor',
       content: [{ type: 'text', text: STEERED_TEXT }],
-      isError: false,
+      isError: true,
     });
     expect(fixture.provider.requests).toHaveLength(1);
     expect((fixture.provider.requests[0]?.options?.signal as AbortSignal).aborted).toBe(true);
@@ -650,7 +650,10 @@ describe('advisor tool interrupted by user steering', () => {
     const turn = await runAdvisorTurn(fixture, userSteering(true));
 
     expect(turn.mainRequests).toHaveLength(2);
-    expect(turn.toolResult).toMatchObject({ content: [{ type: 'text', text: STEERED_TEXT }] });
+    expect(turn.toolResult).toMatchObject({
+      content: [{ type: 'text', text: STEERED_TEXT }],
+      isError: true,
+    });
     expect(fixture.resolveModel).not.toHaveBeenCalled();
     expect(fixture.provider.requests).toHaveLength(0);
   });

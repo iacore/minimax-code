@@ -1164,7 +1164,7 @@ describe('LocalRuntimeTurnExecutor Bash output capability', () => {
       const input = taskExecutionInput('background');
       await new LocalRuntimeTurnExecutor(opts).execute({
         ...input,
-        assembly: { ...input.assembly, tools: catalog.tools },
+        assembly: { ...input.assembly, tools: catalog.gatedNativeTools },
       });
       expect(runManagedForeground).toHaveBeenCalledTimes(allowed ? 1 : 0);
       expect(startBackground).toHaveBeenCalledTimes(allowed ? 1 : 0);
@@ -7030,9 +7030,9 @@ describe('LocalRuntimeTurnExecutor PTC reminder across real automatic compaction
       script: [true, true, false],
     });
     const reminder = run.reminder!;
-    expect(reminder).toContain(
-      'These tools are only callable inside run_code in this turn: read, bash.',
-    );
+    expect(reminder).toContain('PTC is enabled for this turn.');
+    expect(reminder).toContain('```ptc blocks');
+    expect(reminder).not.toContain('These tools are only callable inside run_code');
     // Two real checkpoint compactions in the Turn's iteration phase.
     expect(run.compactions).toBe(2);
     expect(run.checkpoints).toBe(2);
@@ -7072,23 +7072,22 @@ describe('LocalRuntimeTurnExecutor PTC reminder across real automatic compaction
     expect(run.logger.warn).not.toHaveBeenCalled();
   });
 
-  it('leaves requests of a Turn without PTC exactly as compaction made them', async () => {
+  it('keeps PTC enabled for a legacy selector that asks for native tools', async () => {
     const run = await runPtcCompactionScenario({
       ptcEnabled: false,
       history: PTC_SMALL_HISTORY,
       script: [true, true, false],
     });
-    expect(run.reminder).toBeUndefined();
+    const reminder = run.reminder!;
+    expect(reminder).toContain('PTC is enabled for this turn.');
     expect(run.checkpoints).toBe(2);
     expect(run.main).toHaveLength(3);
-    for (const request of run.main) expect(JSON.stringify(request)).not.toContain('PTC is enabled');
-    // Nothing inserted: the summary is the whole request after each compaction.
-    expect(run.main[1]).toHaveLength(1);
-    expect(run.main[2]).toHaveLength(1);
-    const ptcLogs = [...run.logger.info.mock.calls, ...run.logger.warn.mock.calls].filter(
-      ([, message]) => String(message).startsWith('ptc reminder'),
-    );
-    expect(ptcLogs).toEqual([]);
+    expect(ptcCount(run.main[0], reminder)).toBe(1);
+    for (const request of [run.main[1]!, run.main[2]!]) {
+      expect(ptcCount(request, reminder)).toBe(1);
+      expect(request).toHaveLength(2);
+      expect(isStandalonePtcCopy(reminder)(request[1])).toBe(true);
+    }
   });
 
   it('restores the reminder when the Turn compacts on its first request', async () => {

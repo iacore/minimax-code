@@ -1,8 +1,7 @@
 import { parseSubagentConfig, SUBAGENT_CONFIG_DEFAULTS } from '@mavis/config';
-import { inArray } from 'drizzle-orm';
 
 import type { AppDb } from '../../../infra/db/client.js';
-import { sessionLocks } from '../../../infra/db/schema/turn.js';
+import { sql } from '../../../infra/db/sql.js';
 import type {
   QueueDispatchCapability,
   TaskExecutionAdmissionCapability,
@@ -163,9 +162,9 @@ function logAdmissionRejected(
 
 function executionSessionIdsInTransaction(db: AppDb): readonly string[] {
   return db
-    .select({ sessionId: sessionLocks.sessionId })
-    .from(sessionLocks)
-    .where(inArray(sessionLocks.ownerKind, [...TASK_EXECUTION_OWNER_KINDS]))
-    .all()
+    .all<{ sessionId: string }>(
+      sql`SELECT session_id AS sessionId FROM local_runtime_session_locks
+        WHERE owner_kind IN ${sql.in([...TASK_EXECUTION_OWNER_KINDS])}`,
+    )
     .map((lock) => lock.sessionId);
 }

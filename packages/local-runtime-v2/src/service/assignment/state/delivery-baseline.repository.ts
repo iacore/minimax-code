@@ -1,7 +1,5 @@
-import { and, eq, lte } from 'drizzle-orm';
-
 import type { BunnyDb, BunnyTx } from '../../../infra/db/bunny-store.js';
-import { bunnyDeliveryBaseline } from '../../../infra/db/schema/bunny-store.js';
+import { sql } from '../../../infra/db/sql.js';
 
 /** The reserved row that says a Session has a baseline at all; without it the next block is full. */
 const DELIVERY_BASELINE_MARKER = 'baseline';
@@ -28,11 +26,9 @@ export class DeliveryBaselineRepository {
 
   /** The delivered states by entry key, or undefined when the Session has no baseline. */
   read(sessionId: string): ReadonlyMap<string, string> | undefined {
-    const rows = this.db
-      .select({ key: bunnyDeliveryBaseline.entryKey, state: bunnyDeliveryBaseline.deliveredState })
-      .from(bunnyDeliveryBaseline)
-      .where(eq(bunnyDeliveryBaseline.sessionId, sessionId))
-      .all();
+    const rows = this.db.all<{ key: string; state: string }>(
+      sql`SELECT entry_key AS key, delivered_state AS state FROM local_runtime_bunny_delivery_baseline WHERE session_id = ${sessionId}`,
+    );
     if (!rows.some((row) => row.key === DELIVERY_BASELINE_MARKER)) return undefined;
     return new Map(
       rows.filter((row) => row.key !== DELIVERY_BASELINE_MARKER).map((row) => [row.key, row.state]),
@@ -63,23 +59,23 @@ export class DeliveryBaselineRepository {
         nowMs: input.nowMs,
       });
       for (const [key, state] of input.updates) {
-        const stillCurrent = and(
-          eq(bunnyDeliveryBaseline.sessionId, sessionId),
-          eq(bunnyDeliveryBaseline.entryKey, key),
-          lte(bunnyDeliveryBaseline.updatedAtMs, input.preparedAtMs),
-        );
         if (state === null) {
-          tx.delete(bunnyDeliveryBaseline).where(stillCurrent).run();
+          tx.run(sql`
+            DELETE FROM local_runtime_bunny_delivery_baseline
+            WHERE session_id = ${sessionId}
+              AND entry_key = ${key}
+              AND updated_at_ms <= ${input.preparedAtMs}
+          `);
           continue;
         }
-        tx.insert(bunnyDeliveryBaseline)
-          .values({ sessionId, entryKey: key, deliveredState: state, updatedAtMs: input.nowMs })
-          .onConflictDoUpdate({
-            target: [bunnyDeliveryBaseline.sessionId, bunnyDeliveryBaseline.entryKey],
-            set: { deliveredState: state, updatedAtMs: input.nowMs },
-            setWhere: lte(bunnyDeliveryBaseline.updatedAtMs, input.preparedAtMs),
-          })
-          .run();
+        tx.run(sql`
+          INSERT INTO local_runtime_bunny_delivery_baseline (session_id, entry_key, delivered_state, updated_at_ms)
+          VALUES (${sessionId}, ${key}, ${state}, ${input.nowMs})
+          ON CONFLICT (session_id, entry_key) DO UPDATE SET
+            delivered_state = excluded.delivered_state,
+            updated_at_ms = excluded.updated_at_ms
+          WHERE local_runtime_bunny_delivery_baseline.updated_at_ms <= ${input.preparedAtMs}
+        `);
       }
       return true;
     });
@@ -100,14 +96,10 @@ export class DeliveryBaselineRepository {
       const state = typeof change === 'function' ? change(readEntry(tx, sessionId, key)) : change;
       if (state === undefined) return;
       if (state === null) {
-        tx.delete(bunnyDeliveryBaseline)
-          .where(
-            and(
-              eq(bunnyDeliveryBaseline.sessionId, sessionId),
-              eq(bunnyDeliveryBaseline.entryKey, key),
-            ),
-          )
-          .run();
+        tx.run(sql`
+          DELETE FROM local_runtime_bunny_delivery_baseline
+          WHERE session_id = ${sessionId} AND entry_key = ${key}
+        `);
         return;
       }
       upsert(tx, { sessionId, entryKey: key, state, nowMs });
@@ -116,45 +108,48 @@ export class DeliveryBaselineRepository {
 
   /** A segment rebuild or a rewind: the next delta block sends the full state. */
   clear(sessionId: string): void {
-    this.db
-      .delete(bunnyDeliveryBaseline)
-      .where(eq(bunnyDeliveryBaseline.sessionId, sessionId))
-      .run();
+    this.db.run(sql`DELETE FROM local_runtime_bunny_delivery_baseline WHERE session_id = ${sessionId}`);
   }
 }
 
 /** Bunny initialization clears every baseline in its cleanup transaction (spec 2.3). */
 export function clearDeliveryBaselines(tx: BaselineDb): void {
-  tx.delete(bunnyDeliveryBaseline).run();
+  tx.run(sql`DELETE FROM local_runtime_bunny_delivery_baseline`);
 }
 
 /** Every baseline row, for the Bunny initialization backup. */
 export function exportDeliveryBaselines(db: BaselineDb) {
-  return db.select().from(bunnyDeliveryBaseline).all();
+  return db.all<{
+    sessionId: string;
+    entryKey: string;
+    deliveredState: string;
+    updatedAtMs: number;
+  }>(
+    sql`
+      SELECT session_id AS sessionId, entry_key AS entryKey,
+             delivered_state AS deliveredState, updated_at_ms AS updatedAtMs
+      FROM local_runtime_bunny_delivery_baseline
+    `,
+  );
 }
 
 function readEntry(db: BaselineDb, sessionId: string, key: string): string | undefined {
-  return db
-    .select({ state: bunnyDeliveryBaseline.deliveredState })
-    .from(bunnyDeliveryBaseline)
-    .where(
-      and(eq(bunnyDeliveryBaseline.sessionId, sessionId), eq(bunnyDeliveryBaseline.entryKey, key)),
-    )
-    .get()?.state;
+  return db.get<{ state: string }>(
+    sql`
+      SELECT delivered_state AS state FROM local_runtime_bunny_delivery_baseline
+      WHERE session_id = ${sessionId} AND entry_key = ${key}
+    `,
+  )?.state;
 }
 
 function hasMarker(db: BaselineDb, sessionId: string): boolean {
   return (
-    db
-      .select({ key: bunnyDeliveryBaseline.entryKey })
-      .from(bunnyDeliveryBaseline)
-      .where(
-        and(
-          eq(bunnyDeliveryBaseline.sessionId, sessionId),
-          eq(bunnyDeliveryBaseline.entryKey, DELIVERY_BASELINE_MARKER),
-        ),
-      )
-      .get() !== undefined
+    db.get<{ key: string }>(
+      sql`
+        SELECT entry_key AS key FROM local_runtime_bunny_delivery_baseline
+        WHERE session_id = ${sessionId} AND entry_key = ${DELIVERY_BASELINE_MARKER}
+      `,
+    ) !== undefined
   );
 }
 
@@ -166,11 +161,11 @@ interface BaselineEntry {
 }
 
 function upsert(db: BaselineDb, { sessionId, entryKey, state, nowMs }: BaselineEntry) {
-  db.insert(bunnyDeliveryBaseline)
-    .values({ sessionId, entryKey, deliveredState: state, updatedAtMs: nowMs })
-    .onConflictDoUpdate({
-      target: [bunnyDeliveryBaseline.sessionId, bunnyDeliveryBaseline.entryKey],
-      set: { deliveredState: state, updatedAtMs: nowMs },
-    })
-    .run();
+  db.run(sql`
+    INSERT INTO local_runtime_bunny_delivery_baseline (session_id, entry_key, delivered_state, updated_at_ms)
+    VALUES (${sessionId}, ${entryKey}, ${state}, ${nowMs})
+    ON CONFLICT (session_id, entry_key) DO UPDATE SET
+      delivered_state = excluded.delivered_state,
+      updated_at_ms = excluded.updated_at_ms
+  `);
 }

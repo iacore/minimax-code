@@ -1,9 +1,7 @@
 import { Buffer } from 'node:buffer';
 
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
-
 import type { AppDb } from '../../../../infra/db/client.js';
-import { messageRows, sessionAssets } from '../../../../infra/db/schema/messages.js';
+import { sql } from '../../../../infra/db/sql.js';
 import type { DisplayMessageRecord } from '../repo/contract.js';
 import type {
   SessionInputNavigationDiff,
@@ -21,10 +19,14 @@ const DEFAULT_LIMIT = 100;
 const MAX_LIMIT = 100;
 const CONTENT_HEAD_CODE_POINTS = 200;
 
-type MessageRow = Pick<
-  typeof messageRows.$inferSelect,
-  'id' | 'messageId' | 'role' | 'source' | 'createdAtMs'
-> & { readonly dataJson: string | null };
+interface MessageRow {
+  readonly id: number;
+  readonly messageId: string;
+  readonly role: string | null;
+  readonly source: string | null;
+  readonly createdAtMs: number;
+  readonly dataJson: string | null;
+}
 
 interface AssetOccurrence extends SessionInputSummaryArtifact {
   readonly messageRowId: number;
@@ -83,56 +85,37 @@ function readSnapshot(
   sessionId: string,
 ): { readonly messages: readonly MessageRow[]; readonly assets: readonly AssetOccurrence[] } {
   return {
-    messages: db
-      .select({
-        id: messageRows.id,
-        messageId: messageRows.messageId,
-        role: messageRows.role,
-        source: messageRows.source,
-        createdAtMs: messageRows.createdAtMs,
-        // Interval boundaries need user text, but never tool payloads or assistant bodies.
-        dataJson: sql<string | null>`CASE WHEN json_valid(${messageRows.dataJson}) THEN
-          CASE WHEN json_type(${messageRows.dataJson}) = 'object' THEN json_object(
-            'role', json_extract(${messageRows.dataJson}, '$.role'),
-            'source', json_extract(${messageRows.dataJson}, '$.source'),
-            'kind', json_extract(${messageRows.dataJson}, '$.kind'),
-            'displayKind', json_extract(${messageRows.dataJson}, '$.displayKind'),
-            'msg_content', CASE WHEN coalesce(nullif(${messageRows.role}, ''),
-              json_extract(${messageRows.dataJson}, '$.role')) = 'user'
-              THEN json_extract(${messageRows.dataJson}, '$.msg_content') END,
-            'msgContent', CASE WHEN coalesce(nullif(${messageRows.role}, ''),
-              json_extract(${messageRows.dataJson}, '$.role')) = 'user'
-              THEN json_extract(${messageRows.dataJson}, '$.msgContent') END
-          ) END END`,
-      })
-      .from(messageRows)
-      .where(eq(messageRows.sessionId, sessionId))
-      .orderBy(asc(messageRows.id))
-      .all(),
-    assets: db
-      .select({
-        messageRowId: messageRows.id,
-        messageId: sessionAssets.messageId,
-        messageCreatedAtMs: sessionAssets.messageCreatedAtMs,
-        assetIndex: sessionAssets.assetIndex,
-        assetKey: sessionAssets.assetKey,
-        sourceTag: sessionAssets.sourceTag,
-        path: sessionAssets.path,
-        name: sessionAssets.name,
-        assetType: sessionAssets.assetType,
-        dataJson: sessionAssets.dataJson,
-      })
-      .from(sessionAssets)
-      .innerJoin(
-        messageRows,
-        and(
-          eq(messageRows.sessionId, sessionAssets.sessionId),
-          eq(messageRows.messageId, sessionAssets.messageId),
-        ),
-      )
-      .where(eq(sessionAssets.sessionId, sessionId))
-      .orderBy(asc(messageRows.id), asc(sessionAssets.assetIndex), asc(sessionAssets.id))
-      .all(),
+    messages: db.all<MessageRow>(
+      sql`SELECT id, msg_id AS messageId, role, source, created_at_ms AS createdAtMs,
+          /* Interval boundaries need user text, but never tool payloads or assistant bodies. */
+          CASE WHEN json_valid(data_json) THEN
+            CASE WHEN json_type(data_json) = 'object' THEN json_object(
+              'role', json_extract(data_json, '$.role'),
+              'source', json_extract(data_json, '$.source'),
+              'kind', json_extract(data_json, '$.kind'),
+              'displayKind', json_extract(data_json, '$.displayKind'),
+              'msg_content', CASE WHEN coalesce(nullif(role, ''),
+                json_extract(data_json, '$.role')) = 'user'
+                THEN json_extract(data_json, '$.msg_content') END,
+              'msgContent', CASE WHEN coalesce(nullif(role, ''),
+                json_extract(data_json, '$.role')) = 'user'
+                THEN json_extract(data_json, '$.msgContent') END
+            ) END END AS dataJson
+        FROM local_runtime_message_rows
+        WHERE session_id = ${sessionId}
+        ORDER BY id ASC`,
+    ),
+    assets: db.all<AssetOccurrence>(
+      sql`SELECT mr.id AS messageRowId, sa.msg_id AS messageId,
+          sa.message_created_at_ms AS messageCreatedAtMs, sa.asset_index AS assetIndex,
+          sa.asset_key AS assetKey, sa.source_tag AS sourceTag, sa.path, sa.name,
+          sa.asset_type AS assetType, sa.data_json AS dataJson
+        FROM local_runtime_session_assets AS sa
+        INNER JOIN local_runtime_message_rows AS mr
+          ON mr.session_id = sa.session_id AND mr.msg_id = sa.msg_id
+        WHERE sa.session_id = ${sessionId}
+        ORDER BY mr.id ASC, sa.asset_index ASC, sa.id ASC`,
+    ),
   };
 }
 
@@ -146,14 +129,12 @@ function withContentHeads(
     ...(summary.assistantResponse ? [summary.assistantResponse.msgId] : []),
   ]);
   if (messageIds.length === 0) return page;
-  const rows = db
-    .select({
-      messageId: messageRows.messageId,
-      contentJson: sql<string>`json_extract(${messageRows.dataJson}, '$.msg_content', '$.msgContent')`,
-    })
-    .from(messageRows)
-    .where(and(eq(messageRows.sessionId, sessionId), inArray(messageRows.messageId, messageIds)))
-    .all();
+  const rows = db.all<{ readonly messageId: string; readonly contentJson: string }>(
+    sql`SELECT msg_id AS messageId,
+        json_extract(data_json, '$.msg_content', '$.msgContent') AS contentJson
+      FROM local_runtime_message_rows
+      WHERE session_id = ${sessionId} AND ${sql.in('msg_id', messageIds)}`,
+  );
   const contentHeads = new Map(
     rows.map((row) => {
       const [snakeContent, camelContent]: unknown[] = JSON.parse(row.contentJson);

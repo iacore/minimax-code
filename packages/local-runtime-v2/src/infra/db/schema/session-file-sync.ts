@@ -1,4 +1,4 @@
-import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, primaryKey, sqliteTable, text } from '../schema-core.js';
 
 /** Local Session file → cloud asset node, one row per real path (migration 52). */
 export const sessionFileSyncs = sqliteTable(

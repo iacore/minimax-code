@@ -1,9 +1,7 @@
 import { BUNNY_AGENT_NAME } from '@mavis/shared/agent-avatar';
-import { eq, inArray, sql, type SQL } from 'drizzle-orm';
 
 import type { BunnyDb } from '../../../../infra/db/bunny-store.js';
-import { bunnyAssignmentTasks } from '../../../../infra/db/schema/bunny-store.js';
-import { sessions } from '../../../../infra/db/schema/sessions.js';
+import { sql, type SqlFragment } from '../../../../infra/db/sql.js';
 import type { SessionAssignment } from './contract.js';
 
 const ID_CHUNK = 500;
@@ -25,10 +23,10 @@ export function isAssignedByBunny<T extends Pick<SessionAssignment, 'assignerAge
  */
 export function readBunnyAssignedSessionIds(db: BunnyDb): string[] {
   return db
-    .select({ sessionId: bunnyAssignmentTasks.sessionId })
-    .from(bunnyAssignmentTasks)
-    .where(eq(bunnyAssignmentTasks.assignerAgentName, BUNNY_AGENT_NAME))
-    .all()
+    .all<{ sessionId: string }>(
+      sql`SELECT session_id AS sessionId FROM local_runtime_assignment_tasks
+        WHERE assigner_agent_name = ${BUNNY_AGENT_NAME}`,
+    )
     .map((row) => row.sessionId);
 }
 
@@ -38,14 +36,11 @@ export function readAssignerBySession(
   sessionIds?: readonly string[],
 ): ReadonlyMap<string, string> {
   const select = (ids?: string[]) =>
-    db
-      .select({
-        sessionId: bunnyAssignmentTasks.sessionId,
-        assigner: bunnyAssignmentTasks.assignerAgentName,
-      })
-      .from(bunnyAssignmentTasks)
-      .where(ids ? inArray(bunnyAssignmentTasks.sessionId, ids) : undefined)
-      .all();
+    db.all<{ sessionId: string; assigner: string }>(
+      sql`SELECT session_id AS sessionId, assigner_agent_name AS assigner
+        FROM local_runtime_assignment_tasks
+        ${ids ? sql`WHERE ${sql.in('session_id', ids)}` : sql.literal('')}`,
+    );
   const unique = sessionIds ? [...new Set(sessionIds)] : undefined;
   const rows = unique
     ? Array.from({ length: Math.ceil(unique.length / ID_CHUNK) }, (_, index) =>
@@ -61,6 +56,6 @@ export function readAssignerBySession(
  * assigned ids there ({@link readBunnyAssignedSessionIds}) and hands them over
  * as one JSON array parameter.
  */
-export function assignedByBunnyCondition(bunnyAssignedSessionIds: readonly string[]): SQL {
-  return sql`${sessions.sessionId} in (select value from json_each(${JSON.stringify(bunnyAssignedSessionIds)}))`;
+export function assignedByBunnyCondition(bunnyAssignedSessionIds: readonly string[]): SqlFragment {
+  return sql`local_runtime_sessions.session_id in (select value from json_each(${JSON.stringify(bunnyAssignedSessionIds)}))`;
 }

@@ -3590,8 +3590,8 @@ describe("createTuiApp", () => {
       await vi.waitFor(() => {
         const rendered = stripAnsi(app.tui.render(100).join("\n"));
         expect(rendered).toContain("Running");
-        expect(rendered).toContain("Ctrl+Enter queue");
-        expect(rendered).not.toContain("Alt+Enter queue");
+        expect(rendered).toContain("Ctrl+Enter remind");
+        expect(rendered).not.toContain("Alt+Enter remind");
         expect(
           keybindings.registry
             .helpRows()
@@ -3652,7 +3652,7 @@ describe("createTuiApp", () => {
         const rendered = app.tui.render(80).join("\n");
         expect(rendered).toContain("Running");
         expect(rendered).not.toContain("Running · 0s");
-        expect(rendered).toContain(`${formatTuiShortcut("alt+enter")} queue`);
+        expect(rendered).toContain(`${formatTuiShortcut("alt+enter")} remind`);
         expect(rendered).toContain("Enter steer");
         expect(rendered).not.toContain(`${formatTuiShortcut("ctrl+x")} steer`);
         expect(rendered).toContain("Ctrl+O details");
@@ -4207,9 +4207,8 @@ describe("createTuiApp", () => {
         content: "focus on the failing test",
         userPresentation: "pending-steer",
       });
-      expect(stripAnsi(app.tui.render(80).join("\n"))).toContain(
-        "↳ Next · focus on the failing test",
-      );
+      expect(stripAnsi(app.tui.render(80).join("\n"))).toContain("↳ Steer");
+      expect(stripAnsi(app.tui.render(80).join("\n"))).toContain("focus on the failing test");
 
       consumeSteer?.();
       await vi.waitFor(() =>
@@ -4228,7 +4227,7 @@ describe("createTuiApp", () => {
       const rendered = app.tui.render(80).join("\n");
       expect(rendered).toContain("Inspect the failure");
       expect(rendered).toContain("focus on the failing test");
-      expect(stripAnsi(rendered)).not.toContain("↳ Next ·");
+      expect(stripAnsi(rendered)).not.toContain("↳ Steer");
       expect(app.editor.getText()).toBe("");
     } finally {
       consumeSteer?.();
@@ -4402,9 +4401,8 @@ describe("createTuiApp", () => {
       terminal.input?.("focus on the failing test");
       terminal.input?.("\r");
       await vi.waitFor(() => expect(runtime.steer).toHaveBeenCalled());
-      expect(stripAnsi(app.tui.render(80).join("\n"))).toContain(
-        "↳ Next · focus on the failing test",
-      );
+      expect(stripAnsi(app.tui.render(80).join("\n"))).toContain("↳ Steer");
+      expect(stripAnsi(app.tui.render(80).join("\n"))).toContain("focus on the failing test");
       const steerCall = vi.mocked(runtime.steer).mock.calls.at(-1)?.[0];
 
       terminal.input?.("\x1b[1;3A");
@@ -4419,7 +4417,7 @@ describe("createTuiApp", () => {
       await vi.waitFor(() =>
         expect(app.editor.getText()).toBe("focus on the failing test"),
       );
-      expect(stripAnsi(app.tui.render(80).join("\n"))).not.toContain("↳ Next ·");
+      expect(stripAnsi(app.tui.render(80).join("\n"))).not.toContain("↳ Steer");
       expect(
         app.transcript.snapshot().filter((cell) => cell.userPresentation === "pending-steer"),
       ).toEqual([]);
@@ -4492,9 +4490,8 @@ describe("createTuiApp", () => {
         ),
       );
       expect(app.editor.getText()).toBe("");
-      expect(stripAnsi(app.tui.render(80).join("\n"))).toContain(
-        "↳ Next · focus on the failing test",
-      );
+      expect(stripAnsi(app.tui.render(80).join("\n"))).toContain("↳ Steer");
+      expect(stripAnsi(app.tui.render(80).join("\n"))).toContain("focus on the failing test");
     } finally {
       consumeSteer?.();
       await vi.waitFor(() => expect(finishTurn).toEqual(expect.any(Function)));
@@ -13722,13 +13719,13 @@ describe("createTuiApp", () => {
       ).toBeUndefined();
       const rendered = app.tui.render(100).join("\n");
       expect(rendered).not.toContain("Adding to Queue");
-      expect(rendered).toContain("Next · after current response");
+      expect(rendered).toContain("Remind · at quiescence");
       expect(rendered).toContain("Second turn");
       finishEnqueue?.();
       await vi.waitFor(() => {
         const confirmed = app.tui.render(100).join("\n");
         expect(confirmed).not.toContain("Adding to Queue");
-        expect(confirmed).toContain("Next · after current response");
+        expect(confirmed).toContain("Remind · at quiescence");
         expect(confirmed).toContain("Second turn");
       });
     } finally {
@@ -13777,7 +13774,7 @@ describe("createTuiApp", () => {
     terminal.input?.("\x1b\r");
     await vi.waitFor(() =>
       expect(app.tui.render(100).join("\n")).toContain(
-        "Next · after current response",
+        "Remind · at quiescence",
       ),
     );
     await vi.waitFor(() =>
@@ -13789,7 +13786,7 @@ describe("createTuiApp", () => {
       expect(app.editor.getText()).toBe("Keep this Draft"),
     );
     const rendered = app.tui.render(100).join("\n");
-    expect(rendered).not.toContain("Next · after current response");
+    expect(rendered).not.toContain("Remind · at quiescence");
     expect(rendered).toContain("Couldn't add this message to the Queue");
 
     finishFirstTurn?.();
@@ -13854,7 +13851,7 @@ describe("createTuiApp", () => {
     await vi.waitFor(() => {
       const rendered = app.tui.render(100).join("\n");
       expect(rendered).not.toContain("Adding");
-      expect(rendered).toContain("Queue · 2 next");
+      expect(rendered).toContain("Remind · 2 · at quiescence");
       expect(rendered).toContain("Second turn");
       expect(rendered).toContain("Third turn");
     });
@@ -13876,13 +13873,13 @@ describe("createTuiApp", () => {
       expect(runtime.enqueueMessage).toHaveBeenCalledTimes(2),
     );
     const partiallyConfirmed = app.tui.render(100).join("\n");
-    expect(partiallyConfirmed).toContain("Queue · 2 next");
+    expect(partiallyConfirmed).toContain("Remind · 2 · at quiescence");
     expect(partiallyConfirmed.indexOf("Second turn")).toBeLessThan(
       partiallyConfirmed.indexOf("Third turn"),
     );
     releaseAdmissions[1]?.();
     await vi.waitFor(() =>
-      expect(app.tui.render(100).join("\n")).toContain("Queue · 2 next"),
+      expect(app.tui.render(100).join("\n")).toContain("Remind · 2 · at quiescence"),
     );
 
     finishFirstTurn?.();
@@ -13992,8 +13989,8 @@ describe("createTuiApp", () => {
     expect(app.transcript.get("queue:queue-1")).toBeUndefined();
     expect(app.transcript.get("queue:queue-2")).toBeUndefined();
     const queuedUi = app.tui.render(80).join("\n");
-    expect(queuedUi).toContain("Queue · 2 next");
-    expect(queuedUi).toContain("after current response");
+    expect(queuedUi).toContain("Remind · 2 · at quiescence");
+    expect(queuedUi).toContain("at quiescence");
     expect(queuedUi).toContain("Second turn");
     expect(queuedUi).toContain("Third turn");
     expect(queuedUi).toContain("/queue manage");
@@ -14027,7 +14024,7 @@ describe("createTuiApp", () => {
       vi.mocked(runtime.sendMessage).mock.calls.map((call) => call[0].content),
     ).toEqual(["First turn"]);
     expect(app.tui.render(80).join("\n")).toContain(
-      "Next · after current response",
+      "Remind · at quiescence",
     );
     expect(app.tui.render(80).join("\n")).toContain("Second turn");
     expect(app.tui.render(80).join("\n")).not.toContain("Sending next");
@@ -14588,7 +14585,7 @@ describe("createTuiApp", () => {
     app.start();
     await app.ready;
     await app.submit("/resume session-existing");
-    expect(app.tui.render(80).join("\n")).toContain("Queue · 2 next");
+    expect(app.tui.render(80).join("\n")).toContain("Remind · 2 · at quiescence");
     expect(app.tui.render(80).join("\n")).toContain("Review the attached plan");
     expect(app.transcript.get("queue:queue-with-attachment")).toBeUndefined();
 
@@ -14602,7 +14599,7 @@ describe("createTuiApp", () => {
     );
     expect(app.tui.render(80).join("\n")).not.toContain("SENDING");
     expect(app.tui.render(80).join("\n")).toContain(
-      "Next · after current response",
+      "Remind · at quiescence",
     );
     expect(app.tui.render(80).join("\n")).toContain(
       "Run the failing follow-up",
@@ -15047,7 +15044,7 @@ describe("createTuiApp", () => {
         await vi.waitFor(() => expect(app.editor.getText()).toBe(""));
         expect(vi.mocked(runtime.enqueueMessage).mock.calls[0]?.[1]).toBe(queuedText);
         expect(app.tui.render(80).join("\n")).toContain(
-          "Next · after current response",
+          "Remind · at quiescence",
         );
         expect(app.tui.render(80).join("\n")).toContain("Queue line 0:");
 
@@ -15153,7 +15150,7 @@ describe("createTuiApp", () => {
           settledUi.indexOf("Queued answer"),
         );
         expect(settledUi).not.toContain("message waiting");
-        expect(settledUi).not.toContain("Next · after current response");
+        expect(settledUi).not.toContain("Remind · at quiescence");
         assertScreen();
       } finally {
         finishFirstTurn?.();

@@ -219,6 +219,8 @@ export class Agent {
 	public toolExecution: ToolExecutionMode;
 	/** Optional text fallback used instead of executing provider-emitted unoffered tools. */
 	public unexpectedToolCallFallback?: string;
+	/** Extra tool calls derived from a closed assistant message before the batch phase. */
+	public syntheticToolCalls?: (message: AssistantMessage) => AgentToolCall[];
 
 	constructor(options: AgentOptions = {}) {
 		this._state = createMutableAgentState(options.initialState);
@@ -244,6 +246,7 @@ export class Agent {
 		this.maxRetryDelayMs = options.maxRetryDelayMs;
 		this.toolExecution = options.toolExecution ?? "parallel";
 		this.unexpectedToolCallFallback = options.unexpectedToolCallFallback;
+		this.syntheticToolCalls = options.syntheticToolCalls;
 	}
 
 	/**
@@ -465,6 +468,7 @@ export class Agent {
 			maxRetryDelayMs: this.maxRetryDelayMs,
 			toolExecution: this.toolExecution,
 			unexpectedToolCallFallback: this.unexpectedToolCallFallback,
+			syntheticToolCalls: this.syntheticToolCalls,
 			beforeToolCall: this.beforeToolCall,
 			onToolExecutionStart: this.onToolExecutionStart,
 			afterToolCall: this.afterToolCall,

@@ -1,7 +1,5 @@
-import { and, eq } from 'drizzle-orm';
-
 import type { AppDb } from '../../infra/db/client.js';
-import { sessionAgentDefinitions, sessions } from '../../infra/db/schema/sessions.js';
+import { sql } from '../../infra/db/sql.js';
 import { isPrimarySessionAgentName } from './sessions/agent-name.js';
 import {
   decodeSessionAgentDefinition,
@@ -12,6 +10,7 @@ import {
   CURRENT_SESSION_COLUMNAR_VERSION,
   decodeSessionRow,
   encodeSessionRow,
+  type SessionStorageRow,
 } from './sessions/repo/drizzle/codec.js';
 import type { SessionRecord } from './sessions/repo/contract.js';
 import type { RootAgentPort, RootAgentRecord } from './sessions/root/root-invariant-service.js';
@@ -21,6 +20,17 @@ import {
   isAgentInternalDefaultWorkspaceDir,
   isSessionDefaultWorkspaceDir,
 } from './shared/workspace.js';
+
+const sessionColumns = sql`session_id AS sessionId, record_json AS recordJson,
+  updated_at_ms AS updatedAtMs, columnar_version AS columnarVersion, agent_name AS agentName,
+  runtime AS runtime, session_type AS sessionType, status AS status, archived AS archived,
+  visibility AS visibility, session_kind AS sessionKind, purpose AS purpose,
+  purpose_kind AS purposeKind, origin_cron_id AS originCronId,
+  parent_session_id AS parentSessionId, workspace_dir AS workspaceDir,
+  project_workspace_dir AS projectWorkspaceDir, is_default_workspace AS isDefaultWorkspace,
+  title AS title, created_at_ms AS createdAtMs, error_message AS errorMessage,
+  error_code AS errorCode, extra_data_json AS extraDataJson, project_id AS projectId,
+  history_relative_dir AS historyRelativeDir`;
 
 export interface RootProjectHistoryRepairSummary {
   readonly scanned: number;
@@ -92,7 +102,6 @@ interface MutableSummary {
   skipped: Record<string, number>;
 }
 
-type SessionStorageRow = typeof sessions.$inferSelect;
 type AppDbTransaction = Parameters<Parameters<AppDb['transaction']>[0]>[0];
 
 type CandidateRepairOutcome =
@@ -105,20 +114,15 @@ function createSummary(): MutableSummary {
 }
 
 function selectCandidateRows(db: AppDb): readonly SessionStorageRow[] {
-  return db
-    .select()
-    .from(sessions)
-    .where(
-      and(
-        eq(sessions.columnarVersion, CURRENT_SESSION_COLUMNAR_VERSION),
-        eq(sessions.runtime, 'pi-agent'),
-        eq(sessions.sessionType, 'root'),
-        eq(sessions.sessionKind, 'conversation'),
-        eq(sessions.archived, 0),
-        eq(sessions.isDefaultWorkspace, 1),
-      ),
-    )
-    .all();
+  return db.all<SessionStorageRow>(
+    sql`SELECT ${sessionColumns} FROM local_runtime_sessions
+      WHERE columnar_version = ${CURRENT_SESSION_COLUMNAR_VERSION}
+        AND runtime = 'pi-agent'
+        AND session_type = 'root'
+        AND session_kind = 'conversation'
+        AND archived = 0
+        AND is_default_workspace = 1`,
+  );
 }
 
 async function repairCandidateRow(input: {
@@ -305,6 +309,11 @@ interface CurrentCandidate {
   readonly record: SessionRecord;
 }
 
+interface SessionAgentDefinitionRow {
+  readonly sessionId: string;
+  readonly definitionJson: string;
+}
+
 type DefinitionRepair =
   | ReturnType<typeof serializeSessionAgentDefinition>
   | 'legacy-agent-definition'
@@ -324,11 +333,9 @@ function repairCandidateInTransaction(input: CandidateTransactionInput): 'repair
 }
 
 function readCurrentCandidate(input: CandidateTransactionInput): CurrentCandidate | string {
-  const row = input.tx
-    .select()
-    .from(sessions)
-    .where(eq(sessions.sessionId, input.record.sessionId))
-    .get();
+  const row = input.tx.get<SessionStorageRow>(
+    sql`SELECT ${sessionColumns} FROM local_runtime_sessions WHERE session_id = ${input.record.sessionId}`,
+  );
   if (!row) return 'session-missing';
 
   const current = decodeSessionRow(row);
@@ -370,11 +377,10 @@ function readDefinitionRepair(
   current: SessionRecord,
   agent: RootAgentRecord,
 ): DefinitionRepair {
-  const definitionRow = tx
-    .select()
-    .from(sessionAgentDefinitions)
-    .where(eq(sessionAgentDefinitions.sessionId, current.sessionId))
-    .get();
+  const definitionRow = tx.get<SessionAgentDefinitionRow>(
+    sql`SELECT session_id AS sessionId, definition_json AS definitionJson
+      FROM local_runtime_session_agent_definitions WHERE session_id = ${current.sessionId}`,
+  );
   return definitionRow ? repairDefinition({ definitionRow, current, agent }) : undefined;
 }
 
@@ -387,14 +393,12 @@ function writeCandidateRepair(
     { ...current.record, isDefaultWorkspace: false },
     { preservedRecordJson: current.row.recordJson, projectId: current.row.projectId },
   );
-  tx
-    .update(sessions)
-    .set({
-      projectWorkspaceDir: projection.projectWorkspaceDir,
-      isDefaultWorkspace: projection.isDefaultWorkspace,
-    })
-    .where(eq(sessions.sessionId, current.record.sessionId))
-    .run();
+  tx.run(
+    sql`UPDATE local_runtime_sessions SET
+      project_workspace_dir = ${projection.projectWorkspaceDir},
+      is_default_workspace = ${projection.isDefaultWorkspace}
+      WHERE session_id = ${current.record.sessionId}`,
+  );
   writeDefinitionRepair(tx, current.record.sessionId, nextDefinition);
 }
 
@@ -404,15 +408,14 @@ function writeDefinitionRepair(
   nextDefinition: Exclude<DefinitionRepair, string>,
 ): void {
   if (!nextDefinition) return;
-  tx
-    .update(sessionAgentDefinitions)
-    .set({ definitionJson: nextDefinition.definitionJson })
-    .where(eq(sessionAgentDefinitions.sessionId, sessionId))
-    .run();
+  tx.run(
+    sql`UPDATE local_runtime_session_agent_definitions SET definition_json = ${nextDefinition.definitionJson}
+      WHERE session_id = ${sessionId}`,
+  );
 }
 
 function repairDefinition(input: {
-  readonly definitionRow: typeof sessionAgentDefinitions.$inferSelect;
+  readonly definitionRow: SessionAgentDefinitionRow;
   readonly current: SessionRecord;
   readonly agent: RootAgentRecord;
 }): DefinitionRepair {

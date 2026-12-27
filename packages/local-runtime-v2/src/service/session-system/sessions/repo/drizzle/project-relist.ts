@@ -1,8 +1,5 @@
-import { and, eq, lte, sql } from 'drizzle-orm';
-
 import type { AppDb } from '../../../../../infra/db/client.js';
-import { projects } from '../../../../../infra/db/schema/projects.js';
-import { sessions } from '../../../../../infra/db/schema/sessions.js';
+import { sql } from '../../../../../infra/db/sql.js';
 import {
   eligible,
   listedProjectPredicate,
@@ -14,10 +11,8 @@ import { listedFirstValues } from '../../../shared/project-list-position.js';
 /** The newest Project row before a Session insert; rows the insert creates get higher ids. */
 export function latestProjectId(db: AppDb): number {
   return (
-    db
-      .select({ id: sql<number | null>`MAX(${projects.projectId})` })
-      .from(projects)
-      .get()?.id ?? 0
+    db.get<{ id: number | null }>(sql`SELECT MAX(project_id) AS id FROM local_runtime_projects`)?.id ??
+    0
   );
 }
 
@@ -44,42 +39,36 @@ export function relistReturningProject(
     agentInternalWorkspaceDir?: (agentName: string) => string;
   },
 ): void {
-  const project = db
-    .select({ projectId: projects.projectId })
-    .from(sessions)
-    .innerJoin(projects, eq(projects.projectId, sessions.projectId))
-    .where(
-      and(
-        eq(sessions.sessionId, sessionId),
-        eq(projects.projectKind, 'workspace'),
-        eq(projects.pinned, 0),
-        lte(projects.projectId, lastProjectId),
-        eligible(),
-        ordinarySidebarSession,
-      ),
-    )
-    .get();
+  const project = db.get<{ projectId: number }>(
+    sql`SELECT local_runtime_projects.project_id AS projectId
+      FROM local_runtime_sessions
+      INNER JOIN local_runtime_projects
+        ON local_runtime_projects.project_id = local_runtime_sessions.project_id
+      WHERE local_runtime_sessions.session_id = ${sessionId}
+        AND local_runtime_projects.project_kind = 'workspace'
+        AND local_runtime_projects.pinned = 0
+        AND local_runtime_projects.project_id <= ${lastProjectId}
+        AND ${eligible()}
+        AND ${ordinarySidebarSession}`,
+  );
   if (!project) return;
   const internalRootIds = listInternalDefaultRootIds(db, agentInternalWorkspaceDir);
   // An internal root is not listed and does not bring its Project back.
   if (internalRootIds.includes(sessionId)) return;
-  const listedBefore = db
-    .select({ projectId: projects.projectId })
-    .from(projects)
-    .where(
-      and(
-        eq(projects.projectId, project.projectId),
-        listedProjectPredicate(db, {
+  const listedBefore = db.get<{ projectId: number }>(
+    sql`SELECT local_runtime_projects.project_id AS projectId
+      FROM local_runtime_projects
+      WHERE local_runtime_projects.project_id = ${project.projectId}
+        AND ${listedProjectPredicate(db, {
           internalRootIds,
           projectId: project.projectId,
           excludedSessionId: sessionId,
-        }),
-      ),
-    )
-    .get();
+        })}`,
+  );
   if (listedBefore) return;
-  db.update(projects)
-    .set(listedFirstValues(db, nowMs))
-    .where(eq(projects.projectId, project.projectId))
-    .run();
+  const values = listedFirstValues(db, nowMs);
+  db.run(
+    sql`UPDATE local_runtime_projects SET listed_at_ms = ${values.listedAtMs}
+      WHERE project_id = ${project.projectId}`,
+  );
 }

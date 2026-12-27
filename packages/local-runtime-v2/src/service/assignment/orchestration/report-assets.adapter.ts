@@ -1,7 +1,6 @@
 import { declaredArtifactRole, isHttpUrl, type DeliverAssetRole } from '@mavis/shared/asset-markup';
-import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { AppDb } from '../../../infra/db/client.js';
-import { messageRows, sessionAssets } from '../../../infra/db/schema/messages.js';
+import { sql } from '../../../infra/db/sql.js';
 
 /**
  * Read deliveries from the same session asset index used by the catalog: each path once, in
@@ -16,28 +15,25 @@ export function readAssignmentAssets(
 ): { path: string; role?: DeliverAssetRole }[] {
   const ids = turnId
     ? db
-        .select({ id: messageRows.messageId })
-        .from(messageRows)
-        .where(and(eq(messageRows.sessionId, sessionId), eq(messageRows.turnId, turnId)))
-        .all()
+        .all<{ id: string }>(
+          sql`SELECT msg_id AS id FROM local_runtime_message_rows WHERE session_id = ${sessionId} AND turn_id = ${turnId}`,
+        )
         .map((row) => row.id)
     : undefined;
-  const rows = db
-    .select({
-      path: sessionAssets.path,
-      sourceTag: sessionAssets.sourceTag,
-      dataJson: sessionAssets.dataJson,
-    })
-    .from(sessionAssets)
-    .where(
-      and(
-        eq(sessionAssets.sessionId, sessionId),
-        inArray(sessionAssets.sourceTag, ['deliver-assets', 'media']),
-        ids ? inArray(sessionAssets.messageId, ids) : undefined,
-      ),
-    )
-    .orderBy(asc(sessionAssets.messageCreatedAtMs), asc(sessionAssets.id))
-    .all();
+  const rows = db.all<{
+    path: string;
+    sourceTag: string;
+    dataJson: string;
+  }>(
+    sql`
+      SELECT path AS path, source_tag AS sourceTag, data_json AS dataJson
+      FROM local_runtime_session_assets
+      WHERE session_id = ${sessionId}
+        AND source_tag IN ('deliver-assets', 'media')
+        ${ids ? sql`AND ${sql.in('msg_id', ids)}` : sql.literal('')}
+      ORDER BY message_created_at_ms ASC, id ASC
+    `,
+  );
   const roles = new Map<string, DeliverAssetRole | undefined>();
   for (const row of rows) {
     const role = declaredArtifactRole(row.dataJson);

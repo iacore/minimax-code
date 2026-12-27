@@ -1,6 +1,5 @@
-import { sql } from 'drizzle-orm';
-
 import type { AppDb } from './client.js';
+import { sql } from './sql.js';
 
 export const LEGACY_HISTORY_NOTICE_REPAIR_CUTOFF_TABLE =
   'local_runtime_v2_agent_legacy_history_notice_repair';

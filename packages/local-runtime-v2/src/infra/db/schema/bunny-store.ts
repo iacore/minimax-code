@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm';
+import { sql } from '../schema-core.js';
 import {
   check,
   getTableConfig,
@@ -8,7 +8,7 @@ import {
   sqliteTable,
   text,
   uniqueIndex,
-} from 'drizzle-orm/sqlite-core';
+} from '../schema-core.js';
 
 /**
  * Bunny 独立库（`<dataDir>/bunny/data/bunny.sqlite`）的表。

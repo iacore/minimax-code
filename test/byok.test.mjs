@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { createRequire } from "node:module";
 import {
   mkdtempSync,
   mkdirSync,
@@ -17,7 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import Database from "better-sqlite3";
+import { Database } from "bun:sqlite";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { withoutProxyEnvironment } from "./offline-environment.mjs";
 
@@ -100,36 +99,28 @@ test(
         !toolRequested
       ) {
         toolRequested = true;
-        assert.ok(body.tools?.some((tool) => tool.function?.name === "read"));
-        for (const delta of [
+        assert.deepEqual(body.tools ?? [], []);
+        const readPath = JSON.stringify(path.join(workspaceDir, "read-fixture.txt"));
+        const text = [
+          "```ptc",
+          `const r = await tools.read({ path: ${readPath} });`,
+          "return r.data?.content ?? r.output;",
+          "```",
+        ].join("\n");
+        for (const chunk of [
           {
             choices: [
               {
                 index: 0,
-                delta: {
-                  role: "assistant",
-                  tool_calls: [
-                    {
-                      index: 0,
-                      id: "read-fixture-call",
-                      type: "function",
-                      function: {
-                        name: "read",
-                        arguments: JSON.stringify({
-                          path: path.join(workspaceDir, "read-fixture.txt"),
-                        }),
-                      },
-                    },
-                  ],
-                },
+                delta: { role: "assistant", content: text },
                 finish_reason: null,
               },
             ],
           },
-          { choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] },
+          { choices: [{ index: 0, delta: {}, finish_reason: "stop" }] },
         ])
           res.write(
-            `data: ${JSON.stringify({ id: "fixture", object: "chat.completion.chunk", created: 1, model: "fixture-model", ...delta })}\n\n`,
+            `data: ${JSON.stringify({ id: "fixture", object: "chat.completion.chunk", created: 1, model: "fixture-model", ...chunk })}\n\n`,
           );
         res.end("data: [DONE]\n\n");
         return;
@@ -843,15 +834,14 @@ function cancellationTest(cancellation) {
             [
               "-e",
               `
-        const Database = require(process.argv[1]);
-        const db = new Database(process.argv[2]);
+        const { Database } = require('bun:sqlite');
+        const db = new Database(process.argv[1]);
         db.exec('BEGIN IMMEDIATE');
         process.send('locked');
         setTimeout(() => {
           db.exec('COMMIT'); db.close(); process.disconnect();
         }, 1500);
       `,
-              createRequire(import.meta.url).resolve("better-sqlite3"),
               dbPath,
             ],
             {

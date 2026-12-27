@@ -1,13 +1,13 @@
-import { and, asc, desc, eq, gt, lt, ne, or, sql } from 'drizzle-orm';
 import type { AppDb } from '../../../infra/db/client.js';
-import { DEFAULT_PROJECT_ORDER_INDEX, projects } from '../../../infra/db/schema/projects.js';
+import { sql, type SqlFragment } from '../../../infra/db/sql.js';
+import { DEFAULT_PROJECT_ORDER_INDEX } from '../../../infra/db/schema/projects.js';
 
 /**
  * Position of a project in the sidebar list, the latest first: when it joined the list
  * (`listed_at_ms`, m0070), otherwise when it was created. Adding, moving or running tasks never
  * changes it, so the list stays where the user left it.
  */
-export const projectListPositionExpression = sql<number>`COALESCE(${projects.listedAtMs}, ${projects.createdAtMs})`;
+export const projectListPositionExpression: SqlFragment = sql`COALESCE(local_runtime_projects.listed_at_ms, local_runtime_projects.created_at_ms)`;
 
 /**
  * Column values that list a project first again, as a newly created one: a project the user
@@ -21,10 +21,9 @@ export function listedFirstValues(
   nowMs: number,
   { unhide = false }: { unhide?: boolean } = {},
 ): { listedAtMs: number; hidden?: 0 } {
-  const top = db
-    .select({ position: sql<number | null>`MAX(${projectListPositionExpression})` })
-    .from(projects)
-    .get()?.position;
+  const top = db.get<{ position: number | null }>(
+    sql`SELECT MAX(${projectListPositionExpression}) AS position FROM local_runtime_projects`,
+  )?.position;
   return {
     listedAtMs: Math.max(nowMs, Number(top ?? 0) + 1),
     ...(unhide ? { hidden: 0 as const } : {}),
@@ -59,7 +58,10 @@ export function moveProjectInList(
     }
   }
   if (listedAtMs === undefined) return;
-  db.update(projects).set({ listedAtMs }).where(eq(projects.projectId, projectId)).run();
+  db.run(
+    sql`UPDATE local_runtime_projects SET listed_at_ms = ${listedAtMs}
+      WHERE project_id = ${projectId}`,
+  );
 }
 
 /**
@@ -67,28 +69,21 @@ export function moveProjectInList(
  * gone or its neighbour below leaves no room. The list orders by position, then by project id.
  */
 function positionBelow(db: AppDb, projectId: number, afterProjectId: number): number | undefined {
-  const anchor = db
-    .select({ position: projectListPositionExpression })
-    .from(projects)
-    .where(eq(projects.projectId, afterProjectId))
-    .get();
+  const anchor = db.get<{ position: number }>(
+    sql`SELECT ${projectListPositionExpression} AS position
+      FROM local_runtime_projects WHERE project_id = ${afterProjectId}`,
+  );
   if (!anchor) return undefined;
   const upper = Number(anchor.position);
-  const next = db
-    .select({ position: projectListPositionExpression })
-    .from(projects)
-    .where(
-      and(
-        ne(projects.projectId, projectId),
-        or(
-          lt(projectListPositionExpression, upper),
-          and(eq(projectListPositionExpression, upper), gt(projects.projectId, afterProjectId)),
-        ),
-      ),
-    )
-    .orderBy(desc(projectListPositionExpression), asc(projects.projectId))
-    .limit(1)
-    .get();
+  const next = db.get<{ position: number }>(
+    sql`SELECT ${projectListPositionExpression} AS position
+      FROM local_runtime_projects
+      WHERE project_id <> ${projectId}
+        AND (${projectListPositionExpression} < ${upper}
+          OR (${projectListPositionExpression} = ${upper} AND project_id > ${afterProjectId}))
+      ORDER BY ${projectListPositionExpression} DESC, project_id ASC
+      LIMIT 1`,
+  );
   if (!next) return upper - RENUMBERED_POSITION_STEP;
   const lower = Number(next.position);
   return upper - lower >= 2 ? Math.floor((upper + lower) / 2) : undefined;
@@ -103,43 +98,42 @@ function positionBelow(db: AppDb, projectId: number, afterProjectId: number): nu
  * it from then on. Pinned projects keep both, so they still return to their place when unpinned.
  */
 function normalizeListedOrder(db: AppDb): void {
-  const legacy = db
-    .select({ projectId: projects.projectId })
-    .from(projects)
-    .where(and(eq(projects.pinned, 0), ne(projects.orderIndex, DEFAULT_PROJECT_ORDER_INDEX)))
-    .limit(1)
-    .get();
+  const legacy = db.get<{ projectId: number }>(
+    sql`SELECT project_id AS projectId FROM local_runtime_projects
+      WHERE pinned = 0 AND order_index <> ${DEFAULT_PROJECT_ORDER_INDEX}
+      LIMIT 1`,
+  );
   if (!legacy) return;
-  const rows = db
-    .select({ projectId: projects.projectId, position: projectListPositionExpression })
-    .from(projects)
-    .where(eq(projects.pinned, 0))
-    .orderBy(asc(projects.orderIndex), desc(projectListPositionExpression), asc(projects.projectId))
-    .all();
+  const rows = db.all<{ projectId: number; position: number }>(
+    sql`SELECT project_id AS projectId, ${projectListPositionExpression} AS position
+      FROM local_runtime_projects
+      WHERE pinned = 0
+      ORDER BY order_index ASC, ${projectListPositionExpression} DESC, project_id ASC`,
+  );
   const top = Math.max(...rows.map(({ position }) => Number(position)));
   rows.forEach(({ projectId }, index) => {
-    db.update(projects)
-      .set({
-        listedAtMs: top - index * RENUMBERED_POSITION_STEP,
-        orderIndex: DEFAULT_PROJECT_ORDER_INDEX,
-      })
-      .where(eq(projects.projectId, projectId))
-      .run();
+    db.run(
+      sql`UPDATE local_runtime_projects
+        SET listed_at_ms = ${top - index * RENUMBERED_POSITION_STEP},
+          order_index = ${DEFAULT_PROJECT_ORDER_INDEX}
+        WHERE project_id = ${projectId}`,
+    );
   });
 }
 
 /** Spreads every project's position `RENUMBERED_POSITION_STEP` apart, keeping the order and top. */
 function renumberProjectList(db: AppDb): void {
-  const rows = db
-    .select({ projectId: projects.projectId, position: projectListPositionExpression })
-    .from(projects)
-    .orderBy(desc(projectListPositionExpression), asc(projects.projectId))
-    .all();
+  const rows = db.all<{ projectId: number; position: number }>(
+    sql`SELECT project_id AS projectId, ${projectListPositionExpression} AS position
+      FROM local_runtime_projects
+      ORDER BY ${projectListPositionExpression} DESC, project_id ASC`,
+  );
   const top = Number(rows[0]?.position ?? 0);
   rows.forEach(({ projectId }, index) => {
-    db.update(projects)
-      .set({ listedAtMs: top - index * RENUMBERED_POSITION_STEP })
-      .where(eq(projects.projectId, projectId))
-      .run();
+    db.run(
+      sql`UPDATE local_runtime_projects
+        SET listed_at_ms = ${top - index * RENUMBERED_POSITION_STEP}
+        WHERE project_id = ${projectId}`,
+    );
   });
 }

@@ -4,7 +4,7 @@ import {
   readPreferenceValue,
   upsertPreferenceValue,
 } from '../../../../infra/db/preference-values.js';
-import { sessions } from '../../../../infra/db/schema/sessions.js';
+import { sql } from '../../../../infra/db/sql.js';
 
 const PTC_DEVICE_COHORT_KEY = 'ptc-default-device-cohort';
 
@@ -27,6 +27,6 @@ export function createPtcDeviceCohortStore(db: AppDb) {
     },
     /** Any row counts: archived and deleted Sessions still prove the device was used. */
     hasSessions: (): boolean =>
-      db.select({ id: sessions.sessionId }).from(sessions).limit(1).get() !== undefined,
+      db.get(sql`SELECT session_id AS id FROM local_runtime_sessions LIMIT 1`) !== undefined,
   };
 }

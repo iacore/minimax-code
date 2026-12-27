@@ -1,5 +1,5 @@
 import type { AppDb } from '../../../../infra/db/client.js';
-import { queuePauses } from '../../../../infra/db/schema/queue.js';
+import { sql } from '../../../../infra/db/sql.js';
 import {
   QueueBatchEnqueueRejectedError,
   type CommittedQueueResult,
@@ -68,15 +68,10 @@ export function enqueueBatchInTransaction(
 /** Writes the Session pause row; true when this call created it. */
 export function writeQueuePause(db: AppDb, input: QueuePauseInput, nowMs: number): boolean {
   return (
-    db
-      .insert(queuePauses)
-      .values({
-        sessionId: input.sessionId,
-        cause: input.cause,
-        triggerTurnId: input.triggerTurnId,
-        pausedAtMs: nowMs,
-      })
-      .onConflictDoNothing({ target: queuePauses.sessionId })
-      .run().changes > 0
+    db.run(
+      sql`INSERT INTO local_runtime_queue_pauses (session_id, cause, trigger_turn_id, paused_at_ms)
+        VALUES (${input.sessionId}, ${input.cause}, ${input.triggerTurnId}, ${nowMs})
+        ON CONFLICT (session_id) DO NOTHING`,
+    ).changes > 0
   );
 }

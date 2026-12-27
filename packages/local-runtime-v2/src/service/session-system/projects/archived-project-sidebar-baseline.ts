@@ -1,9 +1,6 @@
-import { and, eq, exists, not, type SQL } from 'drizzle-orm';
-
 import type { AppDb } from '../../../infra/db/client.js';
 import { readPreferenceValue, upsertPreferenceValue } from '../../../infra/db/preference-values.js';
-import { projects as p } from '../../../infra/db/schema/projects.js';
-import { sessions as s } from '../../../infra/db/schema/sessions.js';
+import { sql, type SqlFragment } from '../../../infra/db/sql.js';
 import { listInternalDefaultRootIds } from '../shared/internal-default-roots.js';
 import { recordProjectRemoval } from '../shared/project-removal.js';
 import { eligible } from './sidebar/predicate.js';
@@ -13,6 +10,40 @@ import { eligible } from './sidebar/predicate.js';
  * presence alone means "already applied"; the payload is kept for diagnosis.
  */
 const ARCHIVED_PROJECT_SIDEBAR_BASELINE_KEY = 'archived-project-sidebar-baseline';
+
+const PROJECT_COLUMNS = sql.literal(`
+  project_id AS projectId,
+  project_kind AS projectKind,
+  workspace_dir AS workspaceDir,
+  pinned AS pinned,
+  hidden AS hidden,
+  order_index AS orderIndex,
+  recent_at_ms AS recentAtMs,
+  latest_activity_at_ms AS latestActivityAtMs,
+  session_count AS sessionCount,
+  extra_data_json AS extraDataJson,
+  created_at_ms AS createdAtMs,
+  updated_at_ms AS updatedAtMs,
+  display_name AS displayName,
+  listed_at_ms AS listedAtMs
+`);
+
+interface ProjectRow {
+  readonly projectId: number;
+  readonly projectKind: string;
+  readonly workspaceDir: string | null;
+  readonly pinned: number;
+  readonly hidden: number;
+  readonly orderIndex: number;
+  readonly recentAtMs: number | null;
+  readonly latestActivityAtMs: number;
+  readonly sessionCount: number;
+  readonly extraDataJson: string;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+  readonly displayName: string | null;
+  readonly listedAtMs: number | null;
+}
 
 export interface ArchivedProjectSidebarBaselineSummary {
   readonly applied: boolean;
@@ -57,25 +88,19 @@ export async function applyArchivedProjectSidebarBaseline(
         const nowMs = input.nowMs();
         const internalRootIds = listInternalDefaultRootIds(tx, input.agentInternalWorkspaceDir);
         const vanished = tx
-          .select()
-          .from(p)
-          .where(
-            and(
-              eq(p.projectKind, 'workspace'),
-              eq(p.hidden, 0),
-              eq(p.pinned, 0),
-              hasSidebarSession(tx, internalRootIds, true),
-              not(hasSidebarSession(tx, internalRootIds, false)),
-            ),
+          .all<ProjectRow>(
+            sql`SELECT ${PROJECT_COLUMNS} FROM local_runtime_projects
+              WHERE project_kind = 'workspace' AND hidden = 0 AND pinned = 0
+                AND ${hasSidebarSession(internalRootIds, true)}
+                AND NOT ${hasSidebarSession(internalRootIds, false)}`,
           )
-          .all()
           .filter((project) => !pinnedProjectIds.has(project.projectId));
         for (const project of vanished) {
           recordProjectRemoval(tx, project, nowMs);
-          tx.update(p)
-            .set({ hidden: 1, updatedAtMs: nowMs })
-            .where(eq(p.projectId, project.projectId))
-            .run();
+          tx.run(
+            sql`UPDATE local_runtime_projects SET hidden = 1, updated_at_ms = ${nowMs}
+              WHERE project_id = ${project.projectId}`,
+          );
         }
         const hiddenProjectIds = vanished.map((project) => project.projectId);
         upsertPreferenceValue(tx, ARCHIVED_PROJECT_SIDEBAR_BASELINE_KEY, {
@@ -103,17 +128,13 @@ function report(
 
 /** Same eligibility as the sidebar project list, optionally counting archived sessions. */
 function hasSidebarSession(
-  db: AppDb,
   internalRootIds: readonly string[],
   includeArchived: boolean,
-): SQL {
-  return exists(
-    db
-      .select({ id: s.sessionId })
-      .from(s)
-      .where(
-        and(eq(s.projectId, p.projectId), eligible(false, internalRootIds, includeArchived)),
-      )
-      .limit(1),
-  );
+): SqlFragment {
+  return sql`EXISTS (
+    SELECT 1 FROM local_runtime_sessions
+    WHERE local_runtime_sessions.project_id = local_runtime_projects.project_id
+      AND ${eligible(false, internalRootIds, includeArchived)}
+    LIMIT 1
+  )`;
 }

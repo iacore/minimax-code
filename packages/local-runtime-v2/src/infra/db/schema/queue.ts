@@ -1,5 +1,5 @@
-import { sql } from 'drizzle-orm';
-import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { sql } from '../schema-core.js';
+import { check, index, integer, sqliteTable, text, uniqueIndex } from '../schema-core.js';
 
 export const legacyQueues = sqliteTable('local_runtime_queues', {
   sessionId: text('session_id').primaryKey(),

@@ -1,4 +1,3 @@
-import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   LLMRetryEvent,
@@ -19,7 +18,7 @@ import type {
 
 import { createRuntimeSourceReferenceExtension } from "./application/agent/source-reference-extension.js";
 import type { V1ServiceCompatibility } from "./compat/v1/runtime.js";
-import type { AppDb } from "./infra/db/client.js";
+import { loadSqlite3Constructor, type AppDb } from "./infra/db/client.js";
 import { readPreferenceValue } from "./infra/db/preference-values.js";
 import { migratePluginTestDatabase } from "../test/helpers/plugin-database.js";
 import { EventBus } from "./infra/event-bus/index.js";
@@ -84,8 +83,7 @@ const runtimeOwnerIdentity: CreateRuntimeServicesOptions["runtimeOwnerIdentity"]
     onCompromised: () => () => undefined,
     close: async () => undefined,
   };
-const require = createRequire(import.meta.url);
-const Database = require("better-sqlite3") as new (
+const Database = loadSqlite3Constructor() as unknown as new (
   filename: string,
 ) => DatabaseLike;
 
@@ -1312,11 +1310,7 @@ async function assertGoalQueueReadsPlanFence(): Promise<void> {
   const planFenceReads: string[] = [];
   const services = await createRuntimeServices({
     db: {
-      select: () => ({
-        from: () => ({
-          where: () => ({ limit: () => ({ get: () => undefined }) }),
-        }),
-      }),
+      get: () => undefined,
     } as unknown as AppDb,
     dataDir: "/data",
     scheduler: {} as SchedulerClient,
@@ -1414,11 +1408,7 @@ async function assertAskUserGateDefersQueueClassification(): Promise<void> {
   );
   const services = await createRuntimeServices({
     db: {
-      select: () => ({
-        from: () => ({
-          where: () => ({ limit: () => ({ get: () => undefined }) }),
-        }),
-      }),
+      get: () => undefined,
     } as unknown as AppDb,
     dataDir: "/data",
     scheduler: {} as SchedulerClient,
@@ -1463,11 +1453,7 @@ async function assertQuestionnaireReplyBypassesAskUserGates(): Promise<void> {
   );
   const services = await createRuntimeServices({
     db: {
-      select: () => ({
-        from: () => ({
-          where: () => ({ limit: () => ({ get: () => undefined }) }),
-        }),
-      }),
+      get: () => undefined,
     } as unknown as AppDb,
     dataDir: "/data",
     scheduler: {} as SchedulerClient,

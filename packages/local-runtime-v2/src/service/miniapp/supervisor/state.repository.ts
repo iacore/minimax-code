@@ -1,10 +1,12 @@
-import { asc, eq } from 'drizzle-orm';
-
 import type { AppDb } from '../../../infra/db/client.js';
-import { miniAppStates } from '../../../infra/db/schema/miniapp.js';
+import { sql } from '../../../infra/db/sql.js';
 import type { MiniAppPersistedState, MiniAppStateStore } from '../contracts.js';
 
 type StateErrorCode = 'STATE_CORRUPT' | 'STATE_INVALID';
+
+const stateColumns = sql`plugin_id AS pluginId, accepted_source_digest AS acceptedSourceDigest,
+  client_digest AS clientDigest, node_digest AS nodeDigest, preferred_port AS preferredPort,
+  last_error_json AS lastErrorJson, updated_at_ms AS updatedAtMs`;
 
 class MiniAppStateStoreError extends Error {
   override readonly name = 'MiniAppStateStoreError';
@@ -22,20 +24,17 @@ export class DrizzleMiniAppStateStore implements MiniAppStateStore {
   constructor(private readonly db: AppDb) {}
 
   read(pluginId: string): MiniAppPersistedState | undefined {
-    const row = this.db
-      .select()
-      .from(miniAppStates)
-      .where(eq(miniAppStates.pluginId, assertPluginId(pluginId)))
-      .get();
+    const row = this.db.get<MiniAppStateRow>(
+      sql`SELECT ${stateColumns} FROM local_runtime_liveboard_state WHERE plugin_id = ${assertPluginId(pluginId)}`,
+    );
     return row === undefined ? undefined : decodeRow(row);
   }
 
   list(): readonly MiniAppPersistedState[] {
     return this.db
-      .select()
-      .from(miniAppStates)
-      .orderBy(asc(miniAppStates.pluginId))
-      .all()
+      .all<MiniAppStateRow>(
+        sql`SELECT ${stateColumns} FROM local_runtime_liveboard_state ORDER BY plugin_id ASC`,
+      )
       .map(decodeRow);
   }
 
@@ -50,22 +49,42 @@ export class DrizzleMiniAppStateStore implements MiniAppStateStore {
       lastErrorJson: state.lastErrorJson ?? null,
       updatedAtMs: state.updatedAtMs,
     };
-    this.db
-      .insert(miniAppStates)
-      .values(values)
-      .onConflictDoUpdate({ target: miniAppStates.pluginId, set: values })
-      .run();
+    this.db.run(
+      sql`INSERT INTO local_runtime_liveboard_state
+        (plugin_id, accepted_source_digest, client_digest, node_digest, preferred_port,
+         last_error_json, updated_at_ms)
+        VALUES (${values.pluginId}, ${values.acceptedSourceDigest}, ${values.clientDigest},
+          ${values.nodeDigest}, ${values.preferredPort}, ${values.lastErrorJson},
+          ${values.updatedAtMs})
+        ON CONFLICT (plugin_id) DO UPDATE SET
+          plugin_id = excluded.plugin_id,
+          accepted_source_digest = excluded.accepted_source_digest,
+          client_digest = excluded.client_digest,
+          node_digest = excluded.node_digest,
+          preferred_port = excluded.preferred_port,
+          last_error_json = excluded.last_error_json,
+          updated_at_ms = excluded.updated_at_ms`,
+    );
   }
 
   remove(pluginId: string): void {
-    this.db
-      .delete(miniAppStates)
-      .where(eq(miniAppStates.pluginId, assertPluginId(pluginId)))
-      .run();
+    this.db.run(
+      sql`DELETE FROM local_runtime_liveboard_state WHERE plugin_id = ${assertPluginId(pluginId)}`,
+    );
   }
 }
 
-function decodeRow(row: typeof miniAppStates.$inferSelect): MiniAppPersistedState {
+interface MiniAppStateRow {
+  readonly pluginId: string;
+  readonly acceptedSourceDigest: string;
+  readonly clientDigest: string;
+  readonly nodeDigest: string;
+  readonly preferredPort: number | null;
+  readonly lastErrorJson: string | null;
+  readonly updatedAtMs: number;
+}
+
+function decodeRow(row: MiniAppStateRow): MiniAppPersistedState {
   const state: MiniAppPersistedState = {
     pluginId: row.pluginId,
     acceptedSourceDigest: row.acceptedSourceDigest,

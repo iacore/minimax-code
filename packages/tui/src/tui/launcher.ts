@@ -1140,7 +1140,7 @@ async function prepareInitialTuiState(
     // with the global switch off, `/advisor on` turns it on and says so in the Transcript.
     if (
       advisor?.enabled &&
-      (await runtime.getAdvisorEnabled?.().catch(() => undefined)) === false
+      (await runtime.getAdvisorEnabled?.()?.catch(() => undefined)) === false
     ) {
       await app.submit('/advisor on');
     }

@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import { eq } from 'drizzle-orm';
 import type { AppDb } from '../../../../../infra/db/client.js';
-import { sessionAgentDefinitions } from '../../../../../infra/db/schema/sessions.js';
+import { sql } from '../../../../../infra/db/sql.js';
 import {
   decodeSessionAgentDefinition,
   serializeSessionAgentDefinition,
@@ -47,20 +46,20 @@ export function syncSessionAgentDefinitionModel(
     !Object.keys(MODEL_FIELDS).some((key) => Object.hasOwn(fields, key))
   )
     return;
-  const row = db
-    .select()
-    .from(sessionAgentDefinitions)
-    .where(eq(sessionAgentDefinitions.sessionId, sessionId))
-    .get();
+  const row = db.get<{ sessionId: string; definitionJson: string }>(
+    sql`SELECT session_id AS sessionId, definition_json AS definitionJson
+      FROM local_runtime_session_agent_definitions WHERE session_id = ${sessionId}`,
+  );
   if (!row) return;
   const { definition } = decodeSessionAgentDefinition(row);
   if (definition.definitionVersion !== 2) return;
   const updated = updateSessionAgentDefinitionModel(definition, fields);
   const serialized = serializeSessionAgentDefinition({ definition: updated });
-  db.update(sessionAgentDefinitions)
-    .set({ definitionJson: serialized.definitionJson })
-    .where(eq(sessionAgentDefinitions.sessionId, sessionId))
-    .run();
+  db.run(
+    sql`UPDATE local_runtime_session_agent_definitions
+      SET definition_json = ${serialized.definitionJson}
+      WHERE session_id = ${sessionId}`,
+  );
   // The legacy Task mirror contains only prompt/capabilities, never model fields.
 }
 

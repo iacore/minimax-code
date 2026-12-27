@@ -1,7 +1,5 @@
-import { eq } from 'drizzle-orm';
-
 import type { AppDb } from '../../../../infra/db/client.js';
-import { legacyMessages, messageRowMigrations } from '../../../../infra/db/schema/messages.js';
+import { sql } from '../../../../infra/db/sql.js';
 import { MessageDataCorruptionError } from './contract.js';
 import type { DisplayMessageRecord } from './contract.js';
 
@@ -16,28 +14,27 @@ export function ensureMessageRowsReadyInTransaction(
   nowMs: number,
   write: (message: DisplayMessageRecord, index: number) => void,
 ): void {
-  const marker = db
-    .select()
-    .from(messageRowMigrations)
-    .where(eq(messageRowMigrations.sessionId, sessionId))
-    .get();
+  const marker = db.get<{ sessionId: string }>(
+    sql`SELECT session_id AS sessionId FROM local_runtime_message_row_migrations
+      WHERE session_id = ${sessionId}`,
+  );
   if (marker) return;
-  const source = db
-    .select()
-    .from(legacyMessages)
-    .where(eq(legacyMessages.sessionId, sessionId))
-    .get();
+  const source = db.get<{ displayMessagesJson: string }>(
+    sql`SELECT display_messages_json AS displayMessagesJson
+      FROM local_runtime_messages WHERE session_id = ${sessionId}`,
+  );
   const messages = source ? parseLegacyMessages(source.displayMessagesJson, sessionId) : [];
   messages.forEach(write);
-  db.insert(messageRowMigrations)
-    .values({ sessionId, displayRowsBackfilledAtMs: nowMs })
-    .onConflictDoNothing()
-    .run();
+  db.run(
+    sql`INSERT INTO local_runtime_message_row_migrations (session_id, display_rows_backfilled_at_ms)
+      VALUES (${sessionId}, ${nowMs})
+      ON CONFLICT DO NOTHING`,
+  );
   if (source) {
-    db.update(legacyMessages)
-      .set({ displayMessagesJson: '[]' })
-      .where(eq(legacyMessages.sessionId, sessionId))
-      .run();
+    db.run(
+      sql`UPDATE local_runtime_messages SET display_messages_json = '[]'
+        WHERE session_id = ${sessionId}`,
+    );
   }
 }
 

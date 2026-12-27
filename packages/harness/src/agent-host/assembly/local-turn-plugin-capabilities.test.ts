@@ -915,7 +915,10 @@ describe('Turn tool readiness', () => {
       llmModel: { provider: 'minimax', id: 'model', contextWindow: 100_000 },
       env: {},
     });
-    const names = catalog.tools.map((entry) => entry.def.name);
+    // PTC is the only model-facing catalog: native tools live behind run_code,
+    // while gatedNativeTools still carries the readiness decision.
+    expect(catalog.tools.map((entry) => entry.def.name)).toContain('run_code');
+    const names = catalog.gatedNativeTools.map((entry) => entry.def.name);
     expect(names).toContain('ready_tool');
     expect(names).not.toContain('unavailable_tool');
   });

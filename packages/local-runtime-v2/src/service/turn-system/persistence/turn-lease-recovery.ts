@@ -1,19 +1,28 @@
-import { and, asc, desc, eq, inArray, lt, lte } from 'drizzle-orm';
-
 import {
   SESSION_DELETION_OWNER_KIND,
   MAINTENANCE_DELETING_OWNER_KIND,
   TURN_DELETING_OWNER_KIND,
   COMPACTION_DELETING_OWNER_KIND,
-  sessionLocks,
-  turnIngress,
 } from '../../../infra/db/schema/turn.js';
+import { sql, type SqlFragment } from '../../../infra/db/sql.js';
 import type {
   ProcessRestartOwnerKind,
   ProcessRestartRecoveryEntry,
   TurnRecoveryTerminalFact,
   TurnRepositoryOptions,
 } from './contracts.js';
+
+interface SessionLockRow {
+  readonly sessionId: string;
+  readonly ownerId: string;
+  readonly ownerKind: string;
+  readonly acquiredAtMs: number;
+  readonly expiresAtMs: number;
+}
+
+const SESSION_LOCK_COLUMNS = sql.literal(
+  'session_id AS sessionId, owner_id AS ownerId, owner_kind AS ownerKind, acquired_at_ms AS acquiredAtMs, expires_at_ms AS expiresAtMs',
+);
 
 const LEGACY_TURN_LEASE_STALL_MS = 30_000;
 const LEGACY_TURN_LEASE_OWNER_ID =
@@ -117,11 +126,10 @@ export function recoverExpiredInTransaction(
   sessionId: string,
   nowMs: number,
 ): TurnLeaseRecoveryResult {
-  const expired = tx
-    .select()
-    .from(sessionLocks)
-    .where(and(eq(sessionLocks.sessionId, sessionId), lte(sessionLocks.expiresAtMs, nowMs)))
-    .get();
+  const expired = tx.get<SessionLockRow>(
+    sql`SELECT ${SESSION_LOCK_COLUMNS} FROM local_runtime_session_locks
+      WHERE session_id = ${sessionId} AND expires_at_ms <= ${nowMs}`,
+  );
   if (!expired) return { released: false, terminalFacts: [] };
   return releaseRecoveredLockInTransaction(tx, expired, nowMs, 'expired-lease');
 }
@@ -169,22 +177,14 @@ export function recoverProcessRestartInTransaction(
       continue;
     }
     if (lock.ownerKind === SESSION_DELETION_OWNER_KIND) {
-      const reclaimed = tx
-        .update(sessionLocks)
-        .set({
-          ownerId: makeDeletionOwnerId(),
-          acquiredAtMs: completedAtMs,
-          expiresAtMs: DELETION_FENCE_EXPIRES_AT_MS,
-        })
-        .where(
-          and(
-            eq(sessionLocks.sessionId, lock.sessionId),
-            eq(sessionLocks.ownerId, lock.ownerId),
-            eq(sessionLocks.ownerKind, lock.ownerKind),
-            eq(sessionLocks.acquiredAtMs, lock.acquiredAtMs),
-          ),
-        )
-        .run();
+      const reclaimed = tx.run(
+        sql`UPDATE local_runtime_session_locks
+          SET owner_id = ${makeDeletionOwnerId()},
+            acquired_at_ms = ${completedAtMs},
+            expires_at_ms = ${DELETION_FENCE_EXPIRES_AT_MS}
+          WHERE session_id = ${lock.sessionId} AND owner_id = ${lock.ownerId}
+            AND owner_kind = ${lock.ownerKind} AND acquired_at_ms = ${lock.acquiredAtMs}`,
+      );
       if (reclaimed.changes !== 1) {
         throw new Error(`Session deletion recovery lost ownership: ${lock.sessionId}`);
       }
@@ -215,35 +215,29 @@ export function recoverProcessRestartInTransaction(
 function findRecoverableLocks(
   tx: TurnLeaseRecoveryTransaction,
   input: Pick<TurnProcessRestartRecoveryInput, 'processStartedAtMs' | 'sessionIds'>,
-): Array<typeof sessionLocks.$inferSelect> {
+): SessionLockRow[] {
+  const baseConditions: SqlFragment[] = [
+    sql.in('owner_kind', [...PROCESS_RESTART_OWNER_KINDS]),
+    sql`acquired_at_ms < ${input.processStartedAtMs}`,
+  ];
   if (!input.sessionIds) {
-    return tx
-      .select()
-      .from(sessionLocks)
-      .where(
-        and(
-          inArray(sessionLocks.ownerKind, [...PROCESS_RESTART_OWNER_KINDS]),
-          lt(sessionLocks.acquiredAtMs, input.processStartedAtMs),
-        ),
-      )
-      .orderBy(asc(sessionLocks.sessionId))
-      .all();
+    return tx.all<SessionLockRow>(
+      sql`SELECT ${SESSION_LOCK_COLUMNS} FROM local_runtime_session_locks
+        WHERE ${sql.and(baseConditions)}
+        ORDER BY session_id ASC`,
+    );
   }
   const sessionIdGroups = groupedSessionIds(input.sessionIds);
   return sessionIdGroups
     .flatMap((sessionIdGroup) =>
-      tx
-        .select()
-        .from(sessionLocks)
-        .where(
-          and(
-            inArray(sessionLocks.ownerKind, [...PROCESS_RESTART_OWNER_KINDS]),
-            lt(sessionLocks.acquiredAtMs, input.processStartedAtMs),
-            ...(sessionIdGroup ? [inArray(sessionLocks.sessionId, sessionIdGroup)] : []),
-          ),
-        )
-        .orderBy(asc(sessionLocks.sessionId))
-        .all(),
+      tx.all<SessionLockRow>(
+        sql`SELECT ${SESSION_LOCK_COLUMNS} FROM local_runtime_session_locks
+          WHERE ${sql.and([
+            ...baseConditions,
+            ...(sessionIdGroup ? [sql.in('session_id', [...sessionIdGroup])] : []),
+          ])}
+          ORDER BY session_id ASC`,
+      ),
     )
     .sort(compareSessionIds);
 }
@@ -261,10 +255,7 @@ function groupedSessionIds(
   return groups;
 }
 
-function compareSessionIds(
-  left: typeof sessionLocks.$inferSelect,
-  right: typeof sessionLocks.$inferSelect,
-): number {
+function compareSessionIds(left: SessionLockRow, right: SessionLockRow): number {
   return compareSessionId(left.sessionId, right.sessionId);
 }
 
@@ -290,38 +281,33 @@ export function createRecoveredTerminalFact(
 
 function releaseRecoveredLockInTransaction(
   tx: TurnLeaseRecoveryTransaction,
-  lock: typeof sessionLocks.$inferSelect,
+  lock: SessionLockRow,
   completedAtMs: number,
   reason: TurnRecoveryTerminalFact['reason'],
 ): TurnLeaseRecoveryResult & { readonly released: true } {
-  const orphan = tx
-    .select({ turnId: turnIngress.turnId })
-    .from(turnIngress)
-    .where(and(eq(turnIngress.sessionId, lock.sessionId), eq(turnIngress.status, 'accepted')))
-    .orderBy(desc(turnIngress.acceptedSequence))
-    .get();
+  const orphan = tx.get<{ turnId: string }>(
+    sql`SELECT turn_id AS turnId FROM local_runtime_turn_ingress
+      WHERE session_id = ${lock.sessionId} AND status = 'accepted'
+      ORDER BY accepted_sequence DESC LIMIT 1`,
+  );
   const terminalFacts: readonly TurnRecoveryTerminalFact[] = orphan
     ? [createRecoveredTerminalFact(lock.sessionId, orphan.turnId, completedAtMs, reason)]
     : [];
   if (orphan) {
-    tx.update(turnIngress)
-      .set({ status: 'failed', completedAtMs })
-      .where(eq(turnIngress.turnId, orphan.turnId))
-      .run();
+    tx.run(
+      sql`UPDATE local_runtime_turn_ingress SET status = 'failed', completed_at_ms = ${completedAtMs}
+        WHERE turn_id = ${orphan.turnId}`,
+    );
   }
-  tx.delete(sessionLocks)
-    .where(
-      and(
-        eq(sessionLocks.sessionId, lock.sessionId),
-        eq(sessionLocks.ownerId, lock.ownerId),
-        eq(sessionLocks.ownerKind, lock.ownerKind),
-      ),
-    )
-    .run();
+  tx.run(
+    sql`DELETE FROM local_runtime_session_locks
+      WHERE session_id = ${lock.sessionId} AND owner_id = ${lock.ownerId}
+        AND owner_kind = ${lock.ownerKind}`,
+  );
   return { released: true, terminalFacts };
 }
 
-function legacyProcessOwnerAlive(lock: typeof sessionLocks.$inferSelect): boolean | undefined {
+function legacyProcessOwnerAlive(lock: SessionLockRow): boolean | undefined {
   const match = /^(electron|cli|runtime):([1-9]\d*):.+$/.exec(lock.ownerId);
   if (!match || match[1] !== lock.ownerKind) return undefined;
   const pid = Number(match[2]);
@@ -337,29 +323,25 @@ function legacyProcessOwnerAlive(lock: typeof sessionLocks.$inferSelect): boolea
 }
 
 function findSessionLock(tx: TurnLeaseRecoveryTransaction, sessionId: string) {
-  return tx.select().from(sessionLocks).where(eq(sessionLocks.sessionId, sessionId)).get();
+  return tx.get<SessionLockRow>(
+    sql`SELECT ${SESSION_LOCK_COLUMNS} FROM local_runtime_session_locks WHERE session_id = ${sessionId}`,
+  );
 }
 
 function recoverProcessRestartLockInTransaction(
   tx: TurnLeaseRecoveryTransaction,
-  lock: typeof sessionLocks.$inferSelect,
+  lock: SessionLockRow,
   completedAtMs: number,
 ): ProcessRestartRecoveryEntry {
   const ownerKind = lock.ownerKind as ProcessRestartOwnerKind;
   const turnId = isTurnOwnerKind(ownerKind)
     ? failLatestAcceptedTurnInTransaction(tx, lock.sessionId, completedAtMs)
     : undefined;
-  const released = tx
-    .delete(sessionLocks)
-    .where(
-      and(
-        eq(sessionLocks.sessionId, lock.sessionId),
-        eq(sessionLocks.ownerId, lock.ownerId),
-        eq(sessionLocks.ownerKind, lock.ownerKind),
-        eq(sessionLocks.acquiredAtMs, lock.acquiredAtMs),
-      ),
-    )
-    .run();
+  const released = tx.run(
+    sql`DELETE FROM local_runtime_session_locks
+      WHERE session_id = ${lock.sessionId} AND owner_id = ${lock.ownerId}
+        AND owner_kind = ${lock.ownerKind} AND acquired_at_ms = ${lock.acquiredAtMs}`,
+  );
   if (released.changes !== 1) {
     throw new Error(`Process restart recovery lost ownership: ${lock.sessionId}/${lock.ownerId}`);
   }
@@ -371,18 +353,16 @@ function failLatestAcceptedTurnInTransaction(
   sessionId: string,
   completedAtMs: number,
 ): string | undefined {
-  const orphan = tx
-    .select({ turnId: turnIngress.turnId })
-    .from(turnIngress)
-    .where(and(eq(turnIngress.sessionId, sessionId), eq(turnIngress.status, 'accepted')))
-    .orderBy(desc(turnIngress.acceptedSequence))
-    .get();
+  const orphan = tx.get<{ turnId: string }>(
+    sql`SELECT turn_id AS turnId FROM local_runtime_turn_ingress
+      WHERE session_id = ${sessionId} AND status = 'accepted'
+      ORDER BY accepted_sequence DESC LIMIT 1`,
+  );
   if (!orphan) return undefined;
-  const updated = tx
-    .update(turnIngress)
-    .set({ status: 'failed', completedAtMs })
-    .where(and(eq(turnIngress.turnId, orphan.turnId), eq(turnIngress.status, 'accepted')))
-    .run();
+  const updated = tx.run(
+    sql`UPDATE local_runtime_turn_ingress SET status = 'failed', completed_at_ms = ${completedAtMs}
+      WHERE turn_id = ${orphan.turnId} AND status = 'accepted'`,
+  );
   if (updated.changes !== 1) {
     throw new Error(`Process restart Turn recovery lost ownership: ${sessionId}/${orphan.turnId}`);
   }

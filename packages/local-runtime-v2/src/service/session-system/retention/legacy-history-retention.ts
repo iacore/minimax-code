@@ -1,14 +1,8 @@
 import { readSessionHistoryManifestIdentity } from '../messages/history/session-history-paths.js';
 import { lstat, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { and, asc, eq, exists, gt, isNotNull, lte, or, sql } from 'drizzle-orm';
-
 import type { AppDb } from '../../../infra/db/client.js';
-import {
-  fileHistoryMigrations,
-  legacyPiHistoryRows,
-} from '../../../infra/db/schema/legacy-session.js';
-import { sessions } from '../../../infra/db/schema/sessions.js';
+import { sql } from '../../../infra/db/sql.js';
 import {
   DAY_MS,
   type AgeRetentionPolicy,
@@ -101,44 +95,33 @@ function selectCandidates(
   withPiRows: boolean,
   after: LegacyHistoryCandidate | undefined,
 ): LegacyHistoryCandidate[] {
-  const migratedAt = fileHistoryMigrations.migratedAtMs;
-  const sessionId = fileHistoryMigrations.sessionId;
-  return db
-    .select({
-      sessionId: sessions.sessionId,
-      migratedAtMs: migratedAt,
-      messageCount: fileHistoryMigrations.messageCount,
-      createdAtMs: sessions.createdAtMs,
-      historyRelativeDir: sessions.historyRelativeDir,
-    })
-    .from(fileHistoryMigrations)
-    .innerJoin(sessions, eq(sessions.sessionId, sessionId))
-    .where(
-      and(
-        lte(migratedAt, cutoffMs),
-        isNotNull(sessions.historyRelativeDir),
-        or(
-          gt(migratedAt, sql`${sessions.createdAtMs} + ${CANONICAL_CHECKPOINT_DELAY_MS}`),
-          withPiRows
-            ? exists(
-                db
-                  .select({ id: legacyPiHistoryRows.id })
-                  .from(legacyPiHistoryRows)
-                  .where(eq(legacyPiHistoryRows.sessionId, sessionId)),
-              )
-            : undefined,
-        ),
-        after
-          ? or(
-              gt(migratedAt, after.migratedAtMs),
-              and(eq(migratedAt, after.migratedAtMs), gt(sessionId, after.sessionId)),
-            )
-          : undefined,
-      ),
-    )
-    .orderBy(asc(migratedAt), asc(sessionId))
-    .limit(CANDIDATE_PAGE_SIZE)
-    .all();
+  return db.all<LegacyHistoryCandidate>(
+    sql`SELECT m.session_id AS sessionId, m.migrated_at_ms AS migratedAtMs,
+        m.message_count AS messageCount, s.created_at_ms AS createdAtMs,
+        s.history_relative_dir AS historyRelativeDir
+      FROM local_runtime_pi_history_file_migrations AS m
+      INNER JOIN local_runtime_sessions AS s ON s.session_id = m.session_id
+      WHERE m.migrated_at_ms <= ${cutoffMs}
+        AND s.history_relative_dir IS NOT NULL
+        AND (
+          m.migrated_at_ms > s.created_at_ms + ${CANONICAL_CHECKPOINT_DELAY_MS}
+          ${
+            withPiRows
+              ? sql`OR EXISTS (
+                  SELECT 1 FROM local_runtime_pi_history_rows AS r WHERE r.session_id = m.session_id
+                )`
+              : sql.literal('')
+          }
+        )
+        ${
+          after
+            ? sql`AND (m.migrated_at_ms > ${after.migratedAtMs}
+                OR (m.migrated_at_ms = ${after.migratedAtMs} AND m.session_id > ${after.sessionId}))`
+            : sql.literal('')
+        }
+      ORDER BY m.migrated_at_ms ASC, m.session_id ASC
+      LIMIT ${CANDIDATE_PAGE_SIZE}`,
+  );
 }
 
 async function retireSession(
@@ -243,7 +226,7 @@ function createPiHistoryRows(db: AppDb): PiHistoryRows {
   return {
     tableExists() {
       try {
-        db.select({ id: legacyPiHistoryRows.id }).from(legacyPiHistoryRows).limit(1).get();
+        db.get(sql`SELECT id FROM local_runtime_pi_history_rows LIMIT 1`);
         return true;
       } catch (error) {
         if (isMissingPiHistoryTable(error)) return false;
@@ -253,12 +236,9 @@ function createPiHistoryRows(db: AppDb): PiHistoryRows {
     has(sessionId) {
       try {
         return (
-          db
-            .select({ id: legacyPiHistoryRows.id })
-            .from(legacyPiHistoryRows)
-            .where(eq(legacyPiHistoryRows.sessionId, sessionId))
-            .limit(1)
-            .get() !== undefined
+          db.get(
+            sql`SELECT id FROM local_runtime_pi_history_rows WHERE session_id = ${sessionId} LIMIT 1`,
+          ) !== undefined
         );
       } catch (error) {
         if (isMissingPiHistoryTable(error)) return false;
@@ -267,15 +247,13 @@ function createPiHistoryRows(db: AppDb): PiHistoryRows {
     },
     delete(sessionId) {
       return db.transaction((tx) => {
-        const totals = tx
-          .select({
-            rows: sql<number>`count(*)`,
-            bytes: sql<number>`coalesce(sum(length(cast(${legacyPiHistoryRows.dataJson} as blob))), 0)`,
-          })
-          .from(legacyPiHistoryRows)
-          .where(eq(legacyPiHistoryRows.sessionId, sessionId))
-          .get();
-        tx.delete(legacyPiHistoryRows).where(eq(legacyPiHistoryRows.sessionId, sessionId)).run();
+        const totals = tx.get<{ rows: number; bytes: number }>(
+          sql`SELECT count(*) AS rows,
+              coalesce(sum(length(cast(data_json as blob))), 0) AS bytes
+            FROM local_runtime_pi_history_rows
+            WHERE session_id = ${sessionId}`,
+        );
+        tx.run(sql`DELETE FROM local_runtime_pi_history_rows WHERE session_id = ${sessionId}`);
         return { entries: totals?.rows ?? 0, bytes: totals?.bytes ?? 0 };
       });
     },

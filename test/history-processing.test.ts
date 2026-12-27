@@ -13,13 +13,9 @@ import { mkdtemp, rm, writeFile, mkdir, readFile, symlink } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
 import { DatabaseClient } from '../packages/local-runtime-v2/src/infra/db/client.js';
+import { sql } from '../packages/local-runtime-v2/src/infra/db/sql.js';
 import { initializeDatabase } from '../packages/local-runtime-v2/src/infra/db/initialize.js';
-import { queryCollapseViewStates } from '../packages/local-runtime-v2/src/infra/db/schema/query-collapse.js';
-import { turnIngress } from '../packages/local-runtime-v2/src/infra/db/schema/turn.js';
-import { sessions } from '../packages/local-runtime-v2/src/infra/db/schema/sessions.js';
-import { messageRows } from '../packages/local-runtime-v2/src/infra/db/schema/messages.js';
 import { createSessionRepository } from '../packages/local-runtime-v2/src/service/session-system/sessions/repo/drizzle.js';
 import { createMessageRepository } from '../packages/local-runtime-v2/src/service/session-system/messages/repo/drizzle.js';
 import { createQueryCollapseState } from '../packages/local-runtime-v2/src/service/session-system/query-collapse-state.js';
@@ -74,27 +70,15 @@ describe('prepared runtime reads', () => {
       }
       expect((await repository.get('s1'))?.title).toBe('s1');
       expect((await repository.get('s2'))?.title).toBe('s2');
-      writer.db
-        .update(sessions)
-        .set({ title: 'updated' })
-        .where(eq(sessions.sessionId, 's1'))
-        .run();
+      writer.db.run(sql`UPDATE local_runtime_sessions SET title = 'updated' WHERE session_id = 's1'`);
       expect((await repository.get('s1'))?.title).toBe('updated');
-      writer.db
-        .update(sessions)
-        .set({ columnarVersion: 2 })
-        .where(eq(sessions.sessionId, 's1'))
-        .run();
+      writer.db.run(sql`UPDATE local_runtime_sessions SET columnar_version = 2 WHERE session_id = 's1'`);
       expect(await repository.get('s1')).toBeUndefined();
-      writer.db
-        .update(sessions)
-        .set({ columnarVersion: 3 })
-        .where(eq(sessions.sessionId, 's1'))
-        .run();
+      writer.db.run(sql`UPDATE local_runtime_sessions SET columnar_version = 3 WHERE session_id = 's1'`);
       client.close();
       const reopened = createSessionRepository({ db: client.db });
       expect((await reopened.get('s1'))?.title).toBe('updated');
-      writer.db.delete(sessions).where(eq(sessions.sessionId, 's1')).run();
+      writer.db.run(sql`DELETE FROM local_runtime_sessions WHERE session_id = 's1'`);
       expect(await reopened.get('s1')).toBeUndefined();
       expect(await reopened.get("s2' OR 1=1 --")).toBeUndefined();
     });
@@ -150,7 +134,7 @@ describe('prepared runtime reads', () => {
       client.close();
       const reopened = createMessageRepository({ db: client.db });
       expect((await reopened.listTurn('s1', 't2')).map((m) => m.msg_id)).toEqual(['m1', 'm3']);
-      writer.db.delete(messageRows).where(eq(messageRows.sessionId, 's1')).run();
+      writer.db.run(sql`DELETE FROM local_runtime_message_rows WHERE session_id = 's1'`);
       expect(await reopened.get('s1', 'm1')).toBeUndefined();
       expect(await reopened.listTurn('s1', 't2')).toEqual([]);
       expect(await reopened.get("s2' OR 1=1 --", 'm1')).toBeUndefined();
@@ -175,11 +159,7 @@ describe('prepared runtime reads', () => {
         forceExpanded: false,
       });
       expect((await state.findProcessingByCurrentTurn('s1', 't1'))?.queryKey).toBe('a');
-      writer.db
-        .update(queryCollapseViewStates)
-        .set({ processingFinishedAtMs: 2 })
-        .where(eq(queryCollapseViewStates.sessionId, 's1'))
-        .run();
+      writer.db.run(sql`UPDATE local_runtime_query_view_states SET processing_finished_at_ms = 2 WHERE session_id = 's1'`);
       expect(await state.findProcessingByCurrentTurn('s1', 't1')).toBeUndefined();
       expect((await state.findProcessingByCurrentTurn('s2', 't1'))?.queryKey).toBe('other');
       client.close();
@@ -197,19 +177,12 @@ describe('prepared runtime reads', () => {
       });
       expect(await repository.findReceipt('turn-1')).toBeUndefined();
       for (let i = 1; i <= 2; i += 1) {
-        writer.db
-          .insert(turnIngress)
-          .values({
-            turnId: `turn-${i}`,
-            sessionId: `s${i}`,
-            busyReason: 'turn',
-            inputJson: '{}',
-            status: 'accepted',
-            acceptedAtMs: 1,
-            acceptedSequence: i,
-            inputDigest: `digest-${i}`,
-          })
-          .run();
+        writer.db.run(sql`
+          INSERT INTO local_runtime_turn_ingress
+            (turn_id, session_id, source, input_json, status, accepted_at_ms, accepted_sequence, input_digest)
+          VALUES
+            (${`turn-${i}`}, ${`s${i}`}, ${'turn'}, ${'{}'}, ${'accepted'}, ${1}, ${i}, ${`digest-${i}`})
+        `);
       }
       expect(await repository.findReceipt('turn-1')).toMatchObject({
         sessionId: 's1',
@@ -219,22 +192,14 @@ describe('prepared runtime reads', () => {
         sessionId: 's2',
         acceptedSequence: 2,
       });
-      writer.db
-        .update(turnIngress)
-        .set({ inputDigest: '' })
-        .where(eq(turnIngress.turnId, 'turn-1'))
-        .run();
+      writer.db.run(sql`UPDATE local_runtime_turn_ingress SET input_digest = '' WHERE turn_id = 'turn-1'`);
       await expect(repository.findReceipt('turn-1')).rejects.toThrow('malformed');
-      writer.db
-        .update(turnIngress)
-        .set({ inputDigest: 'edited', acceptedSequence: 3 })
-        .where(eq(turnIngress.turnId, 'turn-1'))
-        .run();
+      writer.db.run(sql`UPDATE local_runtime_turn_ingress SET input_digest = 'edited', accepted_sequence = 3 WHERE turn_id = 'turn-1'`);
       expect(await repository.findReceipt('turn-1')).toMatchObject({
         inputDigest: 'edited',
         acceptedSequence: 3,
       });
-      writer.db.delete(turnIngress).where(eq(turnIngress.turnId, 'turn-1')).run();
+      writer.db.run(sql`DELETE FROM local_runtime_turn_ingress WHERE turn_id = 'turn-1'`);
       expect(await repository.findReceipt('turn-1')).toBeUndefined();
       expect(await repository.findReceipt("turn-2' OR 1=1 --")).toBeUndefined();
     });

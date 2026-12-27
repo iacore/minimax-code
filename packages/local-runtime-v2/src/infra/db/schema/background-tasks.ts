@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, sqliteTable, text } from '../schema-core.js';
 
 export const backgroundTasks = sqliteTable(
   'local_runtime_background_tasks',

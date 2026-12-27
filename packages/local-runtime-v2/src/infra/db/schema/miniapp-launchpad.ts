@@ -1,5 +1,5 @@
-import { desc, sql } from 'drizzle-orm';
-import { check, index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { desc, sql } from '../schema-core.js';
+import { check, index, integer, primaryKey, sqliteTable, text } from '../schema-core.js';
 
 export const miniAppCreations = sqliteTable(
   'local_runtime_miniapp_creations',

@@ -1,5 +1,5 @@
-import { desc } from 'drizzle-orm';
-import { alias, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { desc } from '../schema-core.js';
+import { alias, index, integer, sqliteTable, text, uniqueIndex } from '../schema-core.js';
 
 export const legacyMessages = sqliteTable('local_runtime_messages', {
   sessionId: text('session_id').primaryKey(),

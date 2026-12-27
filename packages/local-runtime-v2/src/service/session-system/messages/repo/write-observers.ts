@@ -1,7 +1,5 @@
-import { eq } from 'drizzle-orm';
-
 import type { AppDb } from '../../../../infra/db/client.js';
-import { sessions } from '../../../../infra/db/schema/sessions.js';
+import { sql } from '../../../../infra/db/sql.js';
 
 /** What decides which observers see a Session's message writes; fixed when the Session is created. */
 export interface MessageWriteSession {
@@ -81,11 +79,10 @@ export class MessageWriteObservers {
     if (known) return known;
     let row: MessageWriteSession | undefined;
     try {
-      row = tx
-        .select({ agentName: sessions.agentName, sessionKind: sessions.sessionKind })
-        .from(sessions)
-        .where(eq(sessions.sessionId, sessionId))
-        .get();
+      row = tx.get<MessageWriteSession>(
+        sql`SELECT agent_name AS agentName, session_kind AS sessionKind
+          FROM local_runtime_sessions WHERE session_id = ${sessionId}`,
+      );
     } catch {
       // Undecided: every observer runs and contains its own failures.
       return this.observers;

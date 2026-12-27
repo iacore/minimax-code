@@ -10,6 +10,12 @@ import path from "node:path";
 const root = path.resolve(import.meta.dir, "..");
 const args = Bun.argv.slice(2);
 const profileIndex = args.indexOf("--profile");
+const knownArgs = new Set(["--list", "--profile"]);
+const unknownArgs = args.filter(
+  (arg, index) => !knownArgs.has(arg) && args[index - 1] !== "--profile",
+);
+if (unknownArgs.length > 0)
+  throw new Error(`Unknown verification arguments: ${unknownArgs.join(", ")}`);
 const profile = profileIndex >= 0 ? args[profileIndex + 1] : "full";
 const listOnly = args.includes("--list");
 if (!["full", "platform", "windows", "docs", "archive", "package"].includes(profile))

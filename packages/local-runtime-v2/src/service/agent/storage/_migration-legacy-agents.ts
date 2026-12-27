@@ -1,7 +1,6 @@
-import { eq, or } from 'drizzle-orm';
-
 import type { AppDb } from '../../../infra/db/client.js';
 import { readLegacyHistoryNoticeCutoff } from '../../../infra/db/legacy-history-notice-cutoff.js';
+import { sql } from '../../../infra/db/sql.js';
 import {
   createLegacyAgentSource,
   type LegacyAgentRow,
@@ -9,10 +8,6 @@ import {
 } from '../../../infra/legacy-db/agent-source.js';
 import { createLegacyOpencodeReadonlySource } from '../../../infra/legacy-db/readonly-source.js';
 import type { LegacyOpencodeSourceManifest } from '../../../infra/legacy-db/model.js';
-import { agents } from '../../../infra/db/schema/agents.js';
-import { legacyMigrations } from '../../../infra/db/schema/legacy-session.js';
-import { legacyMessages, messageRows } from '../../../infra/db/schema/messages.js';
-import { sessions } from '../../../infra/db/schema/sessions.js';
 
 export type { LegacyAgentTimestampRecovery } from '../../../infra/legacy-db/agent-source.js';
 
@@ -54,9 +49,7 @@ type LegacySourceInspection = {
 /** A builtin-only bootstrap target may safely catch up under the storage lock. */
 export function isLegacyAgentTargetBootstrapEligible(db: AppDb): boolean {
   return db
-    .select({ creationSource: agents.creationSource })
-    .from(agents)
-    .all()
+    .all<{ creationSource: string }>(sql`SELECT creation_source AS creationSource FROM agents`)
     .every((row) => row.creationSource === 'builtin');
 }
 
@@ -104,25 +97,29 @@ export function importLegacyAgents(options: {
 
   return options.db.transaction(
     (tx) => {
-      const beforeRows = tx
-        .select({ name: agents.agentName, creationSource: agents.creationSource })
-        .from(agents)
-        .all();
+      const beforeRows = tx.all<{ name: string; creationSource: string }>(
+        sql`SELECT agent_name AS name, creation_source AS creationSource FROM agents`,
+      );
       if (!beforeRows.every((row) => row.creationSource === 'builtin')) {
         return { status: 'skipped', reason: 'target-nonempty' } as const;
       }
       const beforeNames = new Set(beforeRows.map((row) => row.name));
       const rowsToImport = sourceRowsByName.filter(({ name }) => !beforeNames.has(name));
       if (rowsToImport.length > 0) {
-        tx.insert(agents)
-          .values(rowsToImport.map(({ targetRow }) => targetRow))
-          .run();
+        const columnList = sql.literal(
+          AGENT_INSERT_COLUMNS.map(([, column]) => `"${column}"`).join(', '),
+        );
+        const values = rowsToImport.map(
+          ({ targetRow }) =>
+            sql`(${sql.join(', ', false)(
+              AGENT_INSERT_COLUMNS.map(([property]) => sql`${targetRow[property]}`),
+            )})`,
+        );
+        tx.run(sql`INSERT INTO agents (${columnList}) VALUES ${sql.join(', ', false)(values)}`);
       }
 
       const names = tx
-        .select({ name: agents.agentName })
-        .from(agents)
-        .all()
+        .all<{ name: string }>(sql`SELECT agent_name AS name FROM agents`)
         .map((row) => row.name);
       // SQLite's default BINARY collation orders UTF-8 bytes, while JS
       // String#sort orders UTF-16 code units (notably for U+E000/U+10000).
@@ -213,22 +210,14 @@ function resolveFrozenLegacyHistoryNoticeLocally(input: {
 }
 
 function matchingLegacyMigrations(db: AppDb, sessionId: string) {
-  return db
-    .select({
-      legacySessionId: legacyMigrations.legacySessionId,
-      localSessionId: legacyMigrations.localSessionId,
-      status: legacyMigrations.status,
-    })
-    .from(legacyMigrations)
-    .where(
-      or(
-        eq(legacyMigrations.legacySessionId, sessionId),
-        eq(legacyMigrations.legacyDaemonSessionId, sessionId),
-        eq(legacyMigrations.legacyFrameworkSessionId, sessionId),
-        eq(legacyMigrations.localSessionId, sessionId),
-      ),
-    )
-    .all();
+  return db.all<{ legacySessionId: string; localSessionId: string; status: string }>(
+    sql`SELECT legacy_session_id AS legacySessionId, local_session_id AS localSessionId, status
+      FROM local_runtime_legacy_migrations
+      WHERE legacy_session_id = ${sessionId}
+        OR legacy_daemon_session_id = ${sessionId}
+        OR legacy_framework_session_id = ${sessionId}
+        OR local_session_id = ${sessionId}`,
+  );
 }
 
 function materializedTarget(
@@ -236,13 +225,9 @@ function materializedTarget(
   agentName: string,
   sessionId: string,
 ): 'available' | 'missing' | 'mismatched' {
-  const session = db
-    .select({
-      agentName: sessions.agentName,
-    })
-    .from(sessions)
-    .where(eq(sessions.sessionId, sessionId))
-    .get();
+  const session = db.get<{ agentName: string | null }>(
+    sql`SELECT agent_name AS agentName FROM local_runtime_sessions WHERE session_id = ${sessionId} LIMIT 1`,
+  );
   if (!session) return 'missing';
   if (session.agentName !== agentName) return 'mismatched';
   return 'available';
@@ -275,22 +260,23 @@ async function resolveSourceCandidate(input: {
 }
 
 function hasRealUserConversation(db: AppDb, sessionId: string, cutoffMs: number): boolean {
-  const materialized = db
-    .select({
-      role: messageRows.role,
-      source: messageRows.source,
-      dataJson: messageRows.dataJson,
-      createdAtMs: messageRows.createdAtMs,
-    })
-    .from(messageRows)
-    .where(eq(messageRows.sessionId, sessionId))
-    .all();
+  const materialized = db.all<{
+    role: string | null;
+    source: string | null;
+    dataJson: string;
+    createdAtMs: number;
+  }>(
+    sql`SELECT role, source, data_json AS dataJson, created_at_ms AS createdAtMs
+      FROM local_runtime_message_rows
+      WHERE session_id = ${sessionId}`,
+  );
   if (materialized.some((row) => isRealUserMessageBefore(row, cutoffMs))) return true;
-  const legacy = db
-    .select({ displayMessagesJson: legacyMessages.displayMessagesJson })
-    .from(legacyMessages)
-    .where(eq(legacyMessages.sessionId, sessionId))
-    .get();
+  const legacy = db.get<{ displayMessagesJson: string }>(
+    sql`SELECT display_messages_json AS displayMessagesJson
+      FROM local_runtime_messages
+      WHERE session_id = ${sessionId}
+      LIMIT 1`,
+  );
   if (!legacy) return false;
   let messages: unknown;
   try {
@@ -397,7 +383,61 @@ function numericField(value: unknown, key: string): number | undefined {
   return Number.isSafeInteger(value[key]) ? value[key] : undefined;
 }
 
-function toTargetRow(row: LegacyAgentRow): typeof agents.$inferInsert {
+type LegacyAgentTargetRow = {
+  agentName: string;
+  agentRole: unknown;
+  frameworkType: string;
+  pid: unknown;
+  port: unknown;
+  processAlive: unknown;
+  lastActiveAt: unknown;
+  configSyncedHash: unknown;
+  opencodeConfigHash: unknown;
+  mainSessionId: unknown;
+  legacyHistorySessionId: string | null;
+  sourceProject: unknown;
+  harnessSourceType: string;
+  creationSource: string;
+  encDisplayName: unknown;
+  encDescription: unknown;
+  encAvatar: unknown;
+  greetingSent: unknown;
+  starTimestamp: unknown;
+  pinned: unknown;
+  pinnedAt: unknown;
+  spawnedByDataDir: unknown;
+  createdAt: unknown;
+  updatedAt: unknown;
+};
+
+const AGENT_INSERT_COLUMNS: readonly (readonly [keyof LegacyAgentTargetRow, string])[] = [
+  ['agentName', 'agent_name'],
+  ['agentRole', 'agent_role'],
+  ['frameworkType', 'framework_type'],
+  ['pid', 'pid'],
+  ['port', 'port'],
+  ['processAlive', 'process_alive'],
+  ['lastActiveAt', 'last_active_at'],
+  ['configSyncedHash', 'config_synced_hash'],
+  ['opencodeConfigHash', 'opencode_config_hash'],
+  ['mainSessionId', 'main_session_id'],
+  ['legacyHistorySessionId', 'legacy_history_session_id'],
+  ['sourceProject', 'source_project'],
+  ['harnessSourceType', 'harness_source_type'],
+  ['creationSource', 'creation_source'],
+  ['encDisplayName', 'enc_display_name'],
+  ['encDescription', 'enc_description'],
+  ['encAvatar', 'enc_avatar'],
+  ['greetingSent', 'greeting_sent'],
+  ['starTimestamp', 'star_timestamp'],
+  ['pinned', 'pinned'],
+  ['pinnedAt', 'pinned_at'],
+  ['spawnedByDataDir', 'spawned_by_data_dir'],
+  ['createdAt', 'created_at'],
+  ['updatedAt', 'updated_at'],
+];
+
+function toTargetRow(row: LegacyAgentRow): LegacyAgentTargetRow {
   const frozenLegacyHistorySessionId = frozenLegacyRootCandidate(row.main_session_id);
   return {
     agentName: requireString(row.agent_name, 'agent_name'),
@@ -424,7 +464,7 @@ function toTargetRow(row: LegacyAgentRow): typeof agents.$inferInsert {
     spawnedByDataDir: nullableValue(row.spawned_by_data_dir),
     createdAt: nullableValue(row.created_at) ?? 0,
     updatedAt: nullableValue(row.updated_at) ?? 0,
-  } as typeof agents.$inferInsert;
+  };
 }
 
 function frozenLegacyRootCandidate(value: unknown): string | null {

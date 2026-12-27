@@ -69,7 +69,7 @@ export class ClipboardImageDraft {
         }
       }
 
-      const text = await this.readClipboardText?.().catch(() => null);
+      const text = await this.readClipboardText?.()?.catch(() => null);
       if (callbacks.isStopped() || controller.signal.aborted) return;
       if (text) {
         callbacks.onTextPasted(text);

@@ -23,7 +23,7 @@ const RUN_CODE = {
   def: { name: 'run_code', description: 'Run a program.', schema: { type: 'object' } },
 };
 const PTC_PREFIX: Prefix = {
-  systemPrompt: '# Tool calls in this turn (PTC)\nUse run_code.\n\n# Harness\n- rules',
+  systemPrompt: '# PTC\nPTC is enabled for this turn.\n\n# Harness\n- rules',
   tools: [RUN_CODE],
   nativeCatalog: [READ],
 };
@@ -275,7 +275,7 @@ describe('PTC prefix change warning', () => {
       'the PTC section',
       {
         ...PTC_PREFIX,
-        systemPrompt: '# Tool calls in this turn (PTC)\nChanged.\n\n# Harness\n- rules',
+        systemPrompt: '# PTC\nChanged.\n\n# Harness\n- rules',
       },
       ['ptc_section'],
     ],

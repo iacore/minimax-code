@@ -27,7 +27,7 @@ export function resolveTuiLayoutPolicy(columns: number, rows = 24): TuiLayoutPol
     density,
     welcome: density === 'compact' ? 'compact' : density === 'wide' ? 'split' : 'stacked',
     // No inline padding on the wide root container (the old 2-column inset).
-    horizontalPadding: density === 'medium' ? 1 : 0,
+    horizontalPadding: density === 'standard' ? 1 : 0,
     transcriptOverscanRows: density === 'compact' ? 4 : density === 'wide' ? 12 : 8,
   };
 }

@@ -13,7 +13,6 @@
   },
   "trustedDependencies": [
     "mcode",
-    "better-sqlite3",
     "esbuild",
     "node-pty"
   ],

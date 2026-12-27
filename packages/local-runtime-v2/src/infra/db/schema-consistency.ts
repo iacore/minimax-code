@@ -45,7 +45,7 @@ import { MINIAPP_STATE_TABLE_METADATA } from './schema/miniapp.js';
 import { SESSION_CLIO_INDEX_NAMES, SESSION_CLIO_TABLE_NAMES } from './schema/session-clio.js';
 import { LEGACY_HISTORY_NOTICE_REPAIR_CUTOFF_TABLE } from './legacy-history-notice-cutoff.js';
 
-/** Production consumer of the centralized Drizzle contract; migration DDL remains self-contained. */
+/** Production consumer of the centralized schema contract; migration DDL remains self-contained. */
 const SESSION_TABLE_CONFIGS = SESSION_STORAGE_TABLE_METADATA.required;
 const OPTIONAL_DIAGNOSTIC_TABLE_CONFIGS = SESSION_STORAGE_TABLE_METADATA.optionalDiagnostic;
 const CONDITIONAL_LEGACY_TABLE_CONFIGS = SESSION_STORAGE_TABLE_METADATA.conditionalLegacyInput;

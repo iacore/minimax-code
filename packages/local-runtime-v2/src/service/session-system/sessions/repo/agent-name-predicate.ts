@@ -1,11 +1,9 @@
-import { eq, inArray, type SQL } from 'drizzle-orm';
-
-import { sessions } from '../../../../infra/db/schema/sessions.js';
+import { sql, type SqlFragment } from '../../../../infra/db/sql.js';
 import { isPrimarySessionAgentName, PRIMARY_SESSION_AGENT_NAMES } from '../agent-name.js';
 
-export function sessionAgentNamePredicate(agentName: string | undefined): SQL | undefined {
+export function sessionAgentNamePredicate(agentName: string | undefined): SqlFragment | undefined {
   if (!agentName) return undefined;
   return isPrimarySessionAgentName(agentName)
-    ? inArray(sessions.agentName, [...PRIMARY_SESSION_AGENT_NAMES])
-    : eq(sessions.agentName, agentName);
+    ? sql`local_runtime_sessions.agent_name IN ${sql.in([...PRIMARY_SESSION_AGENT_NAMES])}`
+    : sql`local_runtime_sessions.agent_name = ${agentName}`;
 }

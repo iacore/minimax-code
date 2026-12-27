@@ -927,10 +927,9 @@ function registerConfigDocumentPublicationTests(): void {
     ).resolves.toBe(
       "---\nname: worker\ndescription: A worker\nx-mavis:\n  displayName: Worker\n---\n\nPersona\n\nSystem",
     );
-    await expect(readdir(repository.getAgentDir("worker"))).resolves.toEqual([
-      ".agent-instance-id",
-      "agent.md",
-    ]);
+    await expect(
+      readdir(repository.getAgentDir("worker")).then((files) => files.sort()),
+    ).resolves.toEqual([".agent-instance-id", "agent.md"]);
     await expect(
       readFile(join(repository.getAgentDir("worker"), "config.yaml"), "utf8"),
     ).rejects.toMatchObject({
@@ -1310,7 +1309,7 @@ function registerCanonicalAvatarPublicationTests(): void {
       repository.readCustomAvatar("marker-avatar"),
     ).resolves.toBeUndefined();
     await expect(
-      readdir(repository.getAgentDir("marker-avatar")),
+      readdir(repository.getAgentDir("marker-avatar")).then((files) => files.sort()),
     ).resolves.toEqual([".agent-instance-id", "agent.md"]);
   });
 

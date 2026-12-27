@@ -1,27 +1,79 @@
-import { and, asc, eq, isNotNull, isNull, max } from 'drizzle-orm';
-import {
-  bunnySpaces,
-  bunnyWorkingStateEntries as workingStateEntries,
-  bunnyWorkingStateEvents as workingStateEvents,
-} from '../../infra/db/schema/bunny-store.js';
+import { sql, type SqlFragment } from '../../infra/db/sql.js';
 import {
   WORKING_STATE_KINDS,
   WorkingStateError,
-  type WorkingStateDb,
+  type WorkingStateActor,
+  type WorkingStateAuthor,
   type WorkingStateCloseReason,
+  type WorkingStateDb,
   type WorkingStateEntry,
   type WorkingStateKind,
   type WithdrawnWorkingStateEntry,
 } from './contracts.js';
 import { renderGlobalConstraintExcerpt } from './render.js';
 
-export type WorkingStateRow = typeof workingStateEntries.$inferSelect;
+export interface WorkingStateRow {
+  id: string;
+  kind: WorkingStateKind;
+  scope: string;
+  text: string;
+  replaces: string | null;
+  expiresAtMs: number | null;
+  supersedes: string | null;
+  status: 'active' | 'superseded' | 'done';
+  closeReason: WorkingStateCloseReason | null;
+  closeNote: string | null;
+  sourceSessionId: string | null;
+  sourceMessageId: string | null;
+  sourceAtMs: number | null;
+  author: WorkingStateAuthor;
+  inferred: boolean;
+  updatedBy: WorkingStateActor;
+  handoffAtMs: number | null;
+  createdAtMs: number;
+  updatedAtMs: number;
+  closedAtMs: number | null;
+  reviewHiddenAtMs: number | null;
+}
+
+export type RawWorkingStateRow = Omit<WorkingStateRow, 'inferred'> & {
+  inferred: number | boolean;
+};
+
+export const WORKING_STATE_ENTRY_COLUMNS = sql.literal(
+  'id AS id, kind AS kind, scope AS scope, text AS text, replaces AS replaces, ' +
+    'expires_at_ms AS expiresAtMs, supersedes AS supersedes, status AS status, ' +
+    'close_reason AS closeReason, close_note AS closeNote, ' +
+    'source_session_id AS sourceSessionId, source_message_id AS sourceMessageId, ' +
+    'source_at_ms AS sourceAtMs, author AS author, inferred AS inferred, ' +
+    'updated_by AS updatedBy, handoff_at_ms AS handoffAtMs, ' +
+    'created_at_ms AS createdAtMs, updated_at_ms AS updatedAtMs, ' +
+    'closed_at_ms AS closedAtMs, review_hidden_at_ms AS reviewHiddenAtMs',
+);
+
+const WORKING_STATE_EVENT_COLUMNS = sql.literal(
+  'seq AS seq, entry_id AS entryId, action AS action, actor AS actor, ' +
+    'operation_id AS operationId, created_at_ms AS createdAtMs',
+);
+
+interface WorkingStateEventRow {
+  seq: number;
+  entryId: string;
+  action: 'add' | 'supersede' | 'close' | 'expire' | 'confirm';
+  actor: WorkingStateActor;
+  operationId: string | null;
+  createdAtMs: number;
+}
+
+export function mapWorkingStateRow(row: RawWorkingStateRow): WorkingStateRow {
+  return { ...row, inferred: Boolean(row.inferred) };
+}
 
 /**
  * Rows a late review refusal has not hidden. A hidden row stays in the table (the local backup
  * keeps it) but is never injected, listed, read or acted on again.
  */
-export const visibleWorkingStateEntry = isNull(workingStateEntries.reviewHiddenAtMs);
+export const visibleWorkingStateEntry: SqlFragment = sql`review_hidden_at_ms IS NULL`;
 
 const MAX_TEXT = 4000;
 
@@ -61,11 +113,9 @@ export function workingStateScope(kind: WorkingStateKind, value: string | undefi
 export function requireKnownSpace(db: WorkingStateDb, scope: string): string {
   if (scope === 'global') return scope;
   const spaceId = scope.slice('space:'.length);
-  const found = db
-    .select({ id: bunnySpaces.id })
-    .from(bunnySpaces)
-    .where(eq(bunnySpaces.id, spaceId))
-    .get();
+  const found = db.get<{ id: string }>(
+    sql`SELECT id FROM local_runtime_task_spaces WHERE id = ${spaceId}`,
+  );
   if (!found) invalid(`scope names no existing space: ${spaceId}`);
   return scope;
 }
@@ -168,32 +218,33 @@ export function toWorkingStateEntry(row: WorkingStateRow, nowMs: number): Workin
 /** The ledger revision: the sequence of its latest change (11.7). */
 export function readWorkingStateRevision(db: WorkingStateDb): number {
   return (
-    db
-      .select({ seq: max(workingStateEvents.seq) })
-      .from(workingStateEvents)
-      .get()?.seq ?? 0
+    db.get<{ seq: number | null }>(
+      sql`SELECT MAX(seq) AS seq FROM local_runtime_working_state_events`,
+    )?.seq ?? 0
   );
 }
 
 /** Read-only ledger rows for owners that only render (execution reminder, feedback). */
 export function readWorkingStateEntries(db: WorkingStateDb, nowMs: number): WorkingStateEntry[] {
   return db
-    .select()
-    .from(workingStateEntries)
-    .where(visibleWorkingStateEntry)
-    .orderBy(asc(workingStateEntries.createdAtMs), asc(workingStateEntries.id))
-    .all()
+    .all<RawWorkingStateRow>(
+      sql`SELECT ${WORKING_STATE_ENTRY_COLUMNS} FROM local_runtime_working_state_entries
+        WHERE review_hidden_at_ms IS NULL
+        ORDER BY created_at_ms ASC, id ASC`,
+    )
+    .map(mapWorkingStateRow)
     .map((row) => toWorkingStateEntry(row, nowMs));
 }
 
 /** Entries a late review refusal hid: the delta block tells the model the ones it may have read. */
 export function readWithdrawnWorkingStateEntries(db: WorkingStateDb): WithdrawnWorkingStateEntry[] {
   return db
-    .select({ id: workingStateEntries.id, handoffAtMs: workingStateEntries.handoffAtMs })
-    .from(workingStateEntries)
-    .where(isNotNull(workingStateEntries.reviewHiddenAtMs))
-    .orderBy(asc(workingStateEntries.createdAtMs), asc(workingStateEntries.id))
-    .all()
+    .all<{ id: string; handoffAtMs: number | null }>(
+      sql`SELECT id AS id, handoff_at_ms AS handoffAtMs
+        FROM local_runtime_working_state_entries
+        WHERE review_hidden_at_ms IS NOT NULL
+        ORDER BY created_at_ms ASC, id ASC`,
+    )
     .map((row) => ({ id: row.id, carried: row.handoffAtMs !== null }));
 }
 
@@ -201,33 +252,34 @@ export function readWithdrawnWorkingStateEntries(db: WorkingStateDb): WithdrawnW
 export function readGlobalConstraintExcerpt(db: WorkingStateDb, nowMs: number): string[] {
   return renderGlobalConstraintExcerpt(
     db
-      .select()
-      .from(workingStateEntries)
-      .where(
-        and(
-          eq(workingStateEntries.status, 'active'),
-          eq(workingStateEntries.scope, 'global'),
-          eq(workingStateEntries.kind, 'constraint'),
-          visibleWorkingStateEntry,
-        ),
+      .all<RawWorkingStateRow>(
+        sql`SELECT ${WORKING_STATE_ENTRY_COLUMNS} FROM local_runtime_working_state_entries
+          WHERE status = 'active' AND scope = 'global' AND kind = 'constraint'
+            AND review_hidden_at_ms IS NULL`,
       )
-      .all()
+      .map(mapWorkingStateRow)
       .map((row) => toWorkingStateEntry(row, nowMs)),
   );
 }
 
 /** Empties the ledger and its change events; Bunny initialization runs it (2.3). */
 export function clearWorkingStateLedger(tx: WorkingStateDb): void {
-  tx.delete(workingStateEvents).run();
-  tx.delete(workingStateEntries).run();
+  tx.run(sql`DELETE FROM local_runtime_working_state_events`);
+  tx.run(sql`DELETE FROM local_runtime_working_state_entries`);
 }
 
 /** Every ledger row and event, hidden rows included, for the local backup a reset keeps. */
 export function exportWorkingStateLedger(db: WorkingStateDb) {
   return {
     revision: readWorkingStateRevision(db),
-    entries: db.select().from(workingStateEntries).all(),
-    events: db.select().from(workingStateEvents).all(),
+    entries: db
+      .all<RawWorkingStateRow>(
+        sql`SELECT ${WORKING_STATE_ENTRY_COLUMNS} FROM local_runtime_working_state_entries`,
+      )
+      .map(mapWorkingStateRow),
+    events: db.all<WorkingStateEventRow>(
+      sql`SELECT ${WORKING_STATE_EVENT_COLUMNS} FROM local_runtime_working_state_events`,
+    ),
   };
 }
 

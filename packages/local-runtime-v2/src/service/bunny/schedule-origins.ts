@@ -1,7 +1,6 @@
-import { eq } from 'drizzle-orm';
+import { sql } from '../../infra/db/sql.js';
 
 import type { BunnyDb } from '../../infra/db/bunny-store.js';
-import { bunnyScheduleOrigins } from '../../infra/db/schema/bunny-store.js';
 import {
   originChannelColumn,
   readOriginChannel,
@@ -30,19 +29,25 @@ export function createBunnyScheduleOriginStore(options: {
       const address = readOriginChannel(originChannel);
       if (!cronId.trim() || !address) return false;
       const row = { originChannel: originChannelColumn(address), recordedAtMs: nowMs() };
-      db.insert(bunnyScheduleOrigins)
-        .values({ cronId, ...row })
-        .onConflictDoUpdate({ target: bunnyScheduleOrigins.cronId, set: row })
-        .run();
+      db.run(sql`
+        INSERT INTO local_runtime_bunny_schedule_origins
+          (cron_id, origin_channel_json, recorded_at_ms)
+        VALUES (${cronId}, ${JSON.stringify(row.originChannel)}, ${row.recordedAtMs})
+        ON CONFLICT (cron_id) DO UPDATE SET
+          origin_channel_json = excluded.origin_channel_json,
+          recorded_at_ms = excluded.recorded_at_ms
+      `);
       return true;
     },
     get: (cronId) => {
-      const row = db
-        .select({ originChannel: bunnyScheduleOrigins.originChannel })
-        .from(bunnyScheduleOrigins)
-        .where(eq(bunnyScheduleOrigins.cronId, cronId))
-        .get();
-      return row ? readOriginChannel(row.originChannel) : undefined;
+      const row = db.get<{ originChannel: string }>(
+        sql`
+          SELECT origin_channel_json AS originChannel
+          FROM local_runtime_bunny_schedule_origins
+          WHERE cron_id = ${cronId}
+        `,
+      );
+      return row ? readOriginChannel(JSON.parse(row.originChannel)) : undefined;
     },
   };
 }

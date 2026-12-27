@@ -1,8 +1,5 @@
-import { asc, eq } from 'drizzle-orm';
-
 import { decodeCanonicalHistoryEnvelope } from '../../../../infra/file/canonical-history.js';
-import { legacyPiHistoryRows } from '../../../../infra/db/schema/legacy-session.js';
-import { legacyMessages } from '../../../../infra/db/schema/messages.js';
+import { sql } from '../../../../infra/db/sql.js';
 import {
   isCanonicalEnvelopeShape,
   normalizeLegacyHistoryTimestamp,
@@ -20,14 +17,18 @@ class DrizzleLegacyHistorySourceReader implements LegacyHistorySourceReader {
     return this.options.readLedgerSnapshot(sessionId);
   }
   async readSqliteRows(sessionId: string) {
-    let rows: (typeof legacyPiHistoryRows.$inferSelect)[];
+    let rows: { readonly id: number; readonly dataJson: string; readonly createdAtMs: number }[];
     try {
-      rows = this.options.db
-        .select()
-        .from(legacyPiHistoryRows)
-        .where(eq(legacyPiHistoryRows.sessionId, sessionId))
-        .orderBy(asc(legacyPiHistoryRows.id))
-        .all();
+      rows = this.options.db.all<{
+        readonly id: number;
+        readonly dataJson: string;
+        readonly createdAtMs: number;
+      }>(
+        sql`SELECT id, data_json AS dataJson, created_at_ms AS createdAtMs
+          FROM local_runtime_pi_history_rows
+          WHERE session_id = ${sessionId}
+          ORDER BY id ASC`,
+      );
     } catch (error) {
       if (missingTable(error, 'local_runtime_pi_history_rows')) return [];
       throw error;
@@ -42,11 +43,10 @@ class DrizzleLegacyHistorySourceReader implements LegacyHistorySourceReader {
     );
   }
   async readSqliteBlob(sessionId: string) {
-    const row = this.options.db
-      .select()
-      .from(legacyMessages)
-      .where(eq(legacyMessages.sessionId, sessionId))
-      .get();
+    const row = this.options.db.get<{ readonly piHistoryJson: string }>(
+      sql`SELECT pi_history_json AS piHistoryJson
+        FROM local_runtime_messages WHERE session_id = ${sessionId}`,
+    );
     if (!row) return [];
     let parsed: unknown;
     try {
@@ -105,8 +105,13 @@ function legacyMessageId(record: Record<string, unknown>, fallback: string) {
   const candidate = record.message_id ?? record.messageId ?? record.id;
   return validMessageId(candidate) ? candidate : fallback;
 }
-function missingTable(error: unknown, table: string) {
-  return error instanceof Error && error.message === `no such table: ${table}`;
+function missingTable(error: unknown, table: string): boolean {
+  if (!error || typeof error !== 'object') return false;
+  if ((error as { message?: unknown }).message === `no such table: ${table}`) return true;
+  const cause = (error as { cause?: unknown }).cause;
+  if (cause && cause !== error && missingTable(cause, table)) return true;
+  const reason = (error as { reason?: { cause?: unknown } }).reason;
+  return Boolean(reason?.cause && reason.cause !== error && missingTable(reason.cause, table));
 }
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

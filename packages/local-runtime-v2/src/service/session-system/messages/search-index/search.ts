@@ -1,10 +1,9 @@
 import { createHash } from 'node:crypto';
 
 import { estimateCharsToTokensCjkAware } from '@mavis/context-manager';
-import { and, eq, gte, inArray, lte, notInArray, or, sql, type SQL } from 'drizzle-orm';
 
 import type { AppDb } from '../../../../infra/db/client.js';
-import { messageSearchDocs, messageSearchFts } from '../../../../infra/db/schema/message-search.js';
+import { sql, type SqlFragment } from '../../../../infra/db/sql.js';
 import { SEARCH_ERROR } from '../../../coordinator-text/index.js';
 import type { SearchDocumentRole } from './documents.js';
 import type { SearchSpaceLinks } from './options.js';
@@ -129,22 +128,16 @@ function anyOf(query: ParsedQuery): ParsedQuery {
 }
 
 function rankedRows(db: AppDb, input: MessageSearchInput, stage: Stage, nowMs: number) {
-  const rows = db
-    .select({
-      id: messageSearchDocs.id,
-      createdAtMs: messageSearchDocs.createdAtMs,
-      rank: sql<number>`bm25(${messageSearchFts})`,
-    })
-    .from(messageSearchFts)
-    .innerJoin(messageSearchDocs, eq(messageSearchDocs.id, messageSearchFts.rowid))
-    .where(
-      and(
-        sql`${messageSearchFts} MATCH ${toMatchExpression(stage.column, stage.query)}`,
-        eq(messageSearchDocs.sessionId, input.sessionId),
-        ...filterConditions(input),
-      ),
-    )
-    .all();
+  const rows = db.all<{ id: number; createdAtMs: number; rank: number }>(
+    sql`SELECT d.id AS id, d.created_at_ms AS createdAtMs,
+        bm25(local_runtime_message_search_fts) AS rank
+      FROM local_runtime_message_search_fts
+      INNER JOIN local_runtime_message_search_docs d
+        ON d.id = local_runtime_message_search_fts.rowid
+      WHERE local_runtime_message_search_fts MATCH ${toMatchExpression(stage.column, stage.query)}
+        AND d.session_id = ${input.sessionId}
+        AND ${filterConditions(input)}`,
+  );
   return rows
     .map((row) => ({
       id: row.id,
@@ -161,30 +154,27 @@ function rankedRows(db: AppDb, input: MessageSearchInput, stage: Stage, nowMs: n
 }
 
 /** Space and task come from the assignment or report the message is associated with. */
-function filterConditions(input: MessageSearchInput): (SQL | undefined)[] {
-  const docs = messageSearchDocs;
+function filterConditions(input: MessageSearchInput): SqlFragment {
   const filters: MessageSearchFilters = input;
-  return [
-    nonEmpty(filters.excludeMessageIds, (ids) => notInArray(docs.messageId, ids)),
-    filters.since === undefined ? undefined : gte(docs.createdAtMs, filters.since),
-    filters.until === undefined ? undefined : lte(docs.createdAtMs, filters.until),
-    filters.role ? eq(docs.role, filters.role) : undefined,
-    filters.taskId ? eq(docs.taskId, filters.taskId) : undefined,
-    filters.spaceId ? spaceCondition(filters.spaceId, input.spaces) : undefined,
-  ];
+  const conditions: SqlFragment[] = [];
+  if (filters.excludeMessageIds && filters.excludeMessageIds.length > 0) {
+    conditions.push(
+      sql`NOT (${sql.in('d.message_id', [...filters.excludeMessageIds])})`,
+    );
+  }
+  if (filters.since !== undefined) conditions.push(sql`d.created_at_ms >= ${filters.since}`);
+  if (filters.until !== undefined) conditions.push(sql`d.created_at_ms <= ${filters.until}`);
+  if (filters.role) conditions.push(sql`d.role = ${filters.role}`);
+  if (filters.taskId) conditions.push(sql`d.task_id = ${filters.taskId}`);
+  if (filters.spaceId) conditions.push(spaceCondition(filters.spaceId, input.spaces));
+  return sql.and(conditions);
 }
 
-function nonEmpty(
-  values: readonly string[] | undefined,
-  condition: (values: string[]) => SQL,
-): SQL | undefined {
-  return values === undefined || values.length === 0 ? undefined : condition([...values]);
-}
-
-function spaceCondition(spaceId: string, spaces: MessageSearchInput['spaces']): SQL | undefined {
-  const docs = messageSearchDocs;
+function spaceCondition(spaceId: string, spaces: MessageSearchInput['spaces']): SqlFragment {
   const linkedTasks = spaces?.spaceSessions(spaceId) ?? [];
-  return or(eq(docs.spaceId, spaceId), nonEmpty(linkedTasks, (ids) => inArray(docs.taskId, ids)));
+  return sql`(d.space_id = ${spaceId} ${
+    linkedTasks.length > 0 ? sql`OR ${sql.in('d.task_id', [...linkedTasks])}` : sql.literal('')
+  })`;
 }
 
 interface HitRow {
@@ -206,28 +196,16 @@ function hitsOf(
   tokenizer: SearchTokenizer,
 ): MessageSearchHit[] {
   if (page.length === 0) return [];
-  const docs = messageSearchDocs;
-  const rows: HitRow[] = db
-    .select({
-      id: docs.id,
-      messageId: docs.messageId,
-      role: docs.role,
-      createdAtMs: docs.createdAtMs,
-      taskId: docs.taskId,
-      assetId: docs.assetId,
-      body: docs.body,
-      wordOffsets: docs.wordOffsets,
-      words: messageSearchFts.words,
-    })
-    .from(docs)
-    .innerJoin(messageSearchFts, eq(messageSearchFts.rowid, docs.id))
-    .where(
-      inArray(
-        docs.id,
-        page.map(({ id }) => id),
-      ),
-    )
-    .all();
+  const rows: HitRow[] = db.all<HitRow>(
+    sql`SELECT d.id AS id, d.message_id AS messageId, d.role AS role,
+        d.created_at_ms AS createdAtMs, d.task_id AS taskId, d.asset_id AS assetId,
+        d.body AS body, d.word_offsets AS wordOffsets,
+        local_runtime_message_search_fts.words AS words
+      FROM local_runtime_message_search_docs d
+      INNER JOIN local_runtime_message_search_fts
+        ON local_runtime_message_search_fts.rowid = d.id
+      WHERE ${sql.in('d.id', page.map(({ id }) => id))}`,
+  );
   const byId = new Map(rows.map((row) => [row.id, row]));
   const matches = tokenMatcher(stage.query);
   return page.flatMap(({ id }) => {

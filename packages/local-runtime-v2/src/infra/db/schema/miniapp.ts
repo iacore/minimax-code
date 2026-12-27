@@ -1,5 +1,5 @@
-import { sql } from 'drizzle-orm';
-import { check, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { sql } from '../schema-core.js';
+import { check, integer, sqliteTable, text } from '../schema-core.js';
 
 export const MINIAPP_STATE_TABLE_METADATA = {
   name: 'local_runtime_liveboard_state',

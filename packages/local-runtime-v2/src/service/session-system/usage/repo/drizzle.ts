@@ -1,5 +1,5 @@
-import { and, asc, eq, gte, lte, sql, type SQL } from 'drizzle-orm';
-import { tokenUsage } from '../../../../infra/db/schema/usage.js';
+import type { AppDb } from '../../../../infra/db/client.js';
+import { sql, type SqlFragment } from '../../../../infra/db/sql.js';
 import type {
   SessionUsageRepository,
   SessionUsageRepositoryOptions,
@@ -19,66 +19,116 @@ class DrizzleSessionUsageRepository implements SessionUsageRepository {
   constructor(private readonly options: SessionUsageRepositoryOptions) {}
   async append(row: SessionUsageInsert) {
     validateUsageInsert(row);
-    this.options.db.insert(tokenUsage).values(encode(row)).run();
+    this.options.db.run(
+      sql`INSERT INTO local_runtime_token_usage (
+          session_id, agent_name, framework_type, turn_id, model, ts,
+          input_tokens, output_tokens, reasoning_tokens, cache_read_tokens,
+          cache_write_tokens, cost_usd, raw
+        ) VALUES (
+          ${row.sessionId}, ${row.agentName}, ${row.frameworkType}, ${row.turnId},
+          ${row.model}, ${row.ts}, ${row.inputTokens}, ${row.outputTokens},
+          ${row.reasoningTokens}, ${row.cacheReadTokens}, ${row.cacheWriteTokens},
+          ${row.costUsd}, ${row.raw}
+        )`,
+    );
   }
   async listBySession(sessionId: string, range?: UsageRange) {
+    const predicates: SqlFragment[] = [
+      sql`session_id = ${sessionId}`,
+      ...usageRangePredicates(range),
+    ];
     return this.options.db
-      .select()
-      .from(tokenUsage)
-      .where(and(eq(tokenUsage.sessionId, sessionId), usageRangePredicate(range)))
-      .orderBy(asc(tokenUsage.timestamp), asc(tokenUsage.id))
-      .all()
+      .all<UsageRow>(
+        sql`SELECT ${USAGE_COLUMNS} FROM local_runtime_token_usage
+          WHERE ${sql.and(predicates)}
+          ORDER BY ts ASC, id ASC`,
+      )
       .map(decode);
   }
   async summarizeBySession(sessionId: string, range?: UsageRange) {
-    return this.summarize(and(eq(tokenUsage.sessionId, sessionId), usageRangePredicate(range)));
+    return this.summarize([sql`session_id = ${sessionId}`, ...usageRangePredicates(range)]);
   }
   async summarizeGlobal(range?: UsageRange) {
-    return this.summarize(usageRangePredicate(range));
+    return this.summarize(usageRangePredicates(range));
   }
   async summarizeGroupBy(group: 'agent' | 'session' | 'model' | 'day', range?: UsageRange) {
     const key = usageGroupExpression(group);
-    return this.options.db
-      .select({ key, ...usageSummarySelection() })
-      .from(tokenUsage)
-      .where(usageRangePredicate(range))
-      .groupBy(key)
-      .orderBy(asc(key))
-      .all()
-      .map((row) => ({ key: usageGroupKey(group, row.key), summary: summaryFromRow(row) }));
+    const predicates = usageRangePredicates(range);
+    const where = predicates.length > 0 ? sql`WHERE ${sql.and(predicates)}` : sql.literal('');
+    const rows = this.options.db.all<UsageGroupRow>(
+      sql`SELECT ${key} AS key, ${SUMMARY_COLUMNS}
+        FROM local_runtime_token_usage
+        ${where}
+        GROUP BY ${key}
+        ORDER BY ${key} ASC`,
+    );
+    return rows.map((row) => ({
+      key: usageGroupKey(group, row.key),
+      summary: summaryFromRow(numericSummaryRow(row)),
+    }));
   }
   async deleteSession(sessionId: string) {
-    this.options.db.delete(tokenUsage).where(eq(tokenUsage.sessionId, sessionId)).run();
+    this.options.db.run(
+      sql`DELETE FROM local_runtime_token_usage WHERE session_id = ${sessionId}`,
+    );
   }
-  private summarize(predicate: SQL | undefined): UsageSummary {
-    const row = this.options.db
-      .select(usageSummarySelection())
-      .from(tokenUsage)
-      .where(predicate)
-      .get();
-    return summaryFromRow(row ?? emptySummaryRow());
+  private summarize(predicates: readonly SqlFragment[]): UsageSummary {
+    const where = predicates.length > 0 ? sql`WHERE ${sql.and(predicates)}` : sql.literal('');
+    const row = this.options.db.get<SummaryRow>(
+      sql`SELECT ${SUMMARY_COLUMNS} FROM local_runtime_token_usage ${where}`,
+    );
+    return summaryFromRow(numericSummaryRow(row ?? emptySummaryRow()));
   }
 }
 
-function encode(row: SessionUsageInsert): typeof tokenUsage.$inferInsert {
-  return {
-    sessionId: row.sessionId,
-    agentName: row.agentName,
-    frameworkType: row.frameworkType,
-    turnId: row.turnId,
-    model: row.model,
-    timestamp: row.ts,
-    inputTokens: row.inputTokens,
-    outputTokens: row.outputTokens,
-    reasoningTokens: row.reasoningTokens,
-    cacheReadTokens: row.cacheReadTokens,
-    cacheWriteTokens: row.cacheWriteTokens,
-    costUsd: row.costUsd,
-    raw: row.raw,
-  };
+const USAGE_COLUMNS = sql.literal(`
+  id, session_id AS sessionId, agent_name AS agentName, framework_type AS frameworkType,
+  turn_id AS turnId, model, ts AS timestamp, input_tokens AS inputTokens,
+  output_tokens AS outputTokens, reasoning_tokens AS reasoningTokens,
+  cache_read_tokens AS cacheReadTokens, cache_write_tokens AS cacheWriteTokens,
+  cost_usd AS costUsd, raw
+`);
+
+const SUMMARY_COLUMNS = sql.literal(`
+  coalesce(sum(input_tokens), 0) AS inputTokens,
+  coalesce(sum(output_tokens), 0) AS outputTokens,
+  coalesce(sum(reasoning_tokens), 0) AS reasoningTokens,
+  coalesce(sum(cache_read_tokens), 0) AS cacheReadTokens,
+  coalesce(sum(cache_write_tokens), 0) AS cacheWriteTokens,
+  coalesce(sum(cost_usd), 0) AS costUsd,
+  count(*) AS turns
+`);
+
+interface UsageRow {
+  readonly id: number;
+  readonly sessionId: string;
+  readonly agentName: string;
+  readonly frameworkType: string;
+  readonly turnId: string | null;
+  readonly model: string | null;
+  readonly timestamp: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly reasoningTokens: number;
+  readonly cacheReadTokens: number;
+  readonly cacheWriteTokens: number;
+  readonly costUsd: number | null;
+  readonly raw: string | null;
 }
 
-function decode(row: typeof tokenUsage.$inferSelect): SessionUsageRow {
+interface SummaryRow {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly reasoningTokens: number;
+  readonly cacheReadTokens: number;
+  readonly cacheWriteTokens: number;
+  readonly costUsd: number;
+  readonly turns: number;
+}
+
+type UsageGroupRow = SummaryRow & { readonly key: string | number };
+
+function decode(row: UsageRow): SessionUsageRow {
   return {
     id: row.id,
     sessionId: row.sessionId,
@@ -96,18 +146,18 @@ function decode(row: typeof tokenUsage.$inferSelect): SessionUsageRow {
     raw: row.raw,
   };
 }
-function usageRangePredicate(range?: UsageRange): SQL | undefined {
-  return and(
-    range?.from === undefined ? undefined : gte(tokenUsage.timestamp, range.from),
-    range?.to === undefined ? undefined : lte(tokenUsage.timestamp, range.to),
-  );
+function usageRangePredicates(range?: UsageRange): SqlFragment[] {
+  const predicates: SqlFragment[] = [];
+  if (range?.from !== undefined) predicates.push(sql`ts >= ${range.from}`);
+  if (range?.to !== undefined) predicates.push(sql`ts <= ${range.to}`);
+  return predicates;
 }
 
-function usageGroupExpression(group: 'agent' | 'session' | 'model' | 'day'): SQL<string | number> {
-  if (group === 'agent') return sql<string>`${tokenUsage.agentName}`;
-  if (group === 'session') return sql<string>`${tokenUsage.sessionId}`;
-  if (group === 'model') return sql<string>`coalesce(${tokenUsage.model}, 'unknown')`;
-  return sql<number>`CAST(${tokenUsage.timestamp} / 86400000 AS INTEGER)`.mapWith(Number);
+function usageGroupExpression(group: 'agent' | 'session' | 'model' | 'day'): SqlFragment {
+  if (group === 'agent') return sql`agent_name`;
+  if (group === 'session') return sql`session_id`;
+  if (group === 'model') return sql`coalesce(model, 'unknown')`;
+  return sql`CAST(ts / 86400000 AS INTEGER)`;
 }
 
 function usageGroupKey(
@@ -122,19 +172,20 @@ function usageGroupKey(
   return `${year}-${month}-${day}`;
 }
 
-function usageSummarySelection() {
+function numericSummaryRow(row: SummaryRow): SummaryRow {
   return {
-    inputTokens: sql<number>`coalesce(sum(${tokenUsage.inputTokens}), 0)`.mapWith(Number),
-    outputTokens: sql<number>`coalesce(sum(${tokenUsage.outputTokens}), 0)`.mapWith(Number),
-    reasoningTokens: sql<number>`coalesce(sum(${tokenUsage.reasoningTokens}), 0)`.mapWith(Number),
-    cacheReadTokens: sql<number>`coalesce(sum(${tokenUsage.cacheReadTokens}), 0)`.mapWith(Number),
-    cacheWriteTokens: sql<number>`coalesce(sum(${tokenUsage.cacheWriteTokens}), 0)`.mapWith(Number),
-    costUsd: sql<number>`coalesce(sum(${tokenUsage.costUsd}), 0)`.mapWith(Number),
-    turns: sql<number>`count(*)`.mapWith(Number),
+    ...row,
+    inputTokens: Number(row.inputTokens),
+    outputTokens: Number(row.outputTokens),
+    reasoningTokens: Number(row.reasoningTokens),
+    cacheReadTokens: Number(row.cacheReadTokens),
+    cacheWriteTokens: Number(row.cacheWriteTokens),
+    costUsd: Number(row.costUsd),
+    turns: Number(row.turns),
   };
 }
 
-function emptySummaryRow() {
+function emptySummaryRow(): SummaryRow {
   return {
     inputTokens: 0,
     outputTokens: 0,
@@ -146,7 +197,7 @@ function emptySummaryRow() {
   };
 }
 
-function summaryFromRow(totals: ReturnType<typeof emptySummaryRow>): UsageSummary {
+function summaryFromRow(totals: SummaryRow): UsageSummary {
   return {
     ...totals,
     totalTokens: totals.inputTokens + totals.outputTokens + totals.reasoningTokens,

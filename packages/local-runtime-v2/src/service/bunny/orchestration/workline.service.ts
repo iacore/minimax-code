@@ -1,12 +1,32 @@
-import { desc } from 'drizzle-orm';
 import type { BunnyDb } from '../../../infra/db/bunny-store.js';
-import { bunnySpaces } from '../../../infra/db/schema/bunny-store.js';
+import { sql } from '../../../infra/db/sql.js';
 import type { SessionSystemOwner, SpaceContextWrite } from '../../session-system/index.js';
 import type { BunnyWorkline, WorklineInput } from '../contracts.js';
 
-type Space = typeof bunnySpaces.$inferSelect;
+interface SpaceRow {
+  readonly id: string;
+  readonly name: string;
+  readonly color: string;
+  readonly objective: string;
+  readonly context: { id: string; name: string; path: string; kind: string }[];
+  readonly projects: string[];
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+}
+
+const SPACE_COLUMNS = sql.literal(`
+  id AS id,
+  name AS name,
+  color AS color,
+  objective AS objective,
+  context_json AS context,
+  projects_json AS projects,
+  created_at_ms AS createdAtMs,
+  updated_at_ms AS updatedAtMs
+`);
+
 type Library = SessionSystemOwner['artifactCatalog']['library'];
-function workline(space: Space): BunnyWorkline {
+function workline(space: SpaceRow): BunnyWorkline {
   return {
     id: space.id,
     name: space.name,
@@ -20,11 +40,29 @@ function workline(space: Space): BunnyWorkline {
 /** Spaces live in the Bunny database only. */
 export async function readBunnyWorklines(db: BunnyDb): Promise<BunnyWorkline[]> {
   return db
-    .select()
-    .from(bunnySpaces)
-    .orderBy(desc(bunnySpaces.createdAtMs), bunnySpaces.id)
-    .all()
-    .map(workline);
+    .all<{
+      id: string;
+      name: string;
+      color: string;
+      objective: string;
+      context: string;
+      projects: string;
+      createdAtMs: number;
+      updatedAtMs: number;
+    }>(
+      sql`
+        SELECT ${SPACE_COLUMNS}
+        FROM local_runtime_task_spaces
+        ORDER BY created_at_ms DESC, id ASC
+      `,
+    )
+    .map((row) =>
+      workline({
+        ...row,
+        context: JSON.parse(row.context) as { id: string; name: string; path: string; kind: string }[],
+        projects: JSON.parse(row.projects) as string[],
+      }),
+    );
 }
 
 /** Bunny and mavis space share the artifact catalog's space owner. */

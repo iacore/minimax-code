@@ -1,7 +1,5 @@
-import { and, eq, sql } from 'drizzle-orm';
-
 import type { BunnyDb, BunnyTx } from '../../../infra/db/bunny-store.js';
-import { bunnyMediaDescriptions } from '../../../infra/db/schema/bunny-store.js';
+import { sql } from '../../../infra/db/sql.js';
 import {
   indexedAttachmentAssetId,
   type MediaDescriptionSource,
@@ -39,18 +37,23 @@ export function createBunnyMediaDescriptionRepository(options: {
   const { db } = options;
   const list = (sessionId: string): readonly BunnyMediaDescriptionRow[] =>
     db
-      .select({
-        sessionId: bunnyMediaDescriptions.sessionId,
-        messageId: bunnyMediaDescriptions.messageId,
-        assetId: bunnyMediaDescriptions.assetId,
-        description: bunnyMediaDescriptions.description,
-        seen: bunnyMediaDescriptions.seen,
-        compactionId: bunnyMediaDescriptions.compactionId,
-      })
-      .from(bunnyMediaDescriptions)
-      .where(eq(bunnyMediaDescriptions.sessionId, sessionId))
-      .orderBy(bunnyMediaDescriptions.messageId, bunnyMediaDescriptions.assetId)
-      .all();
+      .all<{
+        sessionId: string;
+        messageId: string;
+        assetId: string;
+        description: string;
+        seen: number | boolean;
+        compactionId: string;
+      }>(
+        sql`
+          SELECT session_id AS sessionId, message_id AS messageId, asset_id AS assetId,
+                 description AS description, seen AS seen, compaction_id AS compactionId
+          FROM local_runtime_bunny_media_descriptions
+          WHERE session_id = ${sessionId}
+          ORDER BY message_id, asset_id
+        `,
+      )
+      .map((row) => ({ ...row, seen: Number(row.seen) === 1 }));
   return {
     upsert: async (sessionId, described, compactionId) => {
       if (described.length === 0) return;
@@ -60,31 +63,18 @@ export function createBunnyMediaDescriptionRepository(options: {
       const now = nowMs();
       db.transaction((tx) => {
         for (const item of items) {
-          tx.insert(bunnyMediaDescriptions)
-            .values({
-              sessionId,
-              messageId: item.messageId,
-              assetId: item.assetId,
-              description: item.description,
-              seen: item.seen,
-              compactionId,
-              createdAtMs: now,
-              updatedAtMs: now,
-            })
-            .onConflictDoUpdate({
-              target: [
-                bunnyMediaDescriptions.sessionId,
-                bunnyMediaDescriptions.messageId,
-                bunnyMediaDescriptions.assetId,
-              ],
-              set: {
-                description: item.description,
-                seen: item.seen,
-                compactionId,
-                updatedAtMs: sql`excluded.updated_at_ms`,
-              },
-            })
-            .run();
+          tx.run(sql`
+            INSERT INTO local_runtime_bunny_media_descriptions
+              (session_id, message_id, asset_id, description, seen, compaction_id, created_at_ms, updated_at_ms)
+            VALUES
+              (${sessionId}, ${item.messageId}, ${item.assetId}, ${item.description},
+               ${item.seen ? 1 : 0}, ${compactionId}, ${now}, ${now})
+            ON CONFLICT (session_id, message_id, asset_id) DO UPDATE SET
+              description = excluded.description,
+              seen = excluded.seen,
+              compaction_id = excluded.compaction_id,
+              updated_at_ms = excluded.updated_at_ms
+          `);
         }
       });
     },
@@ -102,17 +92,14 @@ export function storedMediaDescriptions(db: BunnyDb): MediaDescriptionSource {
   return {
     describe: (key) => {
       try {
-        return db
-          .select({ description: bunnyMediaDescriptions.description })
-          .from(bunnyMediaDescriptions)
-          .where(
-            and(
-              eq(bunnyMediaDescriptions.sessionId, key.sessionId),
-              eq(bunnyMediaDescriptions.messageId, key.messageId),
-              eq(bunnyMediaDescriptions.assetId, key.assetId),
-            ),
-          )
-          .get()?.description;
+        return db.get<{ description: string }>(
+          sql`
+            SELECT description AS description FROM local_runtime_bunny_media_descriptions
+            WHERE session_id = ${key.sessionId}
+              AND message_id = ${key.messageId}
+              AND asset_id = ${key.assetId}
+          `,
+        )?.description;
       } catch {
         // A description is a supplement; the file name line stands without it.
         return undefined;
@@ -124,7 +111,16 @@ export function storedMediaDescriptions(db: BunnyDb): MediaDescriptionSource {
 /** Rows per insert statement, well below SQLite's bound-variable limit. */
 const RESTORE_CHUNK = 100;
 
-type MediaDescriptionRecord = typeof bunnyMediaDescriptions.$inferSelect;
+interface MediaDescriptionRecord {
+  readonly sessionId: string;
+  readonly messageId: string;
+  readonly assetId: string;
+  readonly description: string;
+  readonly seen: boolean;
+  readonly compactionId: string;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+}
 
 /**
  * The media descriptions' part of a Bunny reset. Only Bunny's segment compaction writes
@@ -133,17 +129,43 @@ type MediaDescriptionRecord = typeof bunnyMediaDescriptions.$inferSelect;
  */
 export function createMediaDescriptionReset(db: BunnyDb) {
   return {
-    snapshot: (): MediaDescriptionRecord[] => db.select().from(bunnyMediaDescriptions).all(),
+    snapshot: (): MediaDescriptionRecord[] =>
+      db
+        .all<{
+          sessionId: string;
+          messageId: string;
+          assetId: string;
+          description: string;
+          seen: number | boolean;
+          compactionId: string;
+          createdAtMs: number;
+          updatedAtMs: number;
+        }>(
+          sql`
+            SELECT session_id AS sessionId, message_id AS messageId, asset_id AS assetId,
+                   description AS description, seen AS seen, compaction_id AS compactionId,
+                   created_at_ms AS createdAtMs, updated_at_ms AS updatedAtMs
+            FROM local_runtime_bunny_media_descriptions
+          `,
+        )
+        .map((row) => ({ ...row, seen: Number(row.seen) === 1 })),
     clear: (tx: BunnyTx) => {
-      tx.delete(bunnyMediaDescriptions).run();
+      tx.run(sql`DELETE FROM local_runtime_bunny_media_descriptions`);
     },
     /** Puts back the rows a backup recorded; a row with the same key that exists now is kept. */
     restore: (tx: BunnyTx, rows: readonly MediaDescriptionRecord[] = []) => {
       for (let start = 0; start < rows.length; start += RESTORE_CHUNK)
-        tx.insert(bunnyMediaDescriptions)
-          .values(rows.slice(start, start + RESTORE_CHUNK))
-          .onConflictDoNothing()
-          .run();
+        tx.run(sql`
+          INSERT INTO local_runtime_bunny_media_descriptions
+            (session_id, message_id, asset_id, description, seen, compaction_id, created_at_ms, updated_at_ms)
+          VALUES ${sql.csv(
+            rows.slice(start, start + RESTORE_CHUNK).map(
+              (row) => sql`(${row.sessionId}, ${row.messageId}, ${row.assetId}, ${row.description},
+                ${row.seen ? 1 : 0}, ${row.compactionId}, ${row.createdAtMs}, ${row.updatedAtMs})`,
+            ),
+          )}
+          ON CONFLICT DO NOTHING
+        `);
     },
   };
 }

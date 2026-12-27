@@ -5,7 +5,7 @@ import {
   sqliteTable,
   text,
   uniqueIndex,
-} from 'drizzle-orm/sqlite-core';
+} from '../schema-core.js';
 
 export const fileHistoryMigrations = sqliteTable('local_runtime_pi_history_file_migrations', {
   sessionId: text('session_id').primaryKey(),

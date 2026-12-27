@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { integer, sqliteTable, text } from '../schema-core.js';
 
 /**
  * One pending "continue after the Token Plan quota resets" plan per Session.

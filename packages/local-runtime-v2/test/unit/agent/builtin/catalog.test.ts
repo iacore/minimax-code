@@ -1780,7 +1780,7 @@ describe('BuiltinAgentCatalog prompt modes', () => {
 });
 
 describe('BuiltinAgentCatalog PTC section', () => {
-  const POINTER = '- Tool selection for this turn is described in "Tool calls in this turn".';
+  const POINTER = '- Tool selection for this turn is described in "PTC".';
   const CONFLICTING = [
     'Prefer dedicated tools over `bash`',
     'Independent tool calls can run in parallel in one response.',
@@ -1812,81 +1812,44 @@ describe('BuiltinAgentCatalog PTC section', () => {
     },
   ];
 
-  it('lists only the enabled built-in tools and keeps the wall-clock hint', async () => {
+  it('renders the PTC-only section without a tool list', async () => {
     const catalog = new BuiltinAgentCatalog();
-    expect(await catalog.renderPtcSection(tui)).toBe(
-      [
-        '# Tool calls in this turn (PTC)',
-        "Only `run_code` and the visible control tools are top-level in this turn. The tools listed in `run_code`'s description are called inside `run_code` as `await tools.<name>(args)`; calling them directly is rejected.",
-        '- `tools.grep` for file-content search, not `grep` or `rg` in `tools.bash`.',
-        '- `tools.glob` for file-name or path search, not `find` or `ls -R` in `tools.bash`.',
-        '- `tools.read` to read files, not `cat`, `head` or `sed -n` in `tools.bash`; use `r.data.content` for the raw text.',
-        '- `tools.edit` for targeted changes.',
-        '- `tools.write` for new files or rewrites.',
-        '- `tools.bash` only for builds, tests, git and other shell work.',
-        '- Gather context in as few `run_code` calls as possible: put every independent read and search you already know you need into one `Promise.all`; reads and searches run at the same time. Shell commands run one at a time, so reads and searches through `tools.bash` do not run in parallel.',
-        '- A `run_code` program stops after 120 seconds by default. For a longer program, pass `timeout_ms` to `run_code` itself, next to `code` and `description`, e.g. `{ code, description, timeout_ms: 600000 }` for 10 minutes (at most 3,600,000). `tools.bash` has its own `timeout_ms` for one command; a longer one extends the program within the same 3,600,000 ms limit.',
-      ].join('\n'),
-    );
-    // Without bash every half sentence that names tools.bash stays out: the
-    // dedicated-tool lines fall back to their plain wording, with no blank
-    // line or trailing space left by the inline blocks.
-    expect(
-      await catalog.renderPtcSection({
+    const expected = [
+      '# PTC',
+      'PTC is enabled for this turn. The model MUST emit PTC programs as fenced ```ptc blocks. PTC execution MUST be async; tools MUST be called as `await tools.<name>(args)`. Independent calls SHOULD use `Promise.all`. After each PTC invocation the turn MUST be cut short; pending events MUST enter the turn list FIFO. 异步、无阻塞、FIFO。',
+    ].join('\n');
+    expect(await catalog.renderPtcSection(tui)).toBe(expected);
+    // Tool switches and the optional store no longer change the section: PTC is
+    // the only model-facing surface and the section stays PTC-only.
+    const variants = [
+      {
         ...tui,
         capabilities: resolveAgentCapabilities({
           tools: ['read', 'grep', 'glob', 'edit', 'write'],
         }),
-      }),
-    ).toBe(
-      [
-        '# Tool calls in this turn (PTC)',
-        "Only `run_code` and the visible control tools are top-level in this turn. The tools listed in `run_code`'s description are called inside `run_code` as `await tools.<name>(args)`; calling them directly is rejected.",
-        '- `tools.grep` for file-content search.',
-        '- `tools.glob` for file-name or path search.',
-        '- `tools.read` to read files; use `r.data.content` for the raw text.',
-        '- `tools.edit` for targeted changes.',
-        '- `tools.write` for new files or rewrites.',
-        '- Gather context in as few `run_code` calls as possible: put every independent read and search you already know you need into one `Promise.all`; reads and searches run at the same time.',
-        '- A `run_code` program stops after 120 seconds by default. For a longer program, pass `timeout_ms` to `run_code` itself, next to `code` and `description`, e.g. `{ code, description, timeout_ms: 600000 }` for 10 minutes (at most 3,600,000).',
-      ].join('\n'),
-    );
-    const readOnly = await catalog.renderPtcSection({
-      ...tui,
-      capabilities: resolveAgentCapabilities({ tools: ['read', 'grep'] }),
-    });
-    expect(readOnly).toContain('- `tools.grep` for file-content search.');
-    expect(readOnly).toContain('- `tools.read` to read files');
-    for (const absent of [
-      'tools.glob',
-      'tools.edit',
-      'tools.write',
-      'tools.bash',
-      'run_in_background',
-    ])
-      expect(readOnly).not.toContain(absent);
-    // Without bash the hint ends after the run_code example; the tools.bash sentences stay out.
-    expect(
-      readOnly.endsWith(
-        '- A `run_code` program stops after 120 seconds by default. For a longer program, pass `timeout_ms` to `run_code` itself, next to `code` and `description`, e.g. `{ code, description, timeout_ms: 600000 }` for 10 minutes (at most 3,600,000).',
-      ),
-    ).toBe(true);
-  });
-
-  it('names store only when the runtime really has a store', async () => {
-    const catalog = new BuiltinAgentCatalog();
-    const storeLine =
-      '- Keep large intermediate data with `store` and return only what the next step needs. Re-read a file after changing it instead of using a stored copy.';
-
-    const off = await catalog.renderPtcSection(tui);
-    const on = await catalog.renderPtcSection({ ...tui, ptcStoreRequested: true });
-
-    expect(on).toContain(storeLine);
-    expect(off).not.toContain(storeLine);
-    // `beta.ptcStore` off leaves the section exactly as it read before store/load
-    // existed: that one line is the whole difference, with no blank line left behind.
-    expect(on.split('\n').filter((line) => line !== storeLine).join('\n')).toBe(off);
-    expect(off).not.toContain('store');
+      },
+      {
+        ...tui,
+        capabilities: resolveAgentCapabilities({ tools: ['read', 'grep'] }),
+      },
+      { ...tui, ptcStoreRequested: true },
+    ];
+    for (const input of variants) {
+      const section = await catalog.renderPtcSection(input);
+      expect(section).toBe(expected);
+      for (const absent of [
+        'visible control tools',
+        'tools.grep',
+        'tools.glob',
+        'tools.read',
+        'tools.edit',
+        'tools.write',
+        'tools.bash',
+        'timeout_ms',
+        'store',
+      ])
+        expect(section).not.toContain(absent);
+    }
   });
 
   it('fails loudly when the bundled section is missing', async () => {
@@ -1908,10 +1871,8 @@ describe('BuiltinAgentCatalog PTC section', () => {
       const on = await catalog.render({ ...input, ptc: { section } }, template);
 
       expect(on.corePrompt).toContain(`${section}\n\n# Harness\n`);
-      expect(on.corePrompt.indexOf('# Tool calls in this turn (PTC)')).toBeLessThan(
-        on.corePrompt.indexOf('# Harness'),
-      );
-      expect(on.corePrompt.match(/# Tool calls in this turn \(PTC\)/gu)).toHaveLength(1);
+      expect(on.corePrompt.indexOf('# PTC')).toBeLessThan(on.corePrompt.indexOf('# Harness'));
+      expect(on.corePrompt.match(/^# PTC$/gmu)).toHaveLength(1);
       expect(on.corePrompt).toContain(POINTER);
       expect(on.corePrompt).toContain(
         '- For unfamiliar project-specific concepts, search the workspace first with `tools.grep` or `tools.glob` inside `run_code`.',
@@ -1920,7 +1881,7 @@ describe('BuiltinAgentCatalog PTC section', () => {
         expect(on.corePrompt).not.toContain(line);
         expect(off.corePrompt).toContain(line);
       }
-      for (const text of ['Tool calls in this turn', 'timeout_ms', 'tools.grep', 'run_code'])
+      for (const text of ['# PTC', '```ptc', 'tools.<name>'])
         expect(off.corePrompt).not.toContain(text);
       // Only the PTC section and the swapped Harness lines differ.
       expect(on.surfacePrompt).toBe(off.surfacePrompt);
@@ -1964,7 +1925,7 @@ describe('BuiltinAgentCatalog PTC section', () => {
       expect(on).not.toContain(line);
     }
     for (const line of CONFLICTING.slice(0, 2)) expect(off).toContain(line);
-    expect(off).not.toContain('Tool calls in this turn');
+    expect(off).not.toContain('# PTC');
     // The root layer of the same file carries no PTC text.
     expect(await catalog.renderSurfacePrompt({ ...input, ptc: { section } })).toBe(
       await catalog.renderSurfacePrompt(input),

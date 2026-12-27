@@ -1,10 +1,5 @@
-import { and, eq, inArray } from 'drizzle-orm';
 import type { AppDb } from '../../infra/db/client.js';
-import { messageRows } from '../../infra/db/schema/messages.js';
-import {
-  bunnyWorkingStateEntries as workingStateEntries,
-  bunnyWorkingStateEvents as workingStateEvents,
-} from '../../infra/db/schema/bunny-store.js';
+import { sql } from '../../infra/db/sql.js';
 import {
   WORKING_STATE_REVIEW_DROP,
   WorkingStateError,
@@ -21,12 +16,15 @@ import {
 } from './contracts.js';
 import {
   closeNoteText,
+  mapWorkingStateRow,
   requireKnownSpace,
   toWorkingStateEntry,
+  WORKING_STATE_ENTRY_COLUMNS,
   workingStateCloseReason,
   workingStateKind,
   workingStateScope,
   workingStateText,
+  type RawWorkingStateRow,
   type WorkingStateRow as Row,
 } from './entries.js';
 
@@ -122,11 +120,10 @@ export function compactorOperationEntry(
   batchId: string,
   index: number,
 ): string | undefined {
-  return db
-    .select({ entryId: workingStateEvents.entryId })
-    .from(workingStateEvents)
-    .where(eq(workingStateEvents.operationId, compactorOperationId(batchId, index)))
-    .get()?.entryId;
+  return db.get<{ entryId: string }>(
+    sql`SELECT entry_id AS entryId FROM local_runtime_working_state_events
+      WHERE operation_id = ${compactorOperationId(batchId, index)}`,
+  )?.entryId;
 }
 
 /**
@@ -143,10 +140,10 @@ export function appliedCompactorOperations(
   const ids = input.operations.map((_operation, index) => compactorOperationId(batchId, index));
   const seen = new Set(
     db
-      .select({ operationId: workingStateEvents.operationId })
-      .from(workingStateEvents)
-      .where(inArray(workingStateEvents.operationId, ids))
-      .all()
+      .all<{ operationId: string | null }>(
+        sql`SELECT operation_id AS operationId FROM local_runtime_working_state_events
+          WHERE ${sql.in('operation_id', ids)}`,
+      )
       .map((row) => row.operationId),
   );
   return new Set(ids.flatMap((id, index) => (seen.has(id) ? [index] : [])));
@@ -170,15 +167,12 @@ class DeltaApplier {
     this.sourceTimes = new Map(
       this.covered.size
         ? writers.messages
-            .select({ messageId: messageRows.messageId, atMs: messageRows.createdAtMs })
-            .from(messageRows)
-            .where(
-              and(
-                eq(messageRows.sessionId, input.sessionId),
-                inArray(messageRows.messageId, [...this.covered]),
-              ),
+            .all<{ messageId: string; atMs: number }>(
+              sql`SELECT msg_id AS messageId, created_at_ms AS atMs
+                FROM local_runtime_message_rows
+                WHERE session_id = ${input.sessionId}
+                  AND ${sql.in('msg_id', [...this.covered])}`,
             )
-            .all()
             .map((row) => [row.messageId, row.atMs] as const)
         : [],
     );
@@ -197,9 +191,13 @@ class DeltaApplier {
   }
 
   private active(id: string | undefined): Row {
-    const row = id
-      ? this.tx.select().from(workingStateEntries).where(eq(workingStateEntries.id, id)).get()
+    const raw = id
+      ? this.tx.get<RawWorkingStateRow>(
+          sql`SELECT ${WORKING_STATE_ENTRY_COLUMNS} FROM local_runtime_working_state_entries
+            WHERE id = ${id}`,
+        )
       : undefined;
+    const row = raw ? mapWorkingStateRow(raw) : undefined;
     // A hidden entry is no target: the compactor cannot close or replace what it cannot see.
     if (
       !row ||
@@ -244,16 +242,10 @@ class DeltaApplier {
     const fields = this.fields(operation);
     validated(() => requireKnownSpace(this.tx, fields.scope));
     const origin = this.source(operation.sourceMessageId);
-    const duplicate = this.tx
-      .select({ id: workingStateEntries.id })
-      .from(workingStateEntries)
-      .where(
-        and(
-          eq(workingStateEntries.kind, fields.kind),
-          eq(workingStateEntries.sourceMessageId, origin.messageId),
-        ),
-      )
-      .get();
+    const duplicate = this.tx.get<{ id: string }>(
+      sql`SELECT id AS id FROM local_runtime_working_state_entries
+        WHERE kind = ${fields.kind} AND source_message_id = ${origin.messageId}`,
+    );
     if (duplicate) throw new Drop('duplicate');
     const replaced = operation.supersedes ? this.active(operation.supersedes) : undefined;
     const entry = this.writers.insert({

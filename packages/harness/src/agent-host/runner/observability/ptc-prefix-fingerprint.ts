@@ -64,7 +64,7 @@ const DIGEST_LENGTH = 16;
  * First line of the local-only `_v2/PTC_TOOL_CALLS.md.hbs`; every template
  * inserts the section right before its `# Harness` heading.
  */
-const PTC_SECTION_HEADING = '# Tool calls in this turn (PTC)';
+const PTC_SECTION_HEADING = '# PTC';
 const SECTION_END = '\n# Harness';
 
 export function fingerprintPtcPrefix(prefix: PtcPrefixInput): PtcPrefixFingerprint {

@@ -5,8 +5,7 @@ import { createRequire } from 'node:module';
  *
  * Under Bun (bun start, the AOT binary) there is no native module to load:
  * SQLite ships inside the runtime. Under Node (vitest) the
- * loaders keep loading better-sqlite3. Only the surface this codebase and
- * drizzle-orm's better-sqlite3 driver touch is implemented here:
+ * driver uses this compatibility surface:
  * prepare/exec/pragma/transaction/defaultSafeIntegers/close and the statement
  * methods run/get/all/iterate/raw/pluck/safeIntegers/columns/finalize.
  */
@@ -106,7 +105,7 @@ export function loadBunSqliteDatabaseConstructor(): unknown {
           return row === undefined || row === null ? undefined : shape(row);
         },
         all: (...params: unknown[]) => stmt.all(...params).map(shape),
-        // drizzle's bun-sqlite session calls .values(...); raw bun:sqlite has it.
+        // Statement value rows.
         values: (...params: unknown[]) => stmt.values(...params),
         iterate: (...params: unknown[]) =>
           (function* () {

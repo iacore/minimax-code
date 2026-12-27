@@ -1,16 +1,9 @@
 import { createHash } from 'node:crypto';
 
 import { BUNNY_AGENT_NAME } from '@mavis/shared/agent-avatar';
-import { and, asc, desc, eq, gt, inArray, ne, sql, type SQL } from 'drizzle-orm';
 
 import type { AppDb } from '../../../../infra/db/client.js';
-import { messageRows } from '../../../../infra/db/schema/messages.js';
-import {
-  messageSearchDocs,
-  messageSearchFts,
-  messageSearchState,
-} from '../../../../infra/db/schema/message-search.js';
-import { sessions } from '../../../../infra/db/schema/sessions.js';
+import { sql, type SqlFragment } from '../../../../infra/db/sql.js';
 import { decodeDisplayMessage, type MessageStorageRow } from '../repo/codec.js';
 import { MessageDataCorruptionError } from '../repo/contract.js';
 import type { MessageWriteObserver } from '../repo/write-observers.js';
@@ -29,25 +22,36 @@ export interface MessageSearchBackfillResult {
 
 const DELETE_CHUNK = 500;
 
+const MESSAGE_ROW_COLUMNS = sql.literal(`
+  id AS id,
+  session_id AS sessionId,
+  msg_id AS messageId,
+  role AS role,
+  turn_id AS turnId,
+  source AS source,
+  source_context_json AS sourceContextJson,
+  created_at_ms AS createdAtMs,
+  data_json AS dataJson
+`);
+
 /** Only Bunny's current main conversation is indexed; forks and archived roots are not (15.1). */
 export function isSearchIndexedSession(db: AppDb, sessionId: string): boolean {
   return (
-    db
-      .select({ sessionId: sessions.sessionId })
-      .from(sessions)
-      .where(and(eq(sessions.sessionId, sessionId), mainSessionPredicate()))
-      .get() !== undefined
+    db.get<{ sessionId: string }>(
+      sql`SELECT session_id AS sessionId FROM local_runtime_sessions
+        WHERE session_id = ${sessionId} AND ${mainSessionPredicate()}
+        LIMIT 1`,
+    ) !== undefined
   );
 }
 
 export function currentMainSessionId(db: AppDb): string | undefined {
-  return db
-    .select({ sessionId: sessions.sessionId })
-    .from(sessions)
-    .where(mainSessionPredicate())
-    .orderBy(desc(sessions.updatedAtMs))
-    .limit(1)
-    .get()?.sessionId;
+  return db.get<{ sessionId: string }>(
+    sql`SELECT session_id AS sessionId FROM local_runtime_sessions
+      WHERE ${mainSessionPredicate()}
+      ORDER BY updated_at_ms DESC
+      LIMIT 1`,
+  )?.sessionId;
 }
 
 /**
@@ -77,14 +81,12 @@ export function createMessageSearchIndexObserver(
   };
 }
 
-function mainSessionPredicate() {
-  return and(
-    eq(sessions.agentName, BUNNY_AGENT_NAME),
-    eq(sessions.runtime, 'pi-agent'),
-    eq(sessions.sessionType, 'root'),
-    eq(sessions.sessionKind, 'conversation'),
-    eq(sessions.archived, 0),
-  );
+function mainSessionPredicate(): SqlFragment {
+  return sql`agent_name = ${BUNNY_AGENT_NAME}
+    AND runtime = 'pi-agent'
+    AND session_type = 'root'
+    AND session_kind = 'conversation'
+    AND archived = 0`;
 }
 
 /**
@@ -101,11 +103,10 @@ export function syncMessageSearchIndex(
 ): void {
   guarded(db, sessionId, (tx) => {
     if (!isSearchIndexedSession(tx, sessionId)) return;
-    const row = tx
-      .select()
-      .from(messageRows)
-      .where(and(eq(messageRows.sessionId, sessionId), eq(messageRows.messageId, messageId)))
-      .get();
+    const row = tx.get<MessageStorageRow>(
+      sql`SELECT ${MESSAGE_ROW_COLUMNS} FROM local_runtime_message_rows
+        WHERE session_id = ${sessionId} AND msg_id = ${messageId}`,
+    );
     if (row) indexMessageRow(tx, row, options);
   });
 }
@@ -125,9 +126,9 @@ function deleteMessageSearchDocuments(
   if (messageIds?.length === 0) return;
   guarded(db, sessionId, (tx) => {
     if (!messageIds) {
-      deleteDocuments(tx, documentIds(tx, eq(messageSearchDocs.sessionId, sessionId)));
+      deleteDocuments(tx, documentIds(tx, sql`session_id = ${sessionId}`));
       if (options.forgetProgress)
-        tx.delete(messageSearchState).where(eq(messageSearchState.sessionId, sessionId)).run();
+        tx.run(sql`DELETE FROM local_runtime_message_search_state WHERE session_id = ${sessionId}`);
       return;
     }
     for (let index = 0; index < messageIds.length; index += DELETE_CHUNK) {
@@ -136,10 +137,7 @@ function deleteMessageSearchDocuments(
         tx,
         documentIds(
           tx,
-          and(
-            eq(messageSearchDocs.sessionId, sessionId),
-            inArray(messageSearchDocs.messageId, chunk),
-          ),
+          sql`session_id = ${sessionId} AND ${sql.in('message_id', [...chunk])}`,
         ),
       );
     }
@@ -148,9 +146,9 @@ function deleteMessageSearchDocuments(
 
 /** Bunny initialization empties the whole index (spec 2.3). */
 export function clearMessageSearchIndex(db: AppDb): void {
-  db.delete(messageSearchFts).run();
-  db.delete(messageSearchDocs).run();
-  db.delete(messageSearchState).run();
+  db.run(sql`DELETE FROM local_runtime_message_search_fts`);
+  db.run(sql`DELETE FROM local_runtime_message_search_docs`);
+  db.run(sql`DELETE FROM local_runtime_message_search_state`);
 }
 
 /**
@@ -169,21 +167,28 @@ export function backfillMessageSearchBatch(
   return db.transaction(
     (tx) => {
       if (!isSearchIndexedSession(tx, sessionId)) return { done: true, indexed: 0 };
-      const state = tx
-        .select()
-        .from(messageSearchState)
-        .where(eq(messageSearchState.sessionId, sessionId))
-        .get();
+      const state = tx.get<{
+        readonly sessionId: string;
+        readonly tokenizerVersion: string;
+        readonly backfilledThroughRowId: number;
+        readonly completedAtMs: number | null;
+        readonly updatedAtMs: number;
+      }>(
+        sql`SELECT session_id AS sessionId, tokenizer_version AS tokenizerVersion,
+            backfilled_through_row_id AS backfilledThroughRowId,
+            completed_at_ms AS completedAtMs, updated_at_ms AS updatedAtMs
+          FROM local_runtime_message_search_state
+          WHERE session_id = ${sessionId}`,
+      );
       const current = state?.tokenizerVersion === tokenizer.version;
-      if (current && state.completedAtMs !== null) return { done: true, indexed: 0 };
-      const cursor = current ? state.backfilledThroughRowId : 0;
-      const rows = tx
-        .select()
-        .from(messageRows)
-        .where(and(eq(messageRows.sessionId, sessionId), gt(messageRows.id, cursor)))
-        .orderBy(asc(messageRows.id))
-        .limit(batchSize)
-        .all();
+      if (state && current && state.completedAtMs !== null) return { done: true, indexed: 0 };
+      const cursor = state && current ? state.backfilledThroughRowId : 0;
+      const rows = tx.all<MessageStorageRow>(
+        sql`SELECT ${MESSAGE_ROW_COLUMNS} FROM local_runtime_message_rows
+          WHERE session_id = ${sessionId} AND id > ${cursor}
+          ORDER BY id ASC
+          LIMIT ${batchSize}`,
+      );
       rows.forEach((row) => indexMessageRow(tx, row, { ...options, tokenizer }));
       const done = rows.length < batchSize;
       if (done) deleteOrphanDocuments(tx, sessionId);
@@ -194,10 +199,19 @@ export function backfillMessageSearchBatch(
         completedAtMs: done ? nowMs() : null,
         updatedAtMs: nowMs(),
       };
-      tx.insert(messageSearchState)
-        .values(next)
-        .onConflictDoUpdate({ target: messageSearchState.sessionId, set: next })
-        .run();
+      tx.run(
+        sql`INSERT INTO local_runtime_message_search_state (
+          session_id, tokenizer_version, backfilled_through_row_id, completed_at_ms, updated_at_ms
+        ) VALUES (
+          ${next.sessionId}, ${next.tokenizerVersion}, ${next.backfilledThroughRowId},
+          ${next.completedAtMs}, ${next.updatedAtMs}
+        )
+        ON CONFLICT (session_id) DO UPDATE SET
+          tokenizer_version = excluded.tokenizer_version,
+          backfilled_through_row_id = excluded.backfilled_through_row_id,
+          completed_at_ms = excluded.completed_at_ms,
+          updated_at_ms = excluded.updated_at_ms`,
+      );
       return { done, indexed: rows.length };
     },
     { behavior: 'immediate' },
@@ -212,18 +226,19 @@ export function purgeMessageSearchOutside(
 ): number {
   return db.transaction(
     (tx) => {
-      const scope = keepSessionId ? ne(messageSearchDocs.sessionId, keepSessionId) : undefined;
-      const ids = tx
-        .select({ id: messageSearchDocs.id })
-        .from(messageSearchDocs)
-        .where(scope)
-        .limit(limit)
-        .all()
-        .map(({ id }) => id);
+      const ids = documentIds(
+        tx,
+        keepSessionId ? sql`session_id <> ${keepSessionId}` : undefined,
+        limit,
+      );
       deleteDocuments(tx, ids);
-      tx.delete(messageSearchState)
-        .where(keepSessionId ? ne(messageSearchState.sessionId, keepSessionId) : undefined)
-        .run();
+      if (keepSessionId) {
+        tx.run(
+          sql`DELETE FROM local_runtime_message_search_state WHERE session_id <> ${keepSessionId}`,
+        );
+      } else {
+        tx.run(sql`DELETE FROM local_runtime_message_search_state`);
+      }
       return ids.length;
     },
     { behavior: 'immediate' },
@@ -241,16 +256,10 @@ function indexMessageRow(db: AppDb, row: MessageStorageRow, options: MessageSear
   const contentHash = createHash('sha256')
     .update(JSON.stringify([tokenizer.version, row.id, row.createdAtMs, documents]))
     .digest('base64url');
-  const existing = db
-    .select({ id: messageSearchDocs.id, contentHash: messageSearchDocs.contentHash })
-    .from(messageSearchDocs)
-    .where(
-      and(
-        eq(messageSearchDocs.sessionId, row.sessionId),
-        eq(messageSearchDocs.messageId, row.messageId),
-      ),
-    )
-    .all();
+  const existing = db.all<{ id: number; contentHash: string }>(
+    sql`SELECT id AS id, content_hash AS contentHash FROM local_runtime_message_search_docs
+      WHERE session_id = ${row.sessionId} AND message_id = ${row.messageId}`,
+  );
   if (
     existing.length === documents.length &&
     existing.every((document) => document.contentHash === contentHash)
@@ -263,33 +272,24 @@ function indexMessageRow(db: AppDb, row: MessageStorageRow, options: MessageSear
   const indexedAtMs = (options.nowMs ?? Date.now)();
   for (const document of documents) {
     const words = tokenizer.words(document.body);
-    const inserted = db
-      .insert(messageSearchDocs)
-      .values({
-        sessionId: row.sessionId,
-        messageId: row.messageId,
-        part: document.part,
-        messageRowId: row.id,
-        role: document.role,
-        createdAtMs: row.createdAtMs,
-        taskId: document.taskId ?? null,
-        spaceId: document.spaceId ?? null,
-        assetId: document.assetId ?? null,
-        body: document.body,
-        wordOffsets: JSON.stringify(words.flatMap((token) => [token.start, token.end])),
-        tokenizerVersion: tokenizer.version,
-        contentHash,
-        indexedAtMs,
-      })
-      .returning({ id: messageSearchDocs.id })
-      .get();
-    db.insert(messageSearchFts)
-      .values({
-        rowid: inserted.id,
-        words: joinTokens(words),
-        chars: joinTokens(tokenizer.chars(document.body)),
-      })
-      .run();
+    const inserted = db.get<{ id: number }>(
+      sql`INSERT INTO local_runtime_message_search_docs (
+        session_id, message_id, part, message_row_id, role, created_at_ms,
+        task_id, space_id, asset_id, body, word_offsets, tokenizer_version,
+        content_hash, indexed_at_ms
+      ) VALUES (
+        ${row.sessionId}, ${row.messageId}, ${document.part}, ${row.id},
+        ${document.role}, ${row.createdAtMs}, ${document.taskId ?? null},
+        ${document.spaceId ?? null}, ${document.assetId ?? null}, ${document.body},
+        ${JSON.stringify(words.flatMap((token) => [token.start, token.end]))},
+        ${tokenizer.version}, ${contentHash}, ${indexedAtMs}
+      ) RETURNING id AS id`,
+    );
+    if (!inserted) throw new Error('message search document insert returned no row');
+    db.run(
+      sql`INSERT INTO local_runtime_message_search_fts (rowid, words, chars)
+        VALUES (${inserted.id}, ${joinTokens(words)}, ${joinTokens(tokenizer.chars(document.body))})`,
+    );
   }
 }
 
@@ -334,37 +334,34 @@ function joinTokens(tokens: readonly { readonly text: string }[]): string {
   return tokens.map((token) => token.text).join(' ');
 }
 
-function documentIds(db: AppDb, where: SQL | undefined): number[] {
+function documentIds(db: AppDb, where?: SqlFragment, limit?: number): number[] {
   return db
-    .select({ id: messageSearchDocs.id })
-    .from(messageSearchDocs)
-    .where(where)
-    .all()
+    .all<{ id: number }>(
+      sql`SELECT id AS id FROM local_runtime_message_search_docs
+        ${where ? sql`WHERE ${where}` : sql.literal('')}
+        ${limit === undefined ? sql.literal('') : sql`LIMIT ${limit}`}`,
+    )
     .map(({ id }) => id);
 }
 
 function deleteDocuments(db: AppDb, ids: readonly number[]): void {
   for (let index = 0; index < ids.length; index += DELETE_CHUNK) {
     const chunk = ids.slice(index, index + DELETE_CHUNK);
-    db.delete(messageSearchFts).where(inArray(messageSearchFts.rowid, chunk)).run();
-    db.delete(messageSearchDocs).where(inArray(messageSearchDocs.id, chunk)).run();
+    db.run(sql`DELETE FROM local_runtime_message_search_fts WHERE ${sql.in('rowid', chunk)}`);
+    db.run(sql`DELETE FROM local_runtime_message_search_docs WHERE ${sql.in('id', chunk)}`);
   }
 }
 
 /** Documents whose message row is gone; only possible after a failed delete. */
 function deleteOrphanDocuments(db: AppDb, sessionId: string): void {
   const ids = db
-    .select({ id: messageSearchDocs.id })
-    .from(messageSearchDocs)
-    .where(
-      and(
-        eq(messageSearchDocs.sessionId, sessionId),
-        sql`NOT EXISTS (SELECT 1 FROM ${messageRows} m
-          WHERE m.session_id = ${messageSearchDocs.sessionId}
-            AND m.msg_id = ${messageSearchDocs.messageId})`,
-      ),
+    .all<{ id: number }>(
+      sql`SELECT d.id AS id FROM local_runtime_message_search_docs d
+        WHERE d.session_id = ${sessionId}
+          AND NOT EXISTS (SELECT 1 FROM local_runtime_message_rows m
+            WHERE m.session_id = d.session_id
+              AND m.msg_id = d.message_id)`,
     )
-    .all()
     .map(({ id }) => id);
   deleteDocuments(db, ids);
 }
@@ -380,7 +377,7 @@ function guarded(db: AppDb, sessionId: string, run: (tx: AppDb) => void): void {
 /** A Session whose index may be out of date is rebuilt by the next backfill. */
 function markSessionStale(db: AppDb, sessionId: string): void {
   try {
-    db.delete(messageSearchState).where(eq(messageSearchState.sessionId, sessionId)).run();
+    db.run(sql`DELETE FROM local_runtime_message_search_state WHERE session_id = ${sessionId}`);
   } catch {
     // Without the index tables there is nothing to mark.
   }

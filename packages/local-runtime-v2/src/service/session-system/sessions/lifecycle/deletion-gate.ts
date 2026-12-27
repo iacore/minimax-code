@@ -1,8 +1,6 @@
-import { and, eq } from 'drizzle-orm';
-
 import type { AppDb } from '../../../../infra/db/client.js';
-import { sessions } from '../../../../infra/db/schema/sessions.js';
-import { sessionLocks, isDeletionOwnerKind } from '../../../../infra/db/schema/turn.js';
+import { sql } from '../../../../infra/db/sql.js';
+import { isDeletionOwnerKind } from '../../../../infra/db/schema/turn.js';
 import type { QueueEnqueueAdmission } from '../../queue/repo/contract.js';
 
 export type SessionDeletionStartResult =
@@ -60,11 +58,9 @@ export class SessionDeletionGate {
    */
   isDeleting(sessionId: string): boolean {
     if (this.deleting.has(sessionId)) return true;
-    const lock = this.options.db
-      .select({ ownerKind: sessionLocks.ownerKind })
-      .from(sessionLocks)
-      .where(eq(sessionLocks.sessionId, sessionId))
-      .get();
+    const lock = this.options.db.get<{ ownerKind: string }>(
+      sql`SELECT owner_kind AS ownerKind FROM local_runtime_session_locks WHERE session_id = ${sessionId}`,
+    );
     return isDeletionOwnerKind(lock?.ownerKind);
   }
 
@@ -73,11 +69,9 @@ export class SessionDeletionGate {
     sessionId: string,
   ): 'invalid-session' | 'session-deleting' | undefined {
     if (!sessionExists(db, sessionId)) return 'invalid-session';
-    const lock = db
-      .select({ ownerKind: sessionLocks.ownerKind })
-      .from(sessionLocks)
-      .where(eq(sessionLocks.sessionId, sessionId))
-      .get();
+    const lock = db.get<{ ownerKind: string }>(
+      sql`SELECT owner_kind AS ownerKind FROM local_runtime_session_locks WHERE session_id = ${sessionId}`,
+    );
     return this.deleting.has(sessionId) || isDeletionOwnerKind(lock?.ownerKind)
       ? 'session-deleting'
       : undefined;
@@ -95,10 +89,9 @@ export class SessionDeletionGate {
 
 function sessionExists(db: AppDb, sessionId: string): boolean {
   return Boolean(
-    db
-      .select({ sessionId: sessions.sessionId })
-      .from(sessions)
-      .where(and(eq(sessions.sessionId, sessionId), eq(sessions.columnarVersion, 3)))
-      .get(),
+    db.get<{ sessionId: string }>(
+      sql`SELECT session_id AS sessionId FROM local_runtime_sessions
+        WHERE session_id = ${sessionId} AND columnar_version = 3`,
+    ),
   );
 }

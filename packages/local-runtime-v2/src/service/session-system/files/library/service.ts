@@ -2,14 +2,10 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { desc, eq, inArray } from 'drizzle-orm';
 import type { AppDb } from '../../../../infra/db/client.js';
 import { markBunnyFirstUse, type BunnyDb } from '../../../../infra/db/bunny-store.js';
-import {
-  bunnyArtifactLibrary,
-  bunnySpaces,
-  bunnySpaceSessions,
-} from '../../../../infra/db/schema/bunny-store.js';
+import type { bunnySpaces } from '../../../../infra/db/schema/bunny-store.js';
+import { sql } from '../../../../infra/db/sql.js';
 import {
   findArtifactCatalogRow,
   findArtifactSourceSession,
@@ -71,6 +67,45 @@ import { spaceChanges, importContents, type SaveSpaceInput } from './validation.
 import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 type SpaceRow = typeof bunnySpaces.$inferSelect;
+
+const SPACE_COLUMNS = sql`id, name, color, objective, context_json AS context, projects_json AS projects, created_at_ms AS createdAtMs, updated_at_ms AS updatedAtMs`;
+
+interface RawSpaceRow {
+  readonly id: string;
+  readonly name: string;
+  readonly color: string;
+  readonly objective: string;
+  readonly context: string;
+  readonly projects: string;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+}
+
+function mapSpaceRow(row: RawSpaceRow): SpaceRow {
+  return {
+    id: row.id,
+    name: row.name,
+    color: row.color,
+    objective: row.objective,
+    context: JSON.parse(row.context) as SpaceRow['context'],
+    projects: JSON.parse(row.projects) as SpaceRow['projects'],
+    createdAtMs: row.createdAtMs,
+    updatedAtMs: row.updatedAtMs,
+  };
+}
+
+function selectSpace(db: BunnyDb, id: string): SpaceRow | undefined {
+  const row = db.get<RawSpaceRow>(
+    sql`SELECT ${SPACE_COLUMNS} FROM local_runtime_task_spaces WHERE id = ${id} LIMIT 1`,
+  );
+  return row ? mapSpaceRow(row) : undefined;
+}
+
+function selectSpaces(db: BunnyDb): SpaceRow[] {
+  return db
+    .all<RawSpaceRow>(sql`SELECT ${SPACE_COLUMNS} FROM local_runtime_task_spaces`)
+    .map(mapSpaceRow);
+}
 /** What a save would write, and the row it replaces. */
 interface SpaceValues {
   readonly current?: SpaceRow;
@@ -176,19 +211,17 @@ export class ArtifactLibraryService {
     return spacesRoot(this.dataDir);
   }
   sessionSpace(sessionId: string): string | undefined {
-    return this.bunny
-      .select()
-      .from(bunnySpaceSessions)
-      .where(eq(bunnySpaceSessions.sessionId, sessionId))
-      .get()?.spaceId;
+    return this.bunny.get<{ spaceId: string }>(
+      sql`SELECT space_id AS spaceId FROM local_runtime_task_space_sessions WHERE session_id = ${sessionId} LIMIT 1`,
+    )?.spaceId;
   }
   /** Every session → space link, for catalog queries in the session database. */
   spaceLinks(): ReadonlyMap<string, string> {
     return new Map(
       this.bunny
-        .select({ sessionId: bunnySpaceSessions.sessionId, spaceId: bunnySpaceSessions.spaceId })
-        .from(bunnySpaceSessions)
-        .all()
+        .all<{ sessionId: string; spaceId: string }>(
+          sql`SELECT session_id AS sessionId, space_id AS spaceId FROM local_runtime_task_space_sessions`,
+        )
         .map((row) => [row.sessionId, row.spaceId]),
     );
   }
@@ -202,11 +235,9 @@ export class ArtifactLibraryService {
   }
   /** Everything catalog queries in the session database need from the Bunny store. */
   catalogFacts(): BunnyCatalogFacts {
-    const legacyDefault = this.bunny
-      .select({ id: bunnySpaces.id })
-      .from(bunnySpaces)
-      .where(eq(bunnySpaces.id, LEGACY_DEFAULT_SPACE_ID))
-      .get();
+    const legacyDefault = this.bunny.get<{ id: string }>(
+      sql`SELECT id FROM local_runtime_task_spaces WHERE id = ${LEGACY_DEFAULT_SPACE_ID} LIMIT 1`,
+    );
     return {
       links: this.spaceLinks(),
       imports: createImportedArtifacts(this.bunny),
@@ -220,14 +251,13 @@ export class ArtifactLibraryService {
       spaceArtifactCounts(this.db, this.catalogFacts()).map((row) => [row.spaceId, row.count]),
     );
     const spaces = this.bunny
-      .select()
-      .from(bunnySpaces)
-      .orderBy(desc(bunnySpaces.createdAtMs), bunnySpaces.id)
-      .all()
-      .map((space) => ({
-        ...space,
-        count: counts.get(space.id) ?? 0,
-      }));
+      .all<RawSpaceRow>(
+        sql`SELECT ${SPACE_COLUMNS} FROM local_runtime_task_spaces ORDER BY created_at_ms DESC, id ASC`,
+      )
+      .map((row) => {
+        const space = mapSpaceRow(row);
+        return { ...space, count: counts.get(space.id) ?? 0 };
+      });
     return { spaces };
   }
   async saveSpace(input: SaveSpaceInput) {
@@ -242,11 +272,11 @@ export class ArtifactLibraryService {
   private spaceValues(input: SaveSpaceInput): SpaceValues {
     const current = input.id ? this.requireSpace(input.id) : undefined;
     const values = spaceChanges(input, current);
-    const existing = this.bunny
-      .select()
-      .from(bunnySpaces)
-      .all()
-      .find((space) => space.id !== current?.id && space.name === values.name);
+    const existing = this.bunny.get<{ id: string }>(
+      sql`SELECT id FROM local_runtime_task_spaces WHERE name = ${values.name} ${
+        current?.id ? sql`AND id <> ${current.id}` : sql.literal('')
+      } LIMIT 1`,
+    );
     if (existing)
       throw Object.assign(
         new ArtifactCatalogError(`Workline already exists: ${existing.id}`, 409),
@@ -277,11 +307,21 @@ export class ArtifactLibraryService {
     const { current, values } = this.spaceValues(input);
     const now = Date.now();
     const upsert = () =>
-      this.bunny
-        .insert(bunnySpaces)
-        .values({ id, ...values, createdAtMs: now, updatedAtMs: now })
-        .onConflictDoUpdate({ target: bunnySpaces.id, set: { ...values, updatedAtMs: now } })
-        .run();
+      this.bunny.run(sql`
+        INSERT INTO local_runtime_task_spaces
+          (id, name, color, objective, context_json, projects_json, created_at_ms, updated_at_ms)
+        VALUES (
+          ${id}, ${values.name}, ${values.color}, ${values.objective},
+          ${JSON.stringify(values.context)}, ${JSON.stringify(values.projects)}, ${now}, ${now}
+        )
+        ON CONFLICT (id) DO UPDATE SET
+          name = excluded.name,
+          color = excluded.color,
+          objective = excluded.objective,
+          context_json = excluded.context_json,
+          projects_json = excluded.projects_json,
+          updated_at_ms = excluded.updated_at_ms
+      `);
     if (current) {
       upsert();
       await this.mirror(id);
@@ -456,10 +496,9 @@ export class ArtifactLibraryService {
     this.requireSpace(id);
     const space = this.summary().spaces.find((item) => item.id === id)!;
     const linked = this.bunny
-      .select({ sessionId: bunnySpaceSessions.sessionId })
-      .from(bunnySpaceSessions)
-      .where(eq(bunnySpaceSessions.spaceId, id))
-      .all()
+      .all<{ sessionId: string }>(
+        sql`SELECT session_id AS sessionId FROM local_runtime_task_space_sessions WHERE space_id = ${id}`,
+      )
       .map((row) => row.sessionId);
     return {
       space,
@@ -470,11 +509,11 @@ export class ArtifactLibraryService {
     this.requireSpace(input.id);
     const session = findArtifactSourceSession(this.db, this.catalogVisibility(), input.sessionId);
     if (!session) throw new ArtifactCatalogError('Source chat not available', 404);
-    this.bunny
-      .insert(bunnySpaceSessions)
-      .values({ sessionId: input.sessionId, spaceId: input.id, createdAtMs: Date.now() })
-      .onConflictDoUpdate({ target: bunnySpaceSessions.sessionId, set: { spaceId: input.id } })
-      .run();
+    this.bunny.run(sql`
+      INSERT INTO local_runtime_task_space_sessions (session_id, space_id, created_at_ms)
+      VALUES (${input.sessionId}, ${input.id}, ${Date.now()})
+      ON CONFLICT (session_id) DO UPDATE SET space_id = excluded.space_id
+    `);
     return {};
   }
   deleteSpace(id: string) {
@@ -488,11 +527,12 @@ export class ArtifactLibraryService {
     // The row (and its session links, by cascade) goes together with its imported files'
     // space: they fall back to no space.
     this.bunny.transaction((tx) => {
-      tx.delete(bunnySpaces).where(eq(bunnySpaces.id, id)).run();
-      tx.update(bunnyArtifactLibrary)
-        .set({ spaceId: null, updatedAtMs: Date.now() })
-        .where(eq(bunnyArtifactLibrary.spaceId, id))
-        .run();
+      tx.run(sql`DELETE FROM local_runtime_task_spaces WHERE id = ${id}`);
+      tx.run(
+        sql`UPDATE local_runtime_artifact_library
+          SET space_id = NULL, updated_at_ms = ${Date.now()}
+          WHERE space_id = ${id}`,
+      );
     });
     await this.moveToTrash(directory);
     return {};
@@ -538,20 +578,14 @@ export class ArtifactLibraryService {
     const written = await writeUnderFreeName(workspaceDir, name, data);
     const now = Date.now();
     try {
-      this.bunny
-        .insert(bunnyArtifactLibrary)
-        .values({
-          id,
-          assetKey,
-          name: written.name,
-          path: written.filePath,
-          category,
-          workspaceDir,
-          spaceId,
-          importedAtMs: now,
-          updatedAtMs: now,
-        })
-        .run();
+      this.bunny.run(sql`
+        INSERT INTO local_runtime_artifact_library
+          (id, asset_key, name, path, category, workspace_dir, space_id, imported_at_ms, updated_at_ms)
+        VALUES (
+          ${id}, ${assetKey}, ${written.name}, ${written.filePath}, ${category},
+          ${workspaceDir}, ${spaceId}, ${now}, ${now}
+        )
+      `);
     } catch (error) {
       // No row claims the file; leaving it would make a retry land beside it as `<name> (1)`.
       await rm(written.filePath, { force: true });
@@ -560,7 +594,7 @@ export class ArtifactLibraryService {
     return { artifact: await artifactView(this.resolve(id)) };
   }
   private requireSpace(id: string) {
-    const space = this.bunny.select().from(bunnySpaces).where(eq(bunnySpaces.id, id)).get();
+    const space = selectSpace(this.bunny, id);
     if (!space) throw new ArtifactCatalogError('Space not found', 404);
     return space;
   }
@@ -581,7 +615,7 @@ export class ArtifactLibraryService {
     readonly sessionLinks?: SessionOrphanSweepOutcome;
   }> {
     await this.clearStaging();
-    const spaces = this.bunny.select().from(bunnySpaces).all();
+    const spaces = selectSpaces(this.bunny);
     const rewritten: string[] = [];
     for (const space of spaces) {
       await this.spaceWrites.run(space.id, async () => {
@@ -621,15 +655,14 @@ export class ArtifactLibraryService {
         rows: {
           listSessionIds: async () =>
             this.bunny
-              .select({ sessionId: bunnySpaceSessions.sessionId })
-              .from(bunnySpaceSessions)
-              .all()
+              .all<{ sessionId: string }>(
+                sql`SELECT session_id AS sessionId FROM local_runtime_task_space_sessions`,
+              )
               .map((row) => row.sessionId),
           deleteForSessions: async (sessionIds) =>
-            this.bunny
-              .delete(bunnySpaceSessions)
-              .where(inArray(bunnySpaceSessions.sessionId, [...sessionIds]))
-              .run().changes,
+            this.bunny.run(
+              sql`DELETE FROM local_runtime_task_space_sessions WHERE ${sql.in('session_id', [...sessionIds])}`,
+            ).changes,
         },
       });
       if (outcome.status === 'skipped')
@@ -699,7 +732,7 @@ export class ArtifactLibraryService {
    * rolled back into the database: the next startup reconciliation repairs it.
    */
   private async mirror(id: string, status?: 'deleting'): Promise<boolean> {
-    const space = this.bunny.select().from(bunnySpaces).where(eq(bunnySpaces.id, id)).get();
+    const space = selectSpace(this.bunny, id);
     if (!space) return false;
     try {
       await writeSpaceMeta(this.dataDir, space, { status, nowMs: Date.now() });

@@ -1,7 +1,6 @@
-import { and, eq, inArray, isNull, ne, notInArray, or, sql, type SQL } from 'drizzle-orm';
+import { sql, type SqlFragment } from '../../../../infra/db/sql.js';
 import { TRUSTED_LEGACY_IM_ROOT_PURPOSE_MARKER } from '@mavis/conversation-contract';
 
-import { sessions } from '../../../../infra/db/schema/sessions.js';
 import type { SessionTreeFilter } from './contract.js';
 
 /**
@@ -11,31 +10,43 @@ import type { SessionTreeFilter } from './contract.js';
  */
 export const INTERNAL_TREE_SESSION_KINDS = ['peek', 'cron'] as const;
 
-export function sessionTreePredicate(options: SessionTreeFilter): SQL | undefined {
-  return and(
-    options.archived === undefined ? undefined : eq(sessions.archived, options.archived ? 1 : 0),
-    options.includeHidden ? undefined : ne(sessions.visibility, 'hidden'),
-    options.excludeInternalTreeSessions
-      ? notInArray(sessions.sessionKind, [...INTERNAL_TREE_SESSION_KINDS])
-      : undefined,
-    options.includeSessionKinds?.length
-      ? inArray(sessions.sessionKind, [...options.includeSessionKinds])
-      : undefined,
-    options.excludeSessionKinds?.length
-      ? notInArray(sessions.sessionKind, [...options.excludeSessionKinds])
-      : undefined,
-    startsWithPredicate(options.includePurposePrefix),
-    notStartsWithPredicate(options.excludePurposePrefix),
-  );
+export function sessionTreePredicate(options: SessionTreeFilter): SqlFragment | undefined {
+  const clauses: SqlFragment[] = [];
+  if (options.archived !== undefined) {
+    clauses.push(sql`local_runtime_sessions.archived = ${options.archived ? 1 : 0}`);
+  }
+  if (!options.includeHidden) {
+    clauses.push(sql`local_runtime_sessions.visibility <> 'hidden'`);
+  }
+  if (options.excludeInternalTreeSessions) {
+    clauses.push(
+      sql`local_runtime_sessions.session_kind NOT IN ${sql.in([...INTERNAL_TREE_SESSION_KINDS])}`,
+    );
+  }
+  if (options.includeSessionKinds?.length) {
+    clauses.push(
+      sql`local_runtime_sessions.session_kind IN ${sql.in([...options.includeSessionKinds])}`,
+    );
+  }
+  if (options.excludeSessionKinds?.length) {
+    clauses.push(
+      sql`local_runtime_sessions.session_kind NOT IN ${sql.in([...options.excludeSessionKinds])}`,
+    );
+  }
+  const startsWith = startsWithPredicate(options.includePurposePrefix);
+  if (startsWith) clauses.push(startsWith);
+  const notStartsWith = notStartsWithPredicate(options.excludePurposePrefix);
+  if (notStartsWith) clauses.push(notStartsWith);
+  return clauses.length > 0 ? sql.and(clauses) : undefined;
 }
 
 /** Sidebar eligibility for ordinary Main conversations and trusted legacy IM roots. */
-export function projectConversationRootPredicate(): SQL {
-  return and(
-    eq(sessions.sessionType, 'root'),
-    eq(sessions.sessionKind, 'conversation'),
-    or(trustedLegacyImRootPurposePredicate(), notStartsWithPredicate('cron:')),
-  )!;
+export function projectConversationRootPredicate(): SqlFragment {
+  return sql.and([
+    sql`local_runtime_sessions.session_type = 'root'`,
+    sql`local_runtime_sessions.session_kind = 'conversation'`,
+    sql.or([trustedLegacyImRootPurposePredicate(), notStartsWithPredicate('cron:')!]),
+  ]);
 }
 
 /**
@@ -52,47 +63,47 @@ export function projectConversationRootPredicate(): SQL {
  * with it, and with the UI mirror `isProjectSessionCountedRootTask`
  * (`packages/ui/.../archon-sidebar/utils.ts`).
  */
-export function projectTaskRootPredicate(options: SessionTreeFilter): SQL | undefined {
-  return and(
-    isNull(sessions.parentSessionId),
-    or(
-      eq(sessions.sessionType, 'branch'),
+export function projectTaskRootPredicate(options: SessionTreeFilter): SqlFragment | undefined {
+  const clauses: SqlFragment[] = [
+    sql`local_runtime_sessions.parent_session_id IS NULL`,
+    sql.or([
+      sql`local_runtime_sessions.session_type = 'branch'`,
       // Ordinary Agent roots count toward Project aggregates (see the doc
       // comment above). Internal-tree roots (peek/cron) are still rejected
       // by `sessionTreePredicate` below — this widens the session_type axis
       // only.
-      eq(sessions.sessionType, 'root'),
+      sql`local_runtime_sessions.session_type = 'root'`,
       // Legacy IM adoption whitelist. Fully covered by the broader root
       // branch above; kept because host-channel-composition still writes the
       // marker and removing it would silently change this predicate's shape
       // for no behavioral gain.
-      and(
-        eq(sessions.sessionType, 'root'),
-        eq(sessions.sessionKind, 'conversation'),
-        trustedLegacyImRootPurposePredicate(),
-      ),
-    ),
-    sessionTreePredicate(options),
-  );
+      sql`(local_runtime_sessions.session_type = 'root'
+        AND local_runtime_sessions.session_kind = 'conversation'
+        AND ${trustedLegacyImRootPurposePredicate()})`,
+    ]),
+  ];
+  const tree = sessionTreePredicate(options);
+  if (tree) clauses.push(tree);
+  return sql.and(clauses);
 }
 
-function trustedLegacyImRootPurposePredicate(): SQL {
+function trustedLegacyImRootPurposePredicate(): SqlFragment {
   const markerLine = `\n${TRUSTED_LEGACY_IM_ROOT_PURPOSE_MARKER}`;
-  return or(
-    eq(sessions.purpose, TRUSTED_LEGACY_IM_ROOT_PURPOSE_MARKER),
-    sql`substr(${sessions.purpose}, -${markerLine.length}) = ${markerLine}`,
-  )!;
+  return sql.or([
+    sql`local_runtime_sessions.purpose = ${TRUSTED_LEGACY_IM_ROOT_PURPOSE_MARKER}`,
+    sql`substr(local_runtime_sessions.purpose, -${markerLine.length}) = ${markerLine}`,
+  ]);
 }
 
-function startsWithPredicate(prefix: string | undefined): SQL | undefined {
-  return prefix ? sql`substr(${sessions.purpose}, 1, ${prefix.length}) = ${prefix}` : undefined;
-}
-
-function notStartsWithPredicate(prefix: string | undefined): SQL | undefined {
+function startsWithPredicate(prefix: string | undefined): SqlFragment | undefined {
   return prefix
-    ? or(
-        isNull(sessions.purpose),
-        sql`substr(${sessions.purpose}, 1, ${prefix.length}) <> ${prefix}`,
-      )
+    ? sql`substr(local_runtime_sessions.purpose, 1, ${prefix.length}) = ${prefix}`
+    : undefined;
+}
+
+function notStartsWithPredicate(prefix: string | undefined): SqlFragment | undefined {
+  return prefix
+    ? sql`(local_runtime_sessions.purpose IS NULL
+        OR substr(local_runtime_sessions.purpose, 1, ${prefix.length}) <> ${prefix})`
     : undefined;
 }

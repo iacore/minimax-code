@@ -1,8 +1,6 @@
-import { and, eq } from 'drizzle-orm';
-
 import type { AppDb } from '../../../infra/db/client.js';
-import { projects } from '../../../infra/db/schema/projects.js';
-import { sessionAgentDefinitions, sessions } from '../../../infra/db/schema/sessions.js';
+import type { sessions } from '../../../infra/db/schema/sessions.js';
+import { sql } from '../../../infra/db/sql.js';
 import {
   decodeSessionAgentDefinition,
   isCurrentSessionAgentDefinition,
@@ -69,20 +67,15 @@ export async function repairLegacyDefaultProjectHistory(
   const summary = createSummary();
   let rows: readonly SessionStorageRow[];
   try {
-    rows = input.db
-      .select()
-      .from(sessions)
-      .where(
-        and(
-          eq(sessions.columnarVersion, CURRENT_SESSION_COLUMNAR_VERSION),
-          eq(sessions.runtime, 'pi-agent'),
-          eq(sessions.sessionType, 'root'),
-          eq(sessions.sessionKind, 'conversation'),
-          eq(sessions.archived, 0),
-          eq(sessions.isDefaultWorkspace, 0),
-        ),
-      )
-      .all();
+    rows = input.db.all<SessionStorageRow>(
+      sql`SELECT ${SESSION_ROW_COLUMNS} FROM local_runtime_sessions
+        WHERE columnar_version = ${CURRENT_SESSION_COLUMNAR_VERSION}
+          AND runtime = 'pi-agent'
+          AND session_type = 'root'
+          AND session_kind = 'conversation'
+          AND archived = 0
+          AND is_default_workspace = 0`,
+    );
   } catch {
     summary.failed += 1;
     reportFailure(input.diagnostics, { stage: 'scan', reason: 'repair-failed' });
@@ -105,6 +98,34 @@ interface RepairContext {
 
 type SessionStorageRow = typeof sessions.$inferSelect;
 type AppDbTransaction = Parameters<Parameters<AppDb['transaction']>[0]>[0];
+
+const SESSION_ROW_COLUMNS = sql.literal(`
+  session_id AS sessionId,
+  record_json AS recordJson,
+  updated_at_ms AS updatedAtMs,
+  columnar_version AS columnarVersion,
+  agent_name AS agentName,
+  runtime AS runtime,
+  session_type AS sessionType,
+  status AS status,
+  archived AS archived,
+  visibility AS visibility,
+  session_kind AS sessionKind,
+  purpose AS purpose,
+  purpose_kind AS purposeKind,
+  origin_cron_id AS originCronId,
+  parent_session_id AS parentSessionId,
+  workspace_dir AS workspaceDir,
+  project_workspace_dir AS projectWorkspaceDir,
+  is_default_workspace AS isDefaultWorkspace,
+  title AS title,
+  created_at_ms AS createdAtMs,
+  error_message AS errorMessage,
+  error_code AS errorCode,
+  extra_data_json AS extraDataJson,
+  project_id AS projectId,
+  history_relative_dir AS historyRelativeDir
+`);
 
 interface MutableSummary {
   scanned: number;
@@ -283,27 +304,21 @@ function repairInTransaction(input: TransactionInput): 'repaired' | string {
   const nextDefinition = readDefinitionRepair(input.tx, current.record, input.agent, input.owner);
   if (typeof nextDefinition === 'string') return nextDefinition;
 
-  input.tx
-    .update(sessions)
-    .set({
-      // Project triggers derive the default Project from this canonical pair.
-      // workspaceDir remains historical execution evidence, not a Project mirror.
-      projectWorkspaceDir: null,
-      isDefaultWorkspace: 1,
-    })
-    .where(eq(sessions.sessionId, current.record.sessionId))
-    .run();
+  input.tx.run(
+    sql`UPDATE local_runtime_sessions
+      SET project_workspace_dir = NULL, is_default_workspace = 1
+      WHERE session_id = ${current.record.sessionId}`,
+  );
   writeDefinitionRepair(input.tx, current.record.sessionId, nextDefinition);
   assertDefaultProjectAssignment(input.tx, current.record.sessionId);
   return 'repaired';
 }
 
 function readCurrentCandidate(input: TransactionInput): CurrentCandidate | string {
-  const row = input.tx
-    .select()
-    .from(sessions)
-    .where(eq(sessions.sessionId, input.record.sessionId))
-    .get();
+  const row = input.tx.get<SessionStorageRow>(
+    sql`SELECT ${SESSION_ROW_COLUMNS} FROM local_runtime_sessions
+      WHERE session_id = ${input.record.sessionId}`,
+  );
   if (!row) return 'session-missing';
   if (row.projectId !== input.row.projectId) return 'changed-project';
 
@@ -329,11 +344,10 @@ function currentWorkspaceProjectReason(
 ): string | undefined {
   const projectId = current.row.projectId;
   if (!isProjectId(projectId)) return 'workspace-project-missing';
-  const project = tx
-    .select({ projectKind: projects.projectKind, workspaceDir: projects.workspaceDir })
-    .from(projects)
-    .where(eq(projects.projectId, projectId))
-    .get();
+  const project = tx.get<{ projectKind: string; workspaceDir: string | null }>(
+    sql`SELECT project_kind AS projectKind, workspace_dir AS workspaceDir
+      FROM local_runtime_projects WHERE project_id = ${projectId}`,
+  );
   if (!project) return 'workspace-project-missing';
   if (project.projectKind !== 'workspace' || !project.workspaceDir) {
     return 'workspace-project-invalid';
@@ -375,11 +389,10 @@ function readCurrentDefinition(
   sessionId: string,
   owner: CurrentOwnerIdentity,
 ): CurrentFrozenDefinition | DefinitionRepairReason | undefined {
-  const row = tx
-    .select()
-    .from(sessionAgentDefinitions)
-    .where(eq(sessionAgentDefinitions.sessionId, sessionId))
-    .get();
+  const row = tx.get<{ sessionId: string; definitionJson: string }>(
+    sql`SELECT session_id AS sessionId, definition_json AS definitionJson
+      FROM local_runtime_session_agent_definitions WHERE session_id = ${sessionId}`,
+  );
   if (!row) {
     return owner.ownerKind === 'custom' ? 'agent-definition-required-for-custom-owner' : undefined;
   }
@@ -429,26 +442,24 @@ function writeDefinitionRepair(
   nextDefinition: SerializedDefinitionRepair | undefined,
 ): void {
   if (!nextDefinition) return;
-  tx.update(sessionAgentDefinitions)
-    .set({ definitionJson: nextDefinition.definitionJson })
-    .where(eq(sessionAgentDefinitions.sessionId, sessionId))
-    .run();
+  tx.run(
+    sql`UPDATE local_runtime_session_agent_definitions
+      SET definition_json = ${nextDefinition.definitionJson}
+      WHERE session_id = ${sessionId}`,
+  );
 }
 
 function assertDefaultProjectAssignment(tx: AppDbTransaction, sessionId: string): void {
-  const assignment = tx
-    .select({ projectId: sessions.projectId })
-    .from(sessions)
-    .where(eq(sessions.sessionId, sessionId))
-    .get();
+  const assignment = tx.get<{ projectId: number | null }>(
+    sql`SELECT project_id AS projectId FROM local_runtime_sessions WHERE session_id = ${sessionId}`,
+  );
   if (!isProjectId(assignment?.projectId)) {
     throw new Error('default-project-assignment-failed');
   }
-  const project = tx
-    .select()
-    .from(projects)
-    .where(eq(projects.projectId, assignment.projectId))
-    .get();
+  const project = tx.get<{ projectKind: string; workspaceDir: string | null }>(
+    sql`SELECT project_kind AS projectKind, workspace_dir AS workspaceDir
+      FROM local_runtime_projects WHERE project_id = ${assignment.projectId}`,
+  );
   if (project?.projectKind !== 'default' || project.workspaceDir !== null) {
     throw new Error('default-project-assignment-failed');
   }

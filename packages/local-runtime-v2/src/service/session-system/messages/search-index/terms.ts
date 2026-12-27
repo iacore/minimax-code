@@ -1,7 +1,5 @@
-import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
-
 import type { AppDb } from '../../../../infra/db/client.js';
-import { messageSearchDocs, messageSearchFts } from '../../../../infra/db/schema/message-search.js';
+import { sql } from '../../../../infra/db/sql.js';
 import type { SearchTokenizer } from './tokenizer.js';
 import { defaultSearchTokenizer } from './tokenizer.js';
 
@@ -52,20 +50,20 @@ function phraseRows(
   phrase: string,
   beforeMs: number | undefined,
 ): TermMessage[] {
-  const docs = messageSearchDocs;
-  return db
-    .select({ messageId: docs.messageId, createdAtMs: docs.createdAtMs, body: docs.body })
-    .from(messageSearchFts)
-    .innerJoin(docs, eq(docs.id, messageSearchFts.rowid))
-    .where(
-      and(
-        sql`${messageSearchFts} MATCH ${phrase}`,
-        eq(docs.sessionId, sessionId),
-        beforeMs === undefined ? undefined : lt(docs.createdAtMs, beforeMs),
-      ),
-    )
-    .orderBy(desc(docs.createdAtMs), desc(docs.id))
-    .all();
+  return db.all<TermMessage>(
+    sql`SELECT d.message_id AS messageId, d.created_at_ms AS createdAtMs, d.body AS body
+      FROM local_runtime_message_search_fts
+      INNER JOIN local_runtime_message_search_docs d
+        ON d.id = local_runtime_message_search_fts.rowid
+      WHERE local_runtime_message_search_fts MATCH ${phrase}
+        AND d.session_id = ${sessionId}
+        ${
+          beforeMs === undefined
+            ? sql.literal('')
+            : sql`AND d.created_at_ms < ${beforeMs}`
+        }
+      ORDER BY d.created_at_ms DESC, d.id DESC`,
+  );
 }
 
 function distinctMessages(rows: readonly TermMessage[], limit: number): TermMessage[] {
@@ -87,11 +85,11 @@ export function indexedMessageTime(
   messageIds: readonly string[],
 ): number | undefined {
   if (messageIds.length === 0) return undefined;
-  const docs = messageSearchDocs;
-  const row = db
-    .select({ createdAtMs: sql<number | null>`min(${docs.createdAtMs})` })
-    .from(docs)
-    .where(and(eq(docs.sessionId, sessionId), inArray(docs.messageId, [...messageIds])))
-    .get();
+  const row = db.get<{ createdAtMs: number | null }>(
+    sql`SELECT min(created_at_ms) AS createdAtMs
+      FROM local_runtime_message_search_docs
+      WHERE session_id = ${sessionId}
+        AND ${sql.in('message_id', [...messageIds])}`,
+  );
   return row?.createdAtMs ?? undefined;
 }

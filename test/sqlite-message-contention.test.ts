@@ -1,10 +1,8 @@
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { sql } from 'drizzle-orm';
 import { RUNTIME_EVENT_SCHEMA, RuntimeEventType } from '@mavis/agent-core/protocol';
 import { RespDataType, type AgentMessage } from '@mavis/agent-core/protocol/agent-message';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -12,6 +10,7 @@ import {
   DatabaseClient,
   type AppDb,
 } from '../packages/local-runtime-v2/src/infra/db/client.js';
+import { sql } from '../packages/local-runtime-v2/src/infra/db/sql.js';
 import { initializeDatabase } from '../packages/local-runtime-v2/src/infra/db/initialize.js';
 import {
   runWithWriteLock,
@@ -44,21 +43,20 @@ async function holdWriter(dataDir: string, durationMs: number) {
   await writeFile(
     file,
     `
-    const Database = require(process.argv[2]);
-    const db = new Database(process.argv[3]);
+    const { Database } = require('bun:sqlite');
+    const db = new Database(process.argv[2]);
     db.exec('BEGIN IMMEDIATE');
     process.send('locked');
     setTimeout(() => {
       db.exec('COMMIT');
       db.close();
       process.disconnect();
-    }, Number(process.argv[4]));
+    }, Number(process.argv[3]));
   `,
   );
   const child = fork(
     file,
     [
-      createRequire(import.meta.url).resolve('better-sqlite3'),
       join(dataDir, 'v2', 'sqlite', 'runtime-state.sqlite'),
       String(durationMs),
     ],

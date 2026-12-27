@@ -1,4 +1,4 @@
-import { desc, sql } from 'drizzle-orm';
+import { desc, sql } from '../schema-core.js';
 import {
   check,
   index,
@@ -7,7 +7,7 @@ import {
   sqliteTable,
   text,
   uniqueIndex,
-} from 'drizzle-orm/sqlite-core';
+} from '../schema-core.js';
 
 export const SESSION_DELETION_OWNER_KIND = 'session-deletion';
 export const MAINTENANCE_DELETING_OWNER_KIND = 'maintenance-deleting';

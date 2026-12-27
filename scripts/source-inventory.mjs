@@ -34,6 +34,10 @@ function filesIn(directory, prefix = "") {
     const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
     if (entry.isSymbolicLink())
       throw new Error(`Source symlink requires explicit review: ${relative}`);
+    // A nested repository (including a git submodule) is not part of the
+    // superproject tree, so git archive never carries its files.
+    if (entry.isDirectory() && existsSync(path.join(directory, entry.name, ".git")))
+      return [];
     return entry.isDirectory()
       ? filesIn(path.join(directory, entry.name), relative)
       : [relative];

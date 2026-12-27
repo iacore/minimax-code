@@ -1,5 +1,5 @@
-import { asc, desc, sql } from 'drizzle-orm';
-import { check, index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { asc, desc, sql } from '../schema-core.js';
+import { check, index, integer, primaryKey, sqliteTable, text } from '../schema-core.js';
 
 export const memoryV2Scopes = sqliteTable(
   'local_runtime_v2_memory_scopes',

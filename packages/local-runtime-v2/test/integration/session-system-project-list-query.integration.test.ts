@@ -74,8 +74,8 @@ describe('Project list and sidebar SQL aggregation plans', () => {
     const mainProjectListQueries = unfilteredCapture.queries.filter(
       (q) =>
         q.op !== 'get' &&
-        q.sql.includes('from "local_runtime_projects"') &&
-        q.sql.includes('limit ?'),
+        compactSql(q.sql).includes('from local_runtime_projects') &&
+        compactSql(q.sql).includes('limit ?'),
     );
     expect(mainProjectListQueries.length).toBeGreaterThanOrEqual(2);
     for (const query of mainProjectListQueries) {
@@ -101,8 +101,8 @@ describe('Project list and sidebar SQL aggregation plans', () => {
     const filteredMainQueries = filteredCapture.queries.filter(
       (q) =>
         q.op !== 'get' &&
-        q.sql.includes('from "local_runtime_projects"') &&
-        q.sql.includes('limit ?'),
+        compactSql(q.sql).includes('from local_runtime_projects') &&
+        compactSql(q.sql).includes('limit ?'),
     );
     expect(filteredMainQueries.length).toBeGreaterThanOrEqual(1);
     for (const query of filteredMainQueries) {
@@ -178,15 +178,15 @@ describe('Project list and sidebar SQL aggregation plans', () => {
 
     const existenceProbe = captured.queries.find(
       (q) =>
-        q.sql.toLowerCase().includes('from "local_runtime_projects"') &&
-        q.sql.includes('"local_runtime_sessions"'),
+        compactSql(q.sql).includes('from local_runtime_projects') &&
+        compactSql(q.sql).includes('local_runtime_sessions'),
     );
     expect(existenceProbe).toBeDefined();
-    expect(existenceProbe?.sql).toContain(
-      'in (select "local_runtime_sessions"."project_id" from "local_runtime_sessions"',
+    expect(compactSql(existenceProbe!.sql)).toContain(
+      'in(select local_runtime_sessions.project_id from local_runtime_sessions',
     );
-    expect(existenceProbe?.sql).toContain('"local_runtime_sessions"."project_id" = ?');
-    expect(existenceProbe?.sql.toLowerCase()).toContain('limit ?');
+    expect(compactSql(existenceProbe!.sql)).toContain('local_runtime_sessions.project_id = ?');
+    expect(compactSql(existenceProbe!.sql)).toContain('limit 1');
   });
 });
 
@@ -485,4 +485,8 @@ function seedCorpus(client: DatabaseClient): void {
       insertAgentState.run('s-p3-1', 11_500);
     })
     .immediate();
+}
+
+function compactSql(sqlText: string): string {
+  return sqlText.toLowerCase().replace(/\s+/gu, ' ').replace(/\s*\(\s*/gu, '(');
 }

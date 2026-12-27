@@ -1,14 +1,10 @@
 
 
 import { Cron } from 'croner';
-import { eq, sql } from 'drizzle-orm';
 
 import type { AppDb } from '../db/client.js';
-import {
-  schedulerJobs,
-  type SchedulerJobSchedule,
-  type SchedulerJobState,
-} from '../db/schema/scheduler.js';
+import type { SchedulerJobSchedule, SchedulerJobState } from '../db/schema/scheduler.js';
+import { sql } from '../db/sql.js';
 import { sequentialUuid } from '@mavis/shared/sequential-id';
 
 export type Schedule = SchedulerJobSchedule;
@@ -68,8 +64,16 @@ type ActiveTrigger = { record: JobRecord };
 
 type JobRecord = { -readonly [Key in keyof ScheduledJob]: ScheduledJob[Key] };
 
-type JobRow = Omit<typeof schedulerJobs.$inferSelect, 'scheduleJson'> & {
-  scheduleJson: unknown;
+type JobRow = {
+  readonly schedulerId: string;
+  readonly handlerKey: string;
+  readonly scheduleJson: unknown;
+  readonly scheduleGeneration: number;
+  readonly runCount: number;
+  readonly state: SchedulerJobState;
+  readonly nextRunAtMs: number | null;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
 };
 
 interface StoredJobRow {
@@ -259,10 +263,9 @@ export class Scheduler {
 
   remove(schedulerId: string): boolean {
     this.requireStarted();
-    const result = this.options.db
-      .delete(schedulerJobs)
-      .where(eq(schedulerJobs.schedulerId, schedulerId))
-      .run();
+    const result = this.options.db.run(
+      sql`DELETE FROM local_runtime_v2_scheduler_jobs WHERE scheduler_id = ${schedulerId}`,
+    );
     this.timers.get(schedulerId)?.stop();
     this.timers.delete(schedulerId);
     const existedInMemory = this.jobs.delete(schedulerId);
@@ -272,9 +275,9 @@ export class Scheduler {
 
   private restoreActiveJobs(restoreExecution: boolean): void {
     const db = this.requireStarted();
-    // Read JSON as raw text so one malformed row cannot make Drizzle reject the
+    // Read JSON as raw text so one malformed row cannot make the query reject the
     // entire result set before Scheduler can isolate and report that row.
-    const rows: StoredJobRow[] = db.select(STORED_JOB_SELECTION).from(schedulerJobs).all();
+    const rows: StoredJobRow[] = db.all<StoredJobRow>(STORED_JOB_SELECTION);
 
     for (const row of rows) {
       const record = parseStoredJobRow(row, this.nowMs());
@@ -624,24 +627,22 @@ function parseStoredJobRow(row: StoredJobRow, nowMs: number): JobRecord | undefi
   }
 }
 
-const STORED_JOB_SELECTION = {
-  schedulerId: schedulerJobs.schedulerId,
-  handlerKey: schedulerJobs.handlerKey,
-  scheduleJsonText: sql<string>`${schedulerJobs.scheduleJson}`,
-  scheduleGeneration: schedulerJobs.scheduleGeneration,
-  runCount: schedulerJobs.runCount,
-  state: schedulerJobs.state,
-  nextRunAtMs: schedulerJobs.nextRunAtMs,
-  createdAtMs: schedulerJobs.createdAtMs,
-  updatedAtMs: schedulerJobs.updatedAtMs,
-};
+const STORED_JOB_SELECTION = sql<StoredJobRow>`SELECT
+  scheduler_id AS schedulerId,
+  handler_key AS handlerKey,
+  schedule_json AS scheduleJsonText,
+  schedule_generation AS scheduleGeneration,
+  run_count AS runCount,
+  state,
+  next_run_at_ms AS nextRunAtMs,
+  created_at_ms AS createdAtMs,
+  updated_at_ms AS updatedAtMs
+FROM local_runtime_v2_scheduler_jobs`;
 
 function readStoredJobRow(db: AppDb, schedulerId: string): StoredJobRow | undefined {
-  return db
-    .select(STORED_JOB_SELECTION)
-    .from(schedulerJobs)
-    .where(eq(schedulerJobs.schedulerId, schedulerId))
-    .get();
+  return db.get<StoredJobRow>(
+    sql`${STORED_JOB_SELECTION} WHERE scheduler_id = ${schedulerId} LIMIT 1`,
+  );
 }
 
 function sameJob(left: JobRecord, right: JobRecord): boolean {
@@ -705,33 +706,29 @@ function readChanges(result: unknown): number {
 }
 
 function insertJob(db: AppDb, record: JobRecord): void {
-  db.insert(schedulerJobs)
-    .values({
-      schedulerId: record.schedulerId,
-      handlerKey: record.handlerKey,
-      scheduleJson: record.schedule,
-      scheduleGeneration: record.scheduleGeneration,
-      runCount: record.runCount,
-      state: record.state,
-      nextRunAtMs: record.nextRunAtMs ?? null,
-      createdAtMs: record.createdAtMs,
-      updatedAtMs: record.updatedAtMs,
-    })
-    .run();
+  db.run(
+    sql`INSERT INTO local_runtime_v2_scheduler_jobs (
+      scheduler_id, handler_key, schedule_json, schedule_generation, run_count, state,
+      next_run_at_ms, created_at_ms, updated_at_ms
+    ) VALUES (
+      ${record.schedulerId}, ${record.handlerKey}, ${JSON.stringify(record.schedule)},
+      ${record.scheduleGeneration}, ${record.runCount}, ${record.state},
+      ${record.nextRunAtMs ?? null}, ${record.createdAtMs}, ${record.updatedAtMs}
+    )`,
+  );
 }
 
 function updateJob(db: AppDb, record: JobRecord): void {
-  db.update(schedulerJobs)
-    .set({
-      scheduleJson: record.schedule,
-      scheduleGeneration: record.scheduleGeneration,
-      runCount: record.runCount,
-      state: record.state,
-      nextRunAtMs: record.nextRunAtMs ?? null,
-      updatedAtMs: record.updatedAtMs,
-    })
-    .where(eq(schedulerJobs.schedulerId, record.schedulerId))
-    .run();
+  db.run(
+    sql`UPDATE local_runtime_v2_scheduler_jobs SET
+      schedule_json = ${JSON.stringify(record.schedule)},
+      schedule_generation = ${record.scheduleGeneration},
+      run_count = ${record.runCount},
+      state = ${record.state},
+      next_run_at_ms = ${record.nextRunAtMs ?? null},
+      updated_at_ms = ${record.updatedAtMs}
+    WHERE scheduler_id = ${record.schedulerId}`,
+  );
 }
 
 function nextScheduleGeneration(current: number): number {

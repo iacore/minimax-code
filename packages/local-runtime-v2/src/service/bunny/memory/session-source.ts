@@ -1,16 +1,12 @@
-import { and, asc, desc, eq, or, sql, type SQL } from 'drizzle-orm';
 import type { AppDb } from '../../../infra/db/client.js';
-import { sessions } from '../../../infra/db/schema/sessions.js';
-import { messageRows } from '../../../infra/db/schema/messages.js';
+import { sql, type SqlFragment } from '../../../infra/db/sql.js';
 import {
   readBunnyInitializedAt,
   readBunnyStoreCreatedAt,
   type BunnyDb,
 } from '../../../infra/db/bunny-store.js';
-import { bunnyMemoryCursors } from '../../../infra/db/schema/bunny-store.js';
 import { BUNNY_AGENT_NAME } from '../contracts.js';
 import {
-  assignedByBunnyCondition,
   readAssignerBySession,
   readBunnyAssignedSessionIds,
 } from '../../session-system/index.js';
@@ -19,8 +15,86 @@ import { conversationToolEvent } from '../../coordinator-text/index.js';
 import type { CaptureBatch, MemoryMessage } from './contracts.js';
 import { sourcesIn } from './format.js';
 
-type SessionRow = typeof sessions.$inferSelect;
-type MessageRow = typeof messageRows.$inferSelect;
+interface SessionRow {
+  readonly sessionId: string;
+  readonly recordJson: string;
+  readonly updatedAtMs: number;
+  readonly columnarVersion: number;
+  readonly agentName: string | null;
+  readonly runtime: string | null;
+  readonly sessionType: string | null;
+  readonly status: string | null;
+  readonly archived: number;
+  readonly visibility: string;
+  readonly sessionKind: string;
+  readonly purpose: string | null;
+  readonly purposeKind: string;
+  readonly originCronId: string | null;
+  readonly parentSessionId: string | null;
+  readonly workspaceDir: string | null;
+  readonly projectWorkspaceDir: string | null;
+  readonly isDefaultWorkspace: number;
+  readonly title: string | null;
+  readonly createdAtMs: number | null;
+  readonly errorMessage: string | null;
+  readonly errorCode: number | null;
+  readonly extraDataJson: string;
+  readonly projectId: number | null;
+  readonly historyRelativeDir: string | null;
+}
+
+interface MessageRow {
+  readonly id: number;
+  readonly sessionId: string;
+  readonly messageId: string;
+  readonly role: string | null;
+  readonly turnId: string | null;
+  readonly source: string | null;
+  readonly sourceContextJson: string | null;
+  readonly createdAtMs: number;
+  readonly dataJson: string;
+}
+
+const SESSION_COLUMNS = sql.literal(`
+  session_id AS sessionId,
+  record_json AS recordJson,
+  updated_at_ms AS updatedAtMs,
+  columnar_version AS columnarVersion,
+  agent_name AS agentName,
+  runtime AS runtime,
+  session_type AS sessionType,
+  status AS status,
+  archived AS archived,
+  visibility AS visibility,
+  session_kind AS sessionKind,
+  purpose AS purpose,
+  purpose_kind AS purposeKind,
+  origin_cron_id AS originCronId,
+  parent_session_id AS parentSessionId,
+  workspace_dir AS workspaceDir,
+  project_workspace_dir AS projectWorkspaceDir,
+  is_default_workspace AS isDefaultWorkspace,
+  title AS title,
+  created_at_ms AS createdAtMs,
+  error_message AS errorMessage,
+  error_code AS errorCode,
+  extra_data_json AS extraDataJson,
+  project_id AS projectId,
+  history_relative_dir AS historyRelativeDir
+`);
+
+const MESSAGE_COLUMNS = sql.literal(`
+  id AS id,
+  session_id AS sessionId,
+  msg_id AS messageId,
+  role AS role,
+  turn_id AS turnId,
+  source AS source,
+  source_context_json AS sourceContextJson,
+  created_at_ms AS createdAtMs,
+  data_json AS dataJson
+`);
+
 /** A Session row with the assigner of its task-graph entry, when it has one. */
 interface SourceRow {
   readonly session: SessionRow;
@@ -52,7 +126,7 @@ export class BunnyMemorySessionSource {
   candidates(): SessionRow[] {
     const assigned = readBunnyAssignedSessionIds(this.bunnyDb);
     return this.sourceRows(
-      or(eq(sessions.agentName, BUNNY_AGENT_NAME), assignedByBunnyCondition(assigned)),
+      sql`(agent_name = ${BUNNY_AGENT_NAME} OR session_id IN (SELECT value FROM json_each(${JSON.stringify(assigned)})))`,
     )
       .filter((row) => this.afterInitialization(row.session) && bunnyMemorySourceKind(row))
       .map((row) => row.session);
@@ -61,13 +135,15 @@ export class BunnyMemorySessionSource {
    * Session rows from the shared database, each with the assigner of its task. Tasks live in the
    * Bunny store, so the assigner is filled in from there instead of a join.
    */
-  private sourceRows(where: SQL | undefined): SourceRow[] {
-    const rows = this.db
-      .select()
-      .from(sessions)
-      .where(where)
-      .orderBy(asc(sessions.createdAtMs))
-      .all();
+  private sourceRows(where: SqlFragment): SourceRow[] {
+    const rows = this.db.all<SessionRow>(
+      sql`
+        SELECT ${SESSION_COLUMNS}
+        FROM local_runtime_sessions
+        WHERE ${where}
+        ORDER BY created_at_ms ASC
+      `,
+    );
     const assigners = rows.length
       ? readAssignerBySession(
           this.bunnyDb,
@@ -80,7 +156,7 @@ export class BunnyMemorySessionSource {
     }));
   }
   private sourceRow(sessionId: string): SourceRow | undefined {
-    return this.sourceRows(eq(sessions.sessionId, sessionId))[0];
+    return this.sourceRows(sql`session_id = ${sessionId}`)[0];
   }
   /**
    * The row of a Session that can be a Bunny main conversation. Only Bunny's own
@@ -89,7 +165,7 @@ export class BunnyMemorySessionSource {
    */
   private mainSourceRow(sessionId: string): SourceRow | undefined {
     return this.sourceRows(
-      and(eq(sessions.sessionId, sessionId), eq(sessions.agentName, BUNNY_AGENT_NAME)),
+      sql`session_id = ${sessionId} AND agent_name = ${BUNNY_AGENT_NAME}`,
     )[0];
   }
   private afterInitialization(row: SessionRow | undefined): row is SessionRow {
@@ -106,25 +182,25 @@ export class BunnyMemorySessionSource {
   }
   cursor(sessionId: string): number {
     return (
-      this.bunnyDb
-        .select()
-        .from(bunnyMemoryCursors)
-        .where(eq(bunnyMemoryCursors.sessionId, sessionId))
-        .get()?.throughRowId ?? 0
+      this.bunnyDb.get<{ throughRowId: number }>(
+        sql`
+          SELECT through_row_id AS throughRowId
+          FROM local_runtime_bunny_memory_cursors
+          WHERE session_id = ${sessionId}
+        `,
+      )?.throughRowId ?? 0
     );
   }
   advance(sessionId: string, throughRowId: number): void {
-    this.bunnyDb
-      .insert(bunnyMemoryCursors)
-      .values({ sessionId, throughRowId, updatedAtMs: this.nowMs() })
-      .onConflictDoUpdate({
-        target: bunnyMemoryCursors.sessionId,
-        set: {
-          throughRowId: sql`max(${bunnyMemoryCursors.throughRowId}, ${throughRowId})`,
-          updatedAtMs: this.nowMs(),
-        },
-      })
-      .run();
+    const insertUpdatedAtMs = this.nowMs();
+    const updateUpdatedAtMs = this.nowMs();
+    this.bunnyDb.run(sql`
+      INSERT INTO local_runtime_bunny_memory_cursors (session_id, through_row_id, updated_at_ms)
+      VALUES (${sessionId}, ${throughRowId}, ${insertUpdatedAtMs})
+      ON CONFLICT (session_id) DO UPDATE SET
+        through_row_id = max(local_runtime_bunny_memory_cursors.through_row_id, ${throughRowId}),
+        updated_at_ms = ${updateUpdatedAtMs}
+    `);
   }
   batch(
     sessionId: string,
@@ -136,12 +212,14 @@ export class BunnyMemorySessionSource {
     if (!source || !this.afterInitialization(source.session)) return undefined;
     const kind = bunnyMemorySourceKind(source);
     if (!kind) return undefined;
-    const rows = this.db
-      .select()
-      .from(messageRows)
-      .where(eq(messageRows.sessionId, sessionId))
-      .orderBy(asc(messageRows.id))
-      .all();
+    const rows = this.db.all<MessageRow>(
+      sql`
+        SELECT ${MESSAGE_COLUMNS}
+        FROM local_runtime_message_rows
+        WHERE session_id = ${sessionId}
+        ORDER BY id ASC
+      `,
+    );
     const filtered = kind === 'main' ? rows.filter(isMainMessage) : taskMessages(rows);
     const pending = filtered.filter((row) => row.id > cursor);
     const { selected, throughRowId: pendingThroughRowId } = selectPendingRows(
@@ -168,19 +246,15 @@ export class BunnyMemorySessionSource {
     };
   }
   latestUser(sessionId: string): MemoryMessage | undefined {
-    const row = this.db
-      .select()
-      .from(messageRows)
-      .where(
-        and(
-          eq(messageRows.sessionId, sessionId),
-          eq(messageRows.role, 'user'),
-          eq(messageRows.source, 'api'),
-        ),
-      )
-      .orderBy(desc(messageRows.id))
-      .limit(1)
-      .get();
+    const row = this.db.get<MessageRow>(
+      sql`
+        SELECT ${MESSAGE_COLUMNS}
+        FROM local_runtime_message_rows
+        WHERE session_id = ${sessionId} AND role = 'user' AND source = 'api'
+        ORDER BY id DESC
+        LIMIT 1
+      `,
+    );
     return row ? project(row, 0) : undefined;
   }
   requireMain(sessionId: string): void {
@@ -197,12 +271,14 @@ export class BunnyMemorySessionSource {
   readMessage(sessionId: string, messageId: string): string {
     if (!this.candidates().some((row) => row.sessionId === sessionId))
       throw new Error('Not a Bunny memory source');
-    const rows = this.db
-      .select()
-      .from(messageRows)
-      .where(eq(messageRows.sessionId, sessionId))
-      .orderBy(asc(messageRows.id))
-      .all();
+    const rows = this.db.all<MessageRow>(
+      sql`
+        SELECT ${MESSAGE_COLUMNS}
+        FROM local_runtime_message_rows
+        WHERE session_id = ${sessionId}
+        ORDER BY id ASC
+      `,
+    );
     const index = rows.findIndex((row) => row.messageId === messageId);
     if (index < 0) throw new Error('Message not found');
     const allowed =

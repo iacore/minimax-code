@@ -26,13 +26,12 @@ export interface MigrationDatabase {
 /**
  * 运行时 migration runner。
  *
- * 设计选择：不依赖 drizzle-kit 运行时；migration SQL 手写并声明在代码中。
- * drizzle-kit 仅在 dev 时用于 diff schema → 生成 SQL 草稿。
+ * 设计选择：migration SQL 手写并声明在代码中，不引入迁移框架。
  *
- * 为什么不用 drizzle-kit migrate()：
- * 1. drizzle-kit 运行时需要 fs 读取 migration 目录，Electron asar 不友好。
+ * 为什么手写 runner：
+ * 1. 运行时不需要 fs 读取 migration 目录，Electron asar 友好。
  * 2. 我们需要与 v1 数据共存，部分 migration 是 data backfill，不是纯 DDL。
- * 3. 保持最小运行时依赖：只有 drizzle-orm + better-sqlite3。
+ * 3. 保持最小运行时依赖：只用 Bun 内置的 bun:sqlite。
  *
  * @public Strict fail-fast runner. Production startup goes through
  * runMigrationsWithRecovery; this remains the dist API for the rehearsal

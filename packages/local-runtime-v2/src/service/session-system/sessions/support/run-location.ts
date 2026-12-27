@@ -3,10 +3,9 @@ import { existsSync } from 'node:fs';
 import { mkdir, realpath } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { and, eq } from 'drizzle-orm';
 
 import type { AppDb } from '../../../../infra/db/client.js';
-import { sessions } from '../../../../infra/db/schema/sessions.js';
+import { sql } from '../../../../infra/db/sql.js';
 import { excludeManagedWorktrees } from '../../../../infra/git/worktree-exclude.js';
 import { parseSessionExtraData } from '../repo/drizzle/codec.js';
 
@@ -552,11 +551,10 @@ function bufferToString(value: string | Buffer | undefined): string {
  * Malformed metadata never blocks admission; the codec reports it elsewhere.
  */
 export function sessionAwaitsWorktreeRestoreInTransaction(db: AppDb, sessionId: string): boolean {
-  const row = db
-    .select({ extraDataJson: sessions.extraDataJson })
-    .from(sessions)
-    .where(and(eq(sessions.sessionId, sessionId), eq(sessions.columnarVersion, 3)))
-    .get();
+  const row = db.get<{ extraDataJson: string }>(
+    sql`SELECT extra_data_json AS extraDataJson FROM local_runtime_sessions
+      WHERE session_id = ${sessionId} AND columnar_version = 3`,
+  );
   if (!row) return false;
   try {
     const location = parseSessionExtraData(row.extraDataJson).runLocation;

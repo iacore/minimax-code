@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm';
+import { sql } from '../schema-core.js';
 import {
   check,
   foreignKey,
@@ -8,7 +8,7 @@ import {
   sqliteTable,
   text,
   uniqueIndex,
-} from 'drizzle-orm/sqlite-core';
+} from '../schema-core.js';
 
 import { messageRows } from './messages.js';
 import { sessions } from './sessions.js';

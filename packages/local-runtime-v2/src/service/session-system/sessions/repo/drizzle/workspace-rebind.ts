@@ -1,7 +1,5 @@
-import { eq } from 'drizzle-orm';
-
 import type { AppDb } from '../../../../../infra/db/client.js';
-import { sessionAgentDefinitions } from '../../../../../infra/db/schema/sessions.js';
+import { sql } from '../../../../../infra/db/sql.js';
 import {
   decodeSessionAgentDefinition,
   isCurrentSessionAgentDefinition,
@@ -37,11 +35,10 @@ export function rebindSessionAgentDefinitionProject(
   sessionId: string,
   target: SessionWorkspaceRebind,
 ): void {
-  const row = db
-    .select()
-    .from(sessionAgentDefinitions)
-    .where(eq(sessionAgentDefinitions.sessionId, sessionId))
-    .get();
+  const row = db.get<{ sessionId: string; definitionJson: string }>(
+    sql`SELECT session_id AS sessionId, definition_json AS definitionJson
+      FROM local_runtime_session_agent_definitions WHERE session_id = ${sessionId}`,
+  );
   if (!row) return;
   const current = decodeSessionAgentDefinition(row);
   if (!isCurrentSessionAgentDefinition(current.definition)) return;
@@ -49,8 +46,9 @@ export function rebindSessionAgentDefinitionProject(
     workspaceDir: target.workspaceDir,
     isDefaultWorkspace: target.isDefaultWorkspace,
   });
-  db.update(sessionAgentDefinitions)
-    .set({ definitionJson: serializeSessionAgentDefinition(rebound).definitionJson })
-    .where(eq(sessionAgentDefinitions.sessionId, sessionId))
-    .run();
+  db.run(
+    sql`UPDATE local_runtime_session_agent_definitions
+      SET definition_json = ${serializeSessionAgentDefinition(rebound).definitionJson}
+      WHERE session_id = ${sessionId}`,
+  );
 }

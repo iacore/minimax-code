@@ -9,14 +9,8 @@ import {
 } from '@mavis/shared/asset-markup';
 import { supportsCanvasImageAnnotation } from '@mavis/shared/media-asset-meta';
 
-import { and, eq } from 'drizzle-orm';
-
 import type { AppDb } from '../../infra/db/client.js';
-import {
-  canvasAssetReferences,
-  canvasDocuments,
-  canvasOperations,
-} from '../../infra/db/schema/canvas.js';
+import { sql } from '../../infra/db/sql.js';
 import {
   CanvasServiceError,
   type CanvasAssetResolution,
@@ -134,11 +128,11 @@ export class LocalCanvasService implements CanvasService {
         this.options.db.transaction(
           (transaction) => {
             const db = transaction as AppDb;
-            db.delete(canvasAssetReferences)
-              .where(eq(canvasAssetReferences.sessionId, sessionId))
-              .run();
-            db.delete(canvasOperations).where(eq(canvasOperations.sessionId, sessionId)).run();
-            db.delete(canvasDocuments).where(eq(canvasDocuments.sessionId, sessionId)).run();
+            db.run(
+              sql`DELETE FROM local_runtime_canvas_asset_references WHERE session_id = ${sessionId}`,
+            );
+            db.run(sql`DELETE FROM local_runtime_canvas_operations WHERE session_id = ${sessionId}`);
+            db.run(sql`DELETE FROM local_runtime_canvas_documents WHERE session_id = ${sessionId}`);
           },
           { behavior: 'immediate' },
         );
@@ -192,15 +186,13 @@ export class LocalCanvasService implements CanvasService {
           };
           writeDocument(db, document);
           if (operationChangesAssetReferences(operation)) writeAssetReferences(db, document);
-          db.insert(canvasOperations)
-            .values({
-              sessionId: context.sessionId,
-              operationId: operation.operationId,
-              fingerprint,
-              appliedChangeSeq: document.changeSeq,
-              createdAtMs: document.updatedAtMs,
-            })
-            .run();
+          db.run(sql`
+            INSERT INTO local_runtime_canvas_operations
+              (session_id, operation_id, fingerprint, applied_change_seq, created_at_ms)
+            VALUES
+              (${context.sessionId}, ${operation.operationId}, ${fingerprint},
+               ${document.changeSeq}, ${document.updatedAtMs})
+          `);
           return applyResult;
         },
         { behavior: 'immediate' },
@@ -730,11 +722,13 @@ function validateLayout(layout: CanvasLayoutV1): void {
 }
 
 function readDocument(db: AppDb, context: ResolvedCanvasContext): CanvasDocumentV1 | undefined {
-  const row = db
-    .select({ documentJson: canvasDocuments.documentJson })
-    .from(canvasDocuments)
-    .where(eq(canvasDocuments.sessionId, context.sessionId))
-    .get() as StoredCanvasDocumentRow | undefined;
+  const row = db.get<StoredCanvasDocumentRow>(
+    sql`
+      SELECT document_json AS documentJson
+      FROM local_runtime_canvas_documents
+      WHERE session_id = ${context.sessionId}
+    `,
+  );
   return row ? parseDocument(row.documentJson, context) : undefined;
 }
 
@@ -743,16 +737,13 @@ function readOperation(
   sessionId: string,
   operationId: string,
 ): StoredCanvasOperationRow | undefined {
-  return db
-    .select({
-      fingerprint: canvasOperations.fingerprint,
-      appliedChangeSeq: canvasOperations.appliedChangeSeq,
-    })
-    .from(canvasOperations)
-    .where(
-      and(eq(canvasOperations.sessionId, sessionId), eq(canvasOperations.operationId, operationId)),
-    )
-    .get() as StoredCanvasOperationRow | undefined;
+  return db.get<StoredCanvasOperationRow>(
+    sql`
+      SELECT fingerprint AS fingerprint, applied_change_seq AS appliedChangeSeq
+      FROM local_runtime_canvas_operations
+      WHERE session_id = ${sessionId} AND operation_id = ${operationId}
+    `,
+  );
 }
 
 function applyResultFromReceipt(
@@ -790,34 +781,31 @@ function applyResultFromReceipt(
 }
 
 function writeDocument(db: AppDb, document: CanvasDocumentV1): void {
-  db.insert(canvasDocuments)
-    .values({
-      sessionId: document.sessionId,
-      canvasId: document.canvasId,
-      documentJson: JSON.stringify(document),
-      changeSeq: document.changeSeq,
-      updatedAtMs: document.updatedAtMs,
-    })
-    .onConflictDoUpdate({
-      target: canvasDocuments.sessionId,
-      set: {
-        documentJson: JSON.stringify(document),
-        changeSeq: document.changeSeq,
-        updatedAtMs: document.updatedAtMs,
-      },
-    })
-    .run();
+  const documentJson = JSON.stringify(document);
+  db.run(sql`
+    INSERT INTO local_runtime_canvas_documents
+      (session_id, canvas_id, document_json, change_seq, updated_at_ms)
+    VALUES
+      (${document.sessionId}, ${document.canvasId}, ${documentJson},
+       ${document.changeSeq}, ${document.updatedAtMs})
+    ON CONFLICT (session_id) DO UPDATE SET
+      document_json = excluded.document_json,
+      change_seq = excluded.change_seq,
+      updated_at_ms = excluded.updated_at_ms
+  `);
 }
 
 function syncAssetReferencesIfNeeded(db: AppDb, document: CanvasDocumentV1): void {
   const expected = document.nodes.flatMap((node) =>
     node.file.assetId ? [{ nodeId: node.id, assetId: node.file.assetId }] : [],
   );
-  const current = db
-    .select({ nodeId: canvasAssetReferences.nodeId, assetId: canvasAssetReferences.assetId })
-    .from(canvasAssetReferences)
-    .where(eq(canvasAssetReferences.sessionId, document.sessionId))
-    .all();
+  const current = db.all<{ nodeId: string; assetId: string }>(
+    sql`
+      SELECT node_id AS nodeId, asset_id AS assetId
+      FROM local_runtime_canvas_asset_references
+      WHERE session_id = ${document.sessionId}
+    `,
+  );
   if (
     current.length === expected.length &&
     current.every((row) =>
@@ -834,22 +822,26 @@ function syncAssetReferencesIfNeeded(db: AppDb, document: CanvasDocumentV1): voi
 }
 
 function writeAssetReferences(db: AppDb, document: CanvasDocumentV1): void {
-  db.delete(canvasAssetReferences)
-    .where(eq(canvasAssetReferences.sessionId, document.sessionId))
-    .run();
+  db.run(sql`
+    DELETE FROM local_runtime_canvas_asset_references WHERE session_id = ${document.sessionId}
+  `);
   const references = document.nodes.flatMap((node) =>
     node.file.assetId
       ? [
           {
-            sessionId: document.sessionId,
-            nodeId: node.id,
-            assetId: node.file.assetId,
-            createdAtMs: document.updatedAtMs,
+            session_id: document.sessionId,
+            node_id: node.id,
+            asset_id: node.file.assetId,
+            created_at_ms: document.updatedAtMs,
           },
         ]
       : [],
   );
-  if (references.length > 0) db.insert(canvasAssetReferences).values(references).run();
+  if (references.length > 0)
+    db.run(sql`
+      INSERT INTO local_runtime_canvas_asset_references
+      ${sql.insert(references as any)}
+    `);
 }
 
 function emptyDocument(context: ResolvedCanvasContext, updatedAtMs: number): CanvasDocumentV1 {

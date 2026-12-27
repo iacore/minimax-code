@@ -323,8 +323,10 @@ const api = factory(hostCall, hostLog, workerData.filename);
 let userFunction;
 try {
   userFunction = new vm.Script(
-    '(async function (page, assert, console) {\n' + workerData.code + '\n})',
-    { filename: workerData.filename, lineOffset: -1 },
+    // Keep the user code on line 1: Bun's vm.Script ignores lineOffset, so a
+    // leading wrapper newline would shift every reported line by one.
+    '(async function (page, assert, console) {' + workerData.code + '\n})',
+    { filename: workerData.filename },
   ).runInContext(context);
 } catch (error) {
   finish({ ok: false, phase: 'compile', error: describe(error) });

@@ -227,7 +227,7 @@ export class LocalPluginHookPermissionStore {
       });
       return await operation();
     } finally {
-      await release?.().catch(() => undefined);
+      await release?.()?.catch(() => undefined);
     }
   }
 }

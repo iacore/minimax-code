@@ -1,18 +1,10 @@
-import { and, asc, desc, eq, gt, gte, inArray, lt, lte, or, placeholder, sql } from 'drizzle-orm';
-
 import { MsgType } from '@mavis/agent-core/protocol/agent-message';
 import type { AppDb } from '../../../../infra/db/client.js';
+import { sql, type SqlFragment } from '../../../../infra/db/sql.js';
 import {
   runWithWriteLock,
   WriteLockWaitAbortedError,
 } from '../../../../infra/db/write-transaction.js';
-import {
-  legacyMessages,
-  messageRowMigrations,
-  messageRows,
-  sessionAssetIndexState,
-  sessionAssets,
-} from '../../../../infra/db/schema/messages.js';
 import { SESSION_ASSET_INDEX_VERSION } from '../../files/index-policy.js';
 import { replaceMessageAssets } from '../asset-index.js';
 import { decodeDisplayMessage, decodeMessageSource, normalizeDisplayMessage } from './codec.js';
@@ -76,31 +68,32 @@ function rowStats(rows: readonly { readonly dataJson: string }[]): MessageRowSta
   return { rows: rows.length, bytes, maxBytes };
 }
 
+interface MessageRow {
+  readonly id: number;
+  readonly sessionId: string;
+  readonly messageId: string;
+  readonly role: string | null;
+  readonly turnId: string | null;
+  readonly source: string | null;
+  readonly sourceContextJson: string | null;
+  readonly createdAtMs: number;
+  readonly dataJson: string;
+}
+
+const MESSAGE_COLUMNS = sql`id, session_id AS sessionId, msg_id AS messageId, role,
+  turn_id AS turnId, source, source_context_json AS sourceContextJson,
+  created_at_ms AS createdAtMs, data_json AS dataJson`;
+
 function prepareMessageRead(db: AppDb) {
-  return db
-    .select()
-    .from(messageRows)
-    .where(
-      and(
-        eq(messageRows.sessionId, placeholder('sessionId')),
-        eq(messageRows.messageId, placeholder('msgId')),
-      ),
-    )
-    .prepare();
+  return db.prepare<MessageRow>(
+    'SELECT id, session_id AS sessionId, msg_id AS messageId, role, turn_id AS turnId, source, source_context_json AS sourceContextJson, created_at_ms AS createdAtMs, data_json AS dataJson FROM local_runtime_message_rows WHERE session_id = ? AND msg_id = ?',
+  );
 }
 
 function prepareTurnRead(db: AppDb) {
-  return db
-    .select()
-    .from(messageRows)
-    .where(
-      and(
-        eq(messageRows.sessionId, placeholder('sessionId')),
-        eq(messageRows.turnId, placeholder('turnId')),
-      ),
-    )
-    .orderBy(asc(messageRows.id))
-    .prepare();
+  return db.prepare<MessageRow>(
+    'SELECT id, session_id AS sessionId, msg_id AS messageId, role, turn_id AS turnId, source, source_context_json AS sourceContextJson, created_at_ms AS createdAtMs, data_json AS dataJson FROM local_runtime_message_rows WHERE session_id = ? AND turn_id = ? ORDER BY id ASC',
+  );
 }
 
 const messageReads = new WeakMap<AppDb, ReturnType<typeof prepareMessageRead>>();
@@ -126,7 +119,7 @@ class DrizzleMessageRepository implements MessageRepository {
       query = prepareMessageRead(db);
       messageReads.set(db, query);
     }
-    const row = query.get({ sessionId, msgId });
+    const row = query.get(sessionId, msgId);
     return row ? decodeDisplayMessage(row) : undefined;
   }
 
@@ -136,12 +129,12 @@ class DrizzleMessageRepository implements MessageRepository {
     if (missingQueryAnchor(options, anchorId)) return { messages: [], hasMore: false };
     const afterId = this.visibleBoundaryId(sessionId, options.afterMessageId);
     const limit = normalizeLimit(options.limit, 0);
-    const query = this.options.db
-      .select()
-      .from(messageRows)
-      .where(messageListFilter(sessionId, options, anchorId, afterId))
-      .orderBy(desc(messageRows.id));
-    const rows = limit > 0 ? query.limit(limit + 1).all() : query.all();
+    const rows = this.options.db.all<MessageRow>(
+      sql`SELECT ${MESSAGE_COLUMNS} FROM local_runtime_message_rows
+        WHERE ${messageListFilter(sessionId, options, anchorId, afterId)}
+        ORDER BY id DESC
+        ${limit > 0 ? sql`LIMIT ${limit + 1}` : sql.literal('')}`,
+    );
     const hasMore = limit > 0 && rows.length > limit;
     const selected = (hasMore ? rows.slice(0, limit) : rows).reverse();
     return {
@@ -161,18 +154,14 @@ class DrizzleMessageRepository implements MessageRepository {
     const anchorId = afterMsgId ? this.messageRowId(sessionId, afterMsgId) : undefined;
     if (afterMsgId && anchorId === undefined) return { status: 'missing-anchor', messages: [] };
     const visibleAfterId = this.visibleBoundaryId(sessionId, visibleAfterMessageId);
-    const rows = this.options.db
-      .select()
-      .from(messageRows)
-      .where(
-        and(
-          eq(messageRows.sessionId, sessionId),
-          anchorId === undefined ? undefined : gt(messageRows.id, anchorId),
-          visibleAfterId === undefined ? undefined : gt(messageRows.id, visibleAfterId),
-        ),
-      )
-      .orderBy(asc(messageRows.id))
-      .all();
+    const conditions: SqlFragment[] = [sql`session_id = ${sessionId}`];
+    if (anchorId !== undefined) conditions.push(sql`id > ${anchorId}`);
+    if (visibleAfterId !== undefined) conditions.push(sql`id > ${visibleAfterId}`);
+    const rows = this.options.db.all<MessageRow>(
+      sql`SELECT ${MESSAGE_COLUMNS} FROM local_runtime_message_rows
+        WHERE ${sql.and(conditions)}
+        ORDER BY id ASC`,
+    );
     return { status: 'ok', messages: rows.map(decodeDisplayMessage) };
   }
 
@@ -184,7 +173,7 @@ class DrizzleMessageRepository implements MessageRepository {
       query = prepareTurnRead(db);
       turnReads.set(db, query);
     }
-    return query.all({ sessionId, turnId }).map(decodeDisplayMessage);
+    return query.all(sessionId, turnId).map(decodeDisplayMessage);
   }
 
   async listFromTurnStart(
@@ -213,21 +202,18 @@ class DrizzleMessageRepository implements MessageRepository {
   ): Promise<DisplayMessageRecord[]> {
     if (!Number.isFinite(options.limit) || options.limit <= 0) return [];
     this.ensureReady(sessionId);
+    const conditions: SqlFragment[] = [sql`session_id = ${sessionId}`];
+    if (options.role) conditions.push(sql`role = ${options.role}`);
+    if (options.excludePermissionResponses) {
+      conditions.push(sql`instr(data_json, '<permission-response>') = 0`);
+    }
     const rows = this.options.db
-      .select()
-      .from(messageRows)
-      .where(
-        and(
-          eq(messageRows.sessionId, sessionId),
-          options.role ? eq(messageRows.role, options.role) : undefined,
-          options.excludePermissionResponses
-            ? sql`instr(${messageRows.dataJson}, '<permission-response>') = 0`
-            : undefined,
-        ),
+      .all<MessageRow>(
+        sql`SELECT ${MESSAGE_COLUMNS} FROM local_runtime_message_rows
+          WHERE ${sql.and(conditions)}
+          ORDER BY id DESC
+          LIMIT ${normalizeLimit(options.limit, 0)}`,
       )
-      .orderBy(desc(messageRows.id))
-      .limit(normalizeLimit(options.limit, 0))
-      .all()
       .reverse();
     return rows.map(decodeDisplayMessage);
   }
@@ -247,16 +233,10 @@ class DrizzleMessageRepository implements MessageRepository {
         });
         if (rejection) throw new UserMessageCommitAdmissionError(input.sessionId, rejection);
         this.ensureReadyInTransaction(tx, input.sessionId);
-        const existing = tx
-          .select()
-          .from(messageRows)
-          .where(
-            and(
-              eq(messageRows.sessionId, input.sessionId),
-              eq(messageRows.messageId, normalized.msgId),
-            ),
-          )
-          .get();
+        const existing = tx.get<MessageRow>(
+          sql`SELECT ${MESSAGE_COLUMNS} FROM local_runtime_message_rows
+            WHERE session_id = ${input.sessionId} AND msg_id = ${normalized.msgId}`,
+        );
         if (existing) {
           const stored = normalizedFromRow(existing);
           if (!sameUserMessageCommit(stored, normalized)) {
@@ -277,29 +257,17 @@ class DrizzleMessageRepository implements MessageRepository {
           };
         }
         this.write(tx, input.sessionId, normalized, hasMessageProvenance(input));
-        const inserted = tx
-          .select()
-          .from(messageRows)
-          .where(
-            and(
-              eq(messageRows.sessionId, input.sessionId),
-              eq(messageRows.messageId, normalized.msgId),
-            ),
-          )
-          .get();
+        const inserted = tx.get<MessageRow>(
+          sql`SELECT ${MESSAGE_COLUMNS} FROM local_runtime_message_rows
+            WHERE session_id = ${input.sessionId} AND msg_id = ${normalized.msgId}`,
+        );
         if (!inserted) throw new Error('Stable user Message insert did not produce a row');
         const userMessageCount =
-          tx
-            .select({ count: sql<number>`count(*)` })
-            .from(messageRows)
-            .where(
-              and(
-                eq(messageRows.sessionId, input.sessionId),
-                eq(messageRows.role, 'user'),
-                sql`coalesce(json_extract(${messageRows.dataJson}, '$.kind'), '') NOT IN (${INPUT_REJECTED_DISPLAY_KIND}, ${UNDELIVERED_USER_MESSAGE_KIND})`,
-              ),
-            )
-            .get()?.count ?? 0;
+          tx.get<{ count: number }>(
+            sql`SELECT count(*) AS count FROM local_runtime_message_rows
+              WHERE session_id = ${input.sessionId} AND role = 'user'
+                AND coalesce(json_extract(data_json, '$.kind'), '') NOT IN (${INPUT_REJECTED_DISPLAY_KIND}, ${UNDELIVERED_USER_MESSAGE_KIND})`,
+          )?.count ?? 0;
         return {
           created: true,
           firstUserMessageForSession: userMessageCount === 1,
@@ -331,28 +299,16 @@ class DrizzleMessageRepository implements MessageRepository {
         this.ensureReadyInTransaction(tx, input.sessionId);
         let created = false;
         const messages = entries.map(({ message, replaceProvenance }) => {
-          let row = tx
-            .select()
-            .from(messageRows)
-            .where(
-              and(
-                eq(messageRows.sessionId, input.sessionId),
-                eq(messageRows.messageId, message.msgId),
-              ),
-            )
-            .get();
+          let row = tx.get<MessageRow>(
+            sql`SELECT ${MESSAGE_COLUMNS} FROM local_runtime_message_rows
+              WHERE session_id = ${input.sessionId} AND msg_id = ${message.msgId}`,
+          );
           if (!row) {
             this.write(tx, input.sessionId, message, replaceProvenance);
-            row = tx
-              .select()
-              .from(messageRows)
-              .where(
-                and(
-                  eq(messageRows.sessionId, input.sessionId),
-                  eq(messageRows.messageId, message.msgId),
-                ),
-              )
-              .get();
+            row = tx.get<MessageRow>(
+              sql`SELECT ${MESSAGE_COLUMNS} FROM local_runtime_message_rows
+                WHERE session_id = ${input.sessionId} AND msg_id = ${message.msgId}`,
+            );
             if (!row) throw new Error('Rejected input Message insert did not produce a row');
             created = true;
           }
@@ -398,17 +354,12 @@ class DrizzleMessageRepository implements MessageRepository {
   async listUndeliveredMessages(sessionId: string): Promise<readonly DisplayMessageRecord[]> {
     this.ensureReady(sessionId);
     return this.options.db
-      .select()
-      .from(messageRows)
-      .where(
-        and(
-          eq(messageRows.sessionId, sessionId),
-          eq(messageRows.role, 'user'),
-          sql`json_extract(${messageRows.dataJson}, '$.kind') = ${UNDELIVERED_USER_MESSAGE_KIND}`,
-        ),
+      .all<MessageRow>(
+        sql`SELECT ${MESSAGE_COLUMNS} FROM local_runtime_message_rows
+          WHERE session_id = ${sessionId} AND role = 'user'
+            AND json_extract(data_json, '$.kind') = ${UNDELIVERED_USER_MESSAGE_KIND}
+          ORDER BY id ASC`,
       )
-      .orderBy(asc(messageRows.id))
-      .all()
       .map(decodeDisplayMessage);
   }
 
@@ -427,14 +378,14 @@ class DrizzleMessageRepository implements MessageRepository {
       const update = decide(current);
       if (update.kind === 'keep') return { status: 'kept', message: current };
       if (update.kind === 'delete') {
-        tx.delete(messageRows)
-          .where(and(eq(messageRows.sessionId, sessionId), eq(messageRows.messageId, messageId)))
-          .run();
-        tx.delete(sessionAssets)
-          .where(
-            and(eq(sessionAssets.sessionId, sessionId), eq(sessionAssets.messageId, messageId)),
-          )
-          .run();
+        tx.run(
+          sql`DELETE FROM local_runtime_message_rows
+            WHERE session_id = ${sessionId} AND msg_id = ${messageId}`,
+        );
+        tx.run(
+          sql`DELETE FROM local_runtime_session_assets
+            WHERE session_id = ${sessionId} AND msg_id = ${messageId}`,
+        );
         this.writes.deleted(tx, { sessionId, messageIds: [messageId] });
         return { status: 'deleted' };
       }
@@ -452,11 +403,10 @@ class DrizzleMessageRepository implements MessageRepository {
   }
 
   private readRow(db: AppDb, sessionId: string, messageId: string) {
-    return db
-      .select()
-      .from(messageRows)
-      .where(and(eq(messageRows.sessionId, sessionId), eq(messageRows.messageId, messageId)))
-      .get();
+    return db.get<MessageRow>(
+      sql`SELECT ${MESSAGE_COLUMNS} FROM local_runtime_message_rows
+        WHERE session_id = ${sessionId} AND msg_id = ${messageId}`,
+    );
   }
 
   async upsert(
@@ -537,41 +487,29 @@ class DrizzleMessageRepository implements MessageRepository {
         if (!input.fromMessageId.startsWith('msg-user-v1-')) {
           throw new Error(`Rewind target must be a committed user message: ${input.fromMessageId}`);
         }
-        const target = tx
-          .select({ id: messageRows.id, messageId: messageRows.messageId, role: messageRows.role })
-          .from(messageRows)
-          .where(
-            and(
-              eq(messageRows.sessionId, input.sessionId),
-              eq(messageRows.messageId, input.fromMessageId),
-            ),
-          )
-          .get();
+        const target = tx.get<{ id: number; messageId: string; role: string | null }>(
+          sql`SELECT id, msg_id AS messageId, role FROM local_runtime_message_rows
+            WHERE session_id = ${input.sessionId} AND msg_id = ${input.fromMessageId}`,
+        );
         if (!target || target.role !== 'user') {
           if (input.expectedDeletedMessageIds?.includes(input.fromMessageId)) {
-            const remaining = tx
-              .select({ messageId: messageRows.messageId })
-              .from(messageRows)
-              .where(
-                and(
-                  eq(messageRows.sessionId, input.sessionId),
-                  inArray(messageRows.messageId, [...input.expectedDeletedMessageIds]),
-                ),
-              )
-              .limit(1)
-              .get();
+            const remaining = tx.get<{ messageId: string }>(
+              sql`SELECT msg_id AS messageId FROM local_runtime_message_rows
+                WHERE session_id = ${input.sessionId}
+                  AND ${sql.in('msg_id', [...input.expectedDeletedMessageIds])}
+                LIMIT 1`,
+            );
             if (!remaining) return { deletedMessageIds: input.expectedDeletedMessageIds };
           }
           throw new Error(
             `Rewind target user message not found: ${input.sessionId}/${input.fromMessageId}`,
           );
         }
-        const deletedRows = tx
-          .select({ messageId: messageRows.messageId })
-          .from(messageRows)
-          .where(and(eq(messageRows.sessionId, input.sessionId), gte(messageRows.id, target.id)))
-          .orderBy(asc(messageRows.id))
-          .all();
+        const deletedRows = tx.all<{ messageId: string }>(
+          sql`SELECT msg_id AS messageId FROM local_runtime_message_rows
+            WHERE session_id = ${input.sessionId} AND id >= ${target.id}
+            ORDER BY id ASC`,
+        );
         const deletedMessageIds = deletedRows.map(({ messageId }) => messageId);
         if (
           input.expectedDeletedMessageIds &&
@@ -584,17 +522,14 @@ class DrizzleMessageRepository implements MessageRepository {
             `Display Rewind suffix changed: ${input.sessionId}/${input.fromMessageId}`,
           );
         }
-        tx.delete(messageRows)
-          .where(and(eq(messageRows.sessionId, input.sessionId), gte(messageRows.id, target.id)))
-          .run();
-        tx.delete(sessionAssets)
-          .where(
-            and(
-              eq(sessionAssets.sessionId, input.sessionId),
-              inArray(sessionAssets.messageId, deletedMessageIds),
-            ),
-          )
-          .run();
+        tx.run(
+          sql`DELETE FROM local_runtime_message_rows
+            WHERE session_id = ${input.sessionId} AND id >= ${target.id}`,
+        );
+        tx.run(
+          sql`DELETE FROM local_runtime_session_assets
+            WHERE session_id = ${input.sessionId} AND ${sql.in('msg_id', deletedMessageIds)}`,
+        );
         this.writes.deleted(tx, { sessionId: input.sessionId, messageIds: deletedMessageIds });
         this.markSessionAssetIndexCurrent(tx, input.sessionId);
         return { deletedMessageIds };
@@ -610,71 +545,50 @@ class DrizzleMessageRepository implements MessageRepository {
         ? this.messageRowId(input.sessionId, input.afterMessageId, tx)
         : undefined;
       if (anchorId !== undefined) {
-        tx.select({ messageId: messageRows.messageId })
-          .from(messageRows)
-          .where(and(eq(messageRows.sessionId, input.sessionId), gt(messageRows.id, anchorId)))
-          .all()
-          .forEach(({ messageId }) => ids.add(messageId));
+        tx.all<{ messageId: string }>(
+          sql`SELECT msg_id AS messageId FROM local_runtime_message_rows
+            WHERE session_id = ${input.sessionId} AND id > ${anchorId}`,
+        ).forEach(({ messageId }) => ids.add(messageId));
       }
       if (ids.size === 0) return;
-      tx.delete(messageRows)
-        .where(
-          and(eq(messageRows.sessionId, input.sessionId), inArray(messageRows.messageId, [...ids])),
-        )
-        .run();
-      tx.delete(sessionAssets)
-        .where(
-          and(
-            eq(sessionAssets.sessionId, input.sessionId),
-            inArray(sessionAssets.messageId, [...ids]),
-          ),
-        )
-        .run();
+      tx.run(
+        sql`DELETE FROM local_runtime_message_rows
+          WHERE session_id = ${input.sessionId} AND ${sql.in('msg_id', [...ids])}`,
+      );
+      tx.run(
+        sql`DELETE FROM local_runtime_session_assets
+          WHERE session_id = ${input.sessionId} AND ${sql.in('msg_id', [...ids])}`,
+      );
       this.writes.deleted(tx, { sessionId: input.sessionId, messageIds: [...ids] });
     });
   }
 
   async resolveTurnSource(sessionId: string, turnId: string) {
     this.ensureReady(sessionId);
-    const row = this.options.db
-      .select()
-      .from(messageRows)
-      .where(
-        and(
-          eq(messageRows.sessionId, sessionId),
-          eq(messageRows.turnId, turnId),
-          eq(messageRows.role, 'user'),
-        ),
-      )
-      .orderBy(asc(messageRows.id))
-      .limit(1)
-      .get();
+    const row = this.options.db.get<MessageRow>(
+      sql`SELECT ${MESSAGE_COLUMNS} FROM local_runtime_message_rows
+        WHERE session_id = ${sessionId} AND turn_id = ${turnId} AND role = 'user'
+        ORDER BY id ASC LIMIT 1`,
+    );
     return row ? decodeMessageSource(row) : undefined;
   }
 
   async resolveLatestUserSource(sessionId: string, filter: LatestUserSourceFilter) {
     this.ensureReady(sessionId);
-    const matches = [
-      ...(filter.sources.length > 0 ? [inArray(messageRows.source, [...filter.sources])] : []),
+    const matches: SqlFragment[] = [
+      ...(filter.sources.length > 0 ? [sql.in('source', [...filter.sources])] : []),
       ...(filter.sourcePrefixes ?? []).map(
-        (prefix) => sql`substr(${messageRows.source}, 1, ${prefix.length}) = ${prefix}`,
+        (prefix) => sql`substr(source, 1, ${prefix.length}) = ${prefix}`,
       ),
     ];
     if (matches.length === 0) return undefined;
-    const row = this.options.db
-      .select()
-      .from(messageRows)
-      .where(
-        and(
-          eq(messageRows.sessionId, sessionId),
-          eq(messageRows.role, 'user'),
-          sql`coalesce(json_extract(${messageRows.dataJson}, '$.kind'), '') NOT IN (${INPUT_REJECTED_DISPLAY_KIND}, ${UNDELIVERED_USER_MESSAGE_KIND})`,
-          or(...matches),
-        ),
-      )
-      .orderBy(desc(messageRows.id))
-      .limit(1)
-      .get();
+    const row = this.options.db.get<MessageRow>(
+      sql`SELECT ${MESSAGE_COLUMNS} FROM local_runtime_message_rows
+        WHERE session_id = ${sessionId} AND role = 'user'
+          AND coalesce(json_extract(data_json, '$.kind'), '') NOT IN (${INPUT_REJECTED_DISPLAY_KIND}, ${UNDELIVERED_USER_MESSAGE_KIND})
+          AND ${sql.or(matches)}
+        ORDER BY id DESC LIMIT 1`,
+    );
     return row ? decodeMessageSource(row) : undefined;
   }
 
@@ -684,33 +598,27 @@ class DrizzleMessageRepository implements MessageRepository {
   ): Promise<DisplayMessageRecord | undefined> {
     this.ensureReady(sessionId);
     const afterId = this.visibleBoundaryId(sessionId, options.afterMessageId);
-    const row = this.options.db
-      .select()
-      .from(messageRows)
-      .where(
-        and(
-          eq(messageRows.sessionId, sessionId),
-          eq(messageRows.role, 'user'),
-          sql`coalesce(json_extract(${messageRows.dataJson}, '$.kind'), '') NOT IN (${INPUT_REJECTED_DISPLAY_KIND}, ${UNDELIVERED_USER_MESSAGE_KIND})`,
-          afterId === undefined ? undefined : gt(messageRows.id, afterId),
-        ),
-      )
-      .orderBy(asc(messageRows.id))
-      .limit(1)
-      .get();
+    const conditions: SqlFragment[] = [
+      sql`session_id = ${sessionId}`,
+      sql`role = 'user'`,
+      sql`coalesce(json_extract(data_json, '$.kind'), '') NOT IN (${INPUT_REJECTED_DISPLAY_KIND}, ${UNDELIVERED_USER_MESSAGE_KIND})`,
+    ];
+    if (afterId !== undefined) conditions.push(sql`id > ${afterId}`);
+    const row = this.options.db.get<MessageRow>(
+      sql`SELECT ${MESSAGE_COLUMNS} FROM local_runtime_message_rows
+        WHERE ${sql.and(conditions)}
+        ORDER BY id ASC LIMIT 1`,
+    );
     return row ? decodeDisplayMessage(row) : undefined;
   }
 
   async latestDisplayRowId(sessionId: string): Promise<number> {
     this.ensureReady(sessionId);
     return (
-      this.options.db
-        .select({ id: messageRows.id })
-        .from(messageRows)
-        .where(eq(messageRows.sessionId, sessionId))
-        .orderBy(desc(messageRows.id))
-        .limit(1)
-        .get()?.id ?? 0
+      this.options.db.get<{ id: number }>(
+        sql`SELECT id FROM local_runtime_message_rows
+          WHERE session_id = ${sessionId} ORDER BY id DESC LIMIT 1`,
+      )?.id ?? 0
     );
   }
 
@@ -741,52 +649,38 @@ class DrizzleMessageRepository implements MessageRepository {
     input: { sourceSessionId: string; targetSessionId: string; throughMessageId: string },
   ): void {
     this.ensureReadyInTransaction(db, input.sourceSessionId);
-    const anchor = db
-      .select({ id: messageRows.id })
-      .from(messageRows)
-      .where(
-        and(
-          eq(messageRows.sessionId, input.sourceSessionId),
-          eq(messageRows.messageId, input.throughMessageId),
-        ),
-      )
-      .get();
+    const anchor = db.get<{ id: number }>(
+      sql`SELECT id FROM local_runtime_message_rows
+        WHERE session_id = ${input.sourceSessionId} AND msg_id = ${input.throughMessageId}`,
+    );
     if (!anchor)
       throw new Error(
         `Prefix anchor not found: ${input.sourceSessionId}/${input.throughMessageId}`,
       );
     const rows = db
-      .select()
-      .from(messageRows)
-      .where(and(eq(messageRows.sessionId, input.sourceSessionId), lte(messageRows.id, anchor.id)))
-      .orderBy(asc(messageRows.id))
-      .all()
+      .all<MessageRow>(
+        sql`SELECT ${MESSAGE_COLUMNS} FROM local_runtime_message_rows
+          WHERE session_id = ${input.sourceSessionId} AND id <= ${anchor.id}
+          ORDER BY id ASC`,
+      )
       .filter((row) => !isForkOriginMessage(decodeDisplayMessage(row)));
     for (const row of rows) {
       const message = normalizedFromRow(row);
-      db.insert(messageRows)
-        .values({
-          sessionId: input.targetSessionId,
-          messageId: message.msgId,
-          role: message.role,
-          turnId: message.turnId,
-          source: message.source,
-          sourceContextJson: message.sourceContextJson,
-          createdAtMs: message.createdAtMs,
-          dataJson: message.dataJson,
-        })
-        .onConflictDoUpdate({
-          target: [messageRows.sessionId, messageRows.messageId],
-          set: {
-            role: message.role,
-            turnId: message.turnId,
-            source: message.source,
-            sourceContextJson: message.sourceContextJson,
-            createdAtMs: message.createdAtMs,
-            dataJson: message.dataJson,
-          },
-        })
-        .run();
+      db.run(
+        sql`INSERT INTO local_runtime_message_rows
+          (session_id, msg_id, role, turn_id, source, source_context_json, created_at_ms, data_json)
+          VALUES (
+            ${input.targetSessionId}, ${message.msgId}, ${message.role}, ${message.turnId},
+            ${message.source}, ${message.sourceContextJson}, ${message.createdAtMs}, ${message.dataJson}
+          )
+          ON CONFLICT (session_id, msg_id) DO UPDATE SET
+            role = excluded.role,
+            turn_id = excluded.turn_id,
+            source = excluded.source,
+            source_context_json = excluded.source_context_json,
+            created_at_ms = excluded.created_at_ms,
+            data_json = excluded.data_json`,
+      );
       if (this.options.sourceProjectionEnabled !== false) {
         syncMessageSourceProjection(db, input.targetSessionId, message, this.nowMs());
       }
@@ -828,25 +722,26 @@ class DrizzleMessageRepository implements MessageRepository {
   async deleteSessionData(sessionId: string): Promise<void> {
     this.options.db.transaction(
       (tx) => {
-        tx.delete(sessionAssets).where(eq(sessionAssets.sessionId, sessionId)).run();
-        tx.delete(sessionAssetIndexState)
-          .where(eq(sessionAssetIndexState.sessionId, sessionId))
-          .run();
-        tx.delete(messageRows).where(eq(messageRows.sessionId, sessionId)).run();
-        tx.delete(messageRowMigrations).where(eq(messageRowMigrations.sessionId, sessionId)).run();
+        tx.run(sql`DELETE FROM local_runtime_session_assets WHERE session_id = ${sessionId}`);
+        tx.run(
+          sql`DELETE FROM local_runtime_session_asset_index_state WHERE session_id = ${sessionId}`,
+        );
+        tx.run(sql`DELETE FROM local_runtime_message_rows WHERE session_id = ${sessionId}`);
+        tx.run(
+          sql`DELETE FROM local_runtime_message_row_migrations WHERE session_id = ${sessionId}`,
+        );
         this.writes.deleted(tx, { sessionId, sessionDataDeleted: true });
-        const legacy = tx
-          .select({ piHistoryJson: legacyMessages.piHistoryJson })
-          .from(legacyMessages)
-          .where(eq(legacyMessages.sessionId, sessionId))
-          .get();
+        const legacy = tx.get<{ piHistoryJson: string }>(
+          sql`SELECT pi_history_json AS piHistoryJson
+            FROM local_runtime_messages WHERE session_id = ${sessionId}`,
+        );
         if (legacy?.piHistoryJson === '[]') {
-          tx.delete(legacyMessages).where(eq(legacyMessages.sessionId, sessionId)).run();
+          tx.run(sql`DELETE FROM local_runtime_messages WHERE session_id = ${sessionId}`);
         } else if (legacy) {
-          tx.update(legacyMessages)
-            .set({ displayMessagesJson: '[]' })
-            .where(eq(legacyMessages.sessionId, sessionId))
-            .run();
+          tx.run(
+            sql`UPDATE local_runtime_messages SET display_messages_json = '[]'
+              WHERE session_id = ${sessionId}`,
+          );
         }
       },
       { behavior: 'immediate' },
@@ -854,11 +749,10 @@ class DrizzleMessageRepository implements MessageRepository {
   }
 
   private ensureReady(sessionId: string): void {
-    const marker = this.options.db
-      .select({ sessionId: messageRowMigrations.sessionId })
-      .from(messageRowMigrations)
-      .where(eq(messageRowMigrations.sessionId, sessionId))
-      .get();
+    const marker = this.options.db.get<{ sessionId: string }>(
+      sql`SELECT session_id AS sessionId FROM local_runtime_message_row_migrations
+        WHERE session_id = ${sessionId}`,
+    );
     if (marker) return;
     this.mutationTransaction(sessionId, () => undefined);
   }
@@ -888,41 +782,28 @@ class DrizzleMessageRepository implements MessageRepository {
   ): void {
     const existing = replaceProvenance
       ? undefined
-      : db
-          .select({
-            source: messageRows.source,
-            sourceContextJson: messageRows.sourceContextJson,
-          })
-          .from(messageRows)
-          .where(
-            and(eq(messageRows.sessionId, sessionId), eq(messageRows.messageId, message.msgId)),
-          )
-          .get();
+      : db.get<{ source: string | null; sourceContextJson: string | null }>(
+          sql`SELECT source, source_context_json AS sourceContextJson
+            FROM local_runtime_message_rows
+            WHERE session_id = ${sessionId} AND msg_id = ${message.msgId}`,
+        );
     const source = existing?.source ?? message.source;
     const sourceContextJson = existing?.sourceContextJson ?? message.sourceContextJson;
-    db.insert(messageRows)
-      .values({
-        sessionId,
-        messageId: message.msgId,
-        role: message.role,
-        turnId: message.turnId,
-        source,
-        sourceContextJson,
-        createdAtMs: message.createdAtMs,
-        dataJson: message.dataJson,
-      })
-      .onConflictDoUpdate({
-        target: [messageRows.sessionId, messageRows.messageId],
-        set: {
-          role: message.role,
-          turnId: message.turnId,
-          source,
-          sourceContextJson,
-          createdAtMs: message.createdAtMs,
-          dataJson: message.dataJson,
-        },
-      })
-      .run();
+    db.run(
+      sql`INSERT INTO local_runtime_message_rows
+        (session_id, msg_id, role, turn_id, source, source_context_json, created_at_ms, data_json)
+        VALUES (
+          ${sessionId}, ${message.msgId}, ${message.role}, ${message.turnId},
+          ${source}, ${sourceContextJson}, ${message.createdAtMs}, ${message.dataJson}
+        )
+        ON CONFLICT (session_id, msg_id) DO UPDATE SET
+          role = excluded.role,
+          turn_id = excluded.turn_id,
+          source = excluded.source,
+          source_context_json = excluded.source_context_json,
+          created_at_ms = excluded.created_at_ms,
+          data_json = excluded.data_json`,
+    );
     if (this.options.sourceProjectionEnabled !== false) {
       syncMessageSourceProjection(db, sessionId, message, this.nowMs());
     }
@@ -947,11 +828,11 @@ class DrizzleMessageRepository implements MessageRepository {
   ): void {
     this.mutationTransaction(sessionId, (tx) => {
       if (replaceExisting) {
-        tx.delete(messageRows).where(eq(messageRows.sessionId, sessionId)).run();
-        tx.delete(sessionAssets).where(eq(sessionAssets.sessionId, sessionId)).run();
-        tx.delete(sessionAssetIndexState)
-          .where(eq(sessionAssetIndexState.sessionId, sessionId))
-          .run();
+        tx.run(sql`DELETE FROM local_runtime_message_rows WHERE session_id = ${sessionId}`);
+        tx.run(sql`DELETE FROM local_runtime_session_assets WHERE session_id = ${sessionId}`);
+        tx.run(
+          sql`DELETE FROM local_runtime_session_asset_index_state WHERE session_id = ${sessionId}`,
+        );
         this.writes.deleted(tx, { sessionId });
       }
       messages.forEach((message) => this.write(tx, sessionId, message));
@@ -960,13 +841,10 @@ class DrizzleMessageRepository implements MessageRepository {
   }
   private markSessionAssetIndexCurrent(db: AppDb, sessionId: string): void {
     const latestRowId =
-      db
-        .select({ id: messageRows.id })
-        .from(messageRows)
-        .where(eq(messageRows.sessionId, sessionId))
-        .orderBy(desc(messageRows.id))
-        .limit(1)
-        .get()?.id ?? 0;
+      db.get<{ id: number }>(
+        sql`SELECT id FROM local_runtime_message_rows
+          WHERE session_id = ${sessionId} ORDER BY id DESC LIMIT 1`,
+      )?.id ?? 0;
     const state = {
       sessionId,
       indexVersion: SESSION_ASSET_INDEX_VERSION,
@@ -975,10 +853,20 @@ class DrizzleMessageRepository implements MessageRepository {
       status: 'ready',
       errorJson: null,
     };
-    db.insert(sessionAssetIndexState)
-      .values(state)
-      .onConflictDoUpdate({ target: sessionAssetIndexState.sessionId, set: state })
-      .run();
+    db.run(
+      sql`INSERT INTO local_runtime_session_asset_index_state
+        (session_id, index_version, indexed_through_message_row_id, indexed_at_ms, status, error_json)
+        VALUES (
+          ${state.sessionId}, ${state.indexVersion}, ${state.indexedThroughMessageRowId},
+          ${state.indexedAtMs}, ${state.status}, ${state.errorJson}
+        )
+        ON CONFLICT (session_id) DO UPDATE SET
+          index_version = excluded.index_version,
+          indexed_through_message_row_id = excluded.indexed_through_message_row_id,
+          indexed_at_ms = excluded.indexed_at_ms,
+          status = excluded.status,
+          error_json = excluded.error_json`,
+    );
   }
   private visibleBoundaryId(sessionId: string, messageId?: string): number | undefined {
     if (!messageId) return undefined;
@@ -992,15 +880,14 @@ class DrizzleMessageRepository implements MessageRepository {
     messageId: string,
     db: AppDb = this.options.db,
   ): number | undefined {
-    return db
-      .select({ id: messageRows.id })
-      .from(messageRows)
-      .where(and(eq(messageRows.sessionId, sessionId), eq(messageRows.messageId, messageId)))
-      .get()?.id;
+    return db.get<{ id: number }>(
+      sql`SELECT id FROM local_runtime_message_rows
+        WHERE session_id = ${sessionId} AND msg_id = ${messageId}`,
+    )?.id;
   }
 }
 
-function normalizedFromRow(row: typeof messageRows.$inferSelect): NormalizedDisplayMessage {
+function normalizedFromRow(row: MessageRow): NormalizedDisplayMessage {
   return {
     msgId: row.messageId,
     role: row.role,
@@ -1124,15 +1011,16 @@ function messageListFilter(
   options: ListMessagesOptions,
   anchorId: number | undefined,
   afterId: number | undefined,
-) {
-  return and(
-    eq(messageRows.sessionId, sessionId),
-    options.role ? eq(messageRows.role, options.role) : undefined,
-    queryRootFilter(options.queryRootKey),
-    anchorId === undefined ? undefined : lt(messageRows.id, anchorId),
-    systemEventFilter(options.systemEventsOnly),
-    afterId === undefined ? undefined : gt(messageRows.id, afterId),
-  );
+): SqlFragment {
+  const conditions: SqlFragment[] = [sql`session_id = ${sessionId}`];
+  if (options.role) conditions.push(sql`role = ${options.role}`);
+  const rootFilter = queryRootFilter(options.queryRootKey);
+  if (rootFilter) conditions.push(rootFilter);
+  if (anchorId !== undefined) conditions.push(sql`id < ${anchorId}`);
+  const eventFilter = systemEventFilter(options.systemEventsOnly);
+  if (eventFilter) conditions.push(eventFilter);
+  if (afterId !== undefined) conditions.push(sql`id > ${afterId}`);
+  return sql.and(conditions);
 }
 
 function missingQueryAnchor(options: ListMessagesOptions, anchorId: number | undefined) {
@@ -1141,25 +1029,21 @@ function missingQueryAnchor(options: ListMessagesOptions, anchorId: number | und
   );
 }
 
-function queryRootFilter(queryRootKey: string | undefined) {
+function queryRootFilter(queryRootKey: string | undefined): SqlFragment | undefined {
   if (queryRootKey === undefined) return undefined;
-  const queryKey = sql<string>`json_extract(${messageRows.dataJson}, '$.query_key')`;
+  const queryKey = sql`json_extract(data_json, '$.query_key')`;
   const steeringPrefix = `${queryRootKey}:s:`;
-  return or(
-    eq(queryKey, queryRootKey),
-    eq(sql<string>`substr(${queryKey}, 1, ${steeringPrefix.length})`, steeringPrefix),
-  );
+  return sql`(${queryKey} = ${queryRootKey} OR substr(${queryKey}, 1, ${steeringPrefix.length}) = ${steeringPrefix})`;
 }
 
-function systemEventFilter(systemEventsOnly: boolean | undefined) {
+function systemEventFilter(systemEventsOnly: boolean | undefined): SqlFragment | undefined {
+  if (!systemEventsOnly) return undefined;
   // Some older sessions stored the event JSON as ordinary message content.
-  const content = sql`coalesce(json_extract(${messageRows.dataJson}, '$.msgContent'),
-    json_extract(${messageRows.dataJson}, '$.msg_content'))`;
-  return systemEventsOnly
-    ? sql`(coalesce(json_extract(${messageRows.dataJson}, '$.msgType'),
-                json_extract(${messageRows.dataJson}, '$.msg_type'),
-                json_extract(${messageRows.dataJson}, '$.messageType'),
-                json_extract(${messageRows.dataJson}, '$.message_type')) = ${MsgType.SystemEvent}
-                or (case when json_valid(${content}) then json_type(${content}, '$.eventType') end) = 'text')`
-    : undefined;
+  const content = sql`coalesce(json_extract(data_json, '$.msgContent'),
+    json_extract(data_json, '$.msg_content'))`;
+  return sql`(coalesce(json_extract(data_json, '$.msgType'),
+              json_extract(data_json, '$.msg_type'),
+              json_extract(data_json, '$.messageType'),
+              json_extract(data_json, '$.message_type')) = ${MsgType.SystemEvent}
+              or (case when json_valid(${content}) then json_type(${content}, '$.eventType') end) = 'text')`;
 }

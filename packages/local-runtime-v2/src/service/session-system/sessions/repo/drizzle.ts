@@ -1,31 +1,7 @@
 import { listInternalDefaultRootIds } from '../../shared/internal-default-roots.js';
-import {
-  and,
-  asc,
-  count,
-  desc,
-  eq,
-  gt,
-  inArray,
-  isNotNull,
-  isNull,
-  lt,
-  lte,
-  ne,
-  notInArray,
-  or,
-  placeholder,
-  sql,
-  type SQL,
-} from 'drizzle-orm';
 
 import type { AppDb } from '../../../../infra/db/client.js';
-import {
-  sessionAgentDefinitions,
-  taskSessionBindings,
-  sessionAgentState,
-  sessions,
-} from '../../../../infra/db/schema/sessions.js';
+import { sql, type SqlFragment } from '../../../../infra/db/sql.js';
 import {
   assertSessionModelSnapshot,
   normalizeSessionModelUpdate,
@@ -37,6 +13,7 @@ import {
   agentTurnTerminal,
   assertAgentStateMutation,
   decideAgentState,
+  type AgentStateRow,
 } from './agent-state.js';
 import {
   decodeSessionRow,
@@ -109,8 +86,6 @@ import {
   decodeCreationCursor,
   decodeRecencyCursor,
   normalizePageLimit,
-  recencyCursorPredicate,
-  recencyOrder,
   sessionCreationPageFromRows,
   sessionPageFromRows,
   sortByRecency,
@@ -125,7 +100,6 @@ import {
   writeSessionSearchDocument,
 } from './search.js';
 import { recordFromCreate } from './drizzle/record-create.js';
-import { projects } from '../../../../infra/db/schema/projects.js';
 import { eligible } from '../../projects/sidebar/predicate.js';
 import { latestProjectId, relistReturningProject } from './drizzle/project-relist.js';
 import {
@@ -148,12 +122,57 @@ const DEFAULT_TREE_FILTER: SessionChildrenOptions = {
   excludeInternalTreeSessions: true,
 };
 
+const SESSION_COLUMN_ENTRIES: ReadonlyArray<readonly [string, string]> = [
+  ['session_id', 'sessionId'],
+  ['record_json', 'recordJson'],
+  ['updated_at_ms', 'updatedAtMs'],
+  ['columnar_version', 'columnarVersion'],
+  ['agent_name', 'agentName'],
+  ['runtime', 'runtime'],
+  ['session_type', 'sessionType'],
+  ['status', 'status'],
+  ['archived', 'archived'],
+  ['visibility', 'visibility'],
+  ['session_kind', 'sessionKind'],
+  ['purpose', 'purpose'],
+  ['purpose_kind', 'purposeKind'],
+  ['origin_cron_id', 'originCronId'],
+  ['parent_session_id', 'parentSessionId'],
+  ['workspace_dir', 'workspaceDir'],
+  ['project_workspace_dir', 'projectWorkspaceDir'],
+  ['is_default_workspace', 'isDefaultWorkspace'],
+  ['title', 'title'],
+  ['created_at_ms', 'createdAtMs'],
+  ['error_message', 'errorMessage'],
+  ['error_code', 'errorCode'],
+  ['extra_data_json', 'extraDataJson'],
+  ['project_id', 'projectId'],
+  ['history_relative_dir', 'historyRelativeDir'],
+];
+
+function sessionColumnList(prefix = ''): string {
+  return SESSION_COLUMN_ENTRIES.map(
+    ([column, alias]) => `${prefix}${column} AS ${alias}`,
+  ).join(', ');
+}
+
+const SESSION_COLUMNS = sql.unsafe(sessionColumnList());
+const SESSION_COLUMNS_JOINED = sql.unsafe(sessionColumnList('local_runtime_sessions.'));
+const RECENCY_ORDER = sql`updated_at_ms DESC, created_at_ms DESC, session_id ASC`;
+const AGENT_STATE_COLUMNS = sql`session_id AS sessionId, turn_id AS turnId,
+  turn_sequence AS turnSequence, runtime_seq AS runtimeSeq, event_id AS eventId,
+  terminal_outcome AS terminalOutcome, updated_at_ms AS updatedAtMs`;
+
+function whereClause(clauses: ReadonlyArray<SqlFragment | undefined>): SqlFragment {
+  const active = clauses.filter((clause): clause is SqlFragment => clause !== undefined);
+  return active.length > 0 ? sql.and(active) : sql`1=1`;
+}
+
 function prepareSessionRead(db: AppDb) {
-  return db
-    .select()
-    .from(sessions)
-    .where(and(eq(sessions.sessionId, placeholder('sessionId')), eq(sessions.columnarVersion, 3)))
-    .prepare();
+  return db.prepare<SessionStorageRow>(
+    `SELECT ${sessionColumnList()} FROM local_runtime_sessions
+      WHERE session_id = ? AND columnar_version = 3`,
+  );
 }
 
 const sessionReads = new WeakMap<AppDb, ReturnType<typeof prepareSessionRead>>();
@@ -163,11 +182,10 @@ const sessionReads = new WeakMap<AppDb, ReturnType<typeof prepareSessionRead>>()
  * when the Session is missing. The Agent is fixed when the Session is created.
  */
 export function readSessionAgentName(db: AppDb, sessionId: string): string | null {
-  const row = db
-    .select({ agentName: sessions.agentName })
-    .from(sessions)
-    .where(and(eq(sessions.sessionId, sessionId), eq(sessions.columnarVersion, 3)))
-    .get();
+  const row = db.get<{ agentName: string | null }>(
+    sql`SELECT agent_name AS agentName FROM local_runtime_sessions
+      WHERE session_id = ${sessionId} AND columnar_version = 3`,
+  );
   return row ? (row.agentName ?? '') : null;
 }
 
@@ -189,17 +207,16 @@ class DrizzleSessionRepository implements SessionRepository {
       query = prepareSessionRead(db);
       sessionReads.set(db, query);
     }
-    const row = query.get({ sessionId });
+    const row = query.get(sessionId);
     return row ? decodeSessionRow(row) : undefined;
   }
 
   async getMany(sessionIds: readonly string[]): Promise<Array<SessionRecord | undefined>> {
     if (sessionIds.length === 0) return [];
-    const rows = this.options.db
-      .select()
-      .from(sessions)
-      .where(and(inArray(sessions.sessionId, [...sessionIds]), eq(sessions.columnarVersion, 3)))
-      .all();
+    const rows = this.options.db.all<SessionStorageRow>(
+      sql`SELECT ${SESSION_COLUMNS} FROM local_runtime_sessions
+        WHERE session_id IN ${sql.in([...sessionIds])} AND columnar_version = 3`,
+    );
     const byId = new Map(rows.map((row) => [row.sessionId, decodeSessionRow(row)]));
     return sessionIds.map((sessionId) => byId.get(sessionId));
   }
@@ -226,50 +243,58 @@ class DrizzleSessionRepository implements SessionRepository {
         (tx) => {
           // Rows this insert creates rank by creation time; older ones may come back to the list.
           const lastProjectId = latestProjectId(tx);
-          tx.insert(sessions)
-            .values(encodeSessionRow(record, { projectId: input.projectId }))
-            .run();
+          insertSessionRow(tx, encodeSessionRow(record, { projectId: input.projectId }));
           if (definition) {
-            tx.insert(sessionAgentDefinitions)
-              .values({ sessionId: record.sessionId, definitionJson: definition.definitionJson })
-              .run();
+            tx.run(
+              sql`INSERT INTO local_runtime_session_agent_definitions (session_id, definition_json)
+                VALUES (${record.sessionId}, ${definition.definitionJson})`,
+            );
           }
           if (taskBinding) {
-            tx.insert(taskSessionBindings)
-              .values({ sessionId: record.sessionId, definitionJson: taskBinding.definitionJson })
-              .run();
+            tx.run(
+              sql`INSERT INTO local_runtime_task_session_bindings (session_id, definition_json)
+                VALUES (${record.sessionId}, ${taskBinding.definitionJson})`,
+            );
           }
           writeSessionSearchDocument(tx, record);
-          const project = tx
-            .select({
-              project: {
-                projectId: projects.projectId,
-                extraDataJson: projects.extraDataJson,
-                updatedAtMs: projects.updatedAtMs,
-              },
-            })
-            .from(projects)
-            .innerJoin(sessions, eq(sessions.projectId, projects.projectId))
-            .where(and(eq(sessions.sessionId, record.sessionId), eq(projects.hidden, 1)))
-            .get()?.project;
+          const project = tx.get<{
+            projectId: number;
+            extraDataJson: string;
+            updatedAtMs: number;
+          }>(
+            sql`SELECT local_runtime_projects.project_id AS projectId,
+                local_runtime_projects.extra_data_json AS extraDataJson,
+                local_runtime_projects.updated_at_ms AS updatedAtMs
+              FROM local_runtime_projects
+              INNER JOIN local_runtime_sessions
+                ON local_runtime_sessions.project_id = local_runtime_projects.project_id
+              WHERE local_runtime_sessions.session_id = ${record.sessionId}
+                AND local_runtime_projects.hidden = 1`,
+          );
           if (project) {
             // Older removals predate the boundary field. Preserve their hidden
             // history before restoring the project for a newly created session.
             if (!JSON.parse(project.extraDataJson).sidebarRemoval) {
               recordProjectRemoval(tx, project, project.updatedAtMs, record.sessionId);
             }
-            const visible = tx
-              .select({ id: sessions.sessionId })
-              .from(sessions)
-              .innerJoin(projects, eq(sessions.projectId, projects.projectId))
-              .where(and(eq(sessions.sessionId, record.sessionId), eligible(true)))
-              .get();
+            const visible = tx.get<{ id: string }>(
+              sql`SELECT local_runtime_sessions.session_id AS id
+                FROM local_runtime_sessions
+                INNER JOIN local_runtime_projects
+                  ON local_runtime_sessions.project_id = local_runtime_projects.project_id
+                WHERE local_runtime_sessions.session_id = ${record.sessionId}
+                  AND ${eligible(true)}`,
+            );
             // The removed project comes back with this task and is listed first.
-            if (visible)
-              tx.update(projects)
-                .set({ ...listedFirstValues(tx, nowMs, { unhide: true }), updatedAtMs: nowMs })
-                .where(eq(projects.projectId, project.projectId))
-                .run();
+            if (visible) {
+              const values = listedFirstValues(tx, nowMs, { unhide: true });
+              tx.run(
+                sql`UPDATE local_runtime_projects
+                  SET listed_at_ms = ${values.listedAtMs}, hidden = ${values.hidden ?? 0},
+                    updated_at_ms = ${nowMs}
+                  WHERE project_id = ${project.projectId}`,
+              );
+            }
           } else {
             relistReturningProject(tx, {
               sessionId: record.sessionId,
@@ -289,11 +314,10 @@ class DrizzleSessionRepository implements SessionRepository {
   }
 
   async getSessionAgentDefinition(sessionId: string): Promise<SessionAgentDefinition | undefined> {
-    const row = this.options.db
-      .select()
-      .from(sessionAgentDefinitions)
-      .where(eq(sessionAgentDefinitions.sessionId, sessionId))
-      .get();
+    const row = this.options.db.get<{ sessionId: string; definitionJson: string }>(
+      sql`SELECT session_id AS sessionId, definition_json AS definitionJson
+        FROM local_runtime_session_agent_definitions WHERE session_id = ${sessionId}`,
+    );
     return row ? decodeSessionAgentDefinition(row) : undefined;
   }
 
@@ -309,15 +333,14 @@ class DrizzleSessionRepository implements SessionRepository {
         if (!isTaskSession(decodeSessionRow(row))) {
           throw new Error(`Session Agent definition requires a Task Session: ${sessionId}`);
         }
-        tx.insert(sessionAgentDefinitions)
-          .values({ sessionId, definitionJson: serialized.definitionJson })
-          .onConflictDoNothing()
-          .run();
-        const definition = tx
-          .select()
-          .from(sessionAgentDefinitions)
-          .where(eq(sessionAgentDefinitions.sessionId, sessionId))
-          .get();
+        tx.run(
+          sql`INSERT INTO local_runtime_session_agent_definitions (session_id, definition_json)
+            VALUES (${sessionId}, ${serialized.definitionJson}) ON CONFLICT DO NOTHING`,
+        );
+        const definition = tx.get<{ sessionId: string; definitionJson: string }>(
+          sql`SELECT session_id AS sessionId, definition_json AS definitionJson
+            FROM local_runtime_session_agent_definitions WHERE session_id = ${sessionId}`,
+        );
         if (!definition) throw new Error(`Session Agent definition was not created: ${sessionId}`);
         return decodeSessionAgentDefinition(definition);
       },
@@ -337,18 +360,18 @@ class DrizzleSessionRepository implements SessionRepository {
         if (!isTaskSession(decodeSessionRow(row))) {
           throw new Error(`Session Agent definition requires a Task Session: ${sessionId}`);
         }
-        const current = tx
-          .select()
-          .from(sessionAgentDefinitions)
-          .where(eq(sessionAgentDefinitions.sessionId, sessionId))
-          .get();
+        const current = tx.get<{ sessionId: string; definitionJson: string }>(
+          sql`SELECT session_id AS sessionId, definition_json AS definitionJson
+            FROM local_runtime_session_agent_definitions WHERE session_id = ${sessionId}`,
+        );
         if (!current) throw new Error(`Session Agent definition is missing: ${sessionId}`);
         const decoded = decodeSessionAgentDefinition(current);
         if (isCurrentSessionAgentDefinition(decoded.definition)) return decoded;
-        tx.update(sessionAgentDefinitions)
-          .set({ definitionJson: serialized.definitionJson })
-          .where(eq(sessionAgentDefinitions.sessionId, sessionId))
-          .run();
+        tx.run(
+          sql`UPDATE local_runtime_session_agent_definitions
+            SET definition_json = ${serialized.definitionJson}
+            WHERE session_id = ${sessionId}`,
+        );
         return { sessionId, definition: next.agentDefinition.definition };
       },
       { behavior: 'immediate' },
@@ -356,11 +379,10 @@ class DrizzleSessionRepository implements SessionRepository {
   }
 
   async getTaskAgentBinding(sessionId: string): Promise<TaskSessionBinding | undefined> {
-    const row = this.options.db
-      .select()
-      .from(taskSessionBindings)
-      .where(eq(taskSessionBindings.sessionId, sessionId))
-      .get();
+    const row = this.options.db.get<{ sessionId: string; definitionJson: string }>(
+      sql`SELECT session_id AS sessionId, definition_json AS definitionJson
+        FROM local_runtime_task_session_bindings WHERE session_id = ${sessionId}`,
+    );
     return row ? decodeTaskSessionBinding(row) : undefined;
   }
 
@@ -376,15 +398,14 @@ class DrizzleSessionRepository implements SessionRepository {
         if (!isTaskSession(decodeSessionRow(row))) {
           throw new Error(`Task Agent binding requires a Task Session: ${sessionId}`);
         }
-        tx.insert(taskSessionBindings)
-          .values({ sessionId, definitionJson: serialized.definitionJson })
-          .onConflictDoNothing()
-          .run();
-        const binding = tx
-          .select()
-          .from(taskSessionBindings)
-          .where(eq(taskSessionBindings.sessionId, sessionId))
-          .get();
+        tx.run(
+          sql`INSERT INTO local_runtime_task_session_bindings (session_id, definition_json)
+            VALUES (${sessionId}, ${serialized.definitionJson}) ON CONFLICT DO NOTHING`,
+        );
+        const binding = tx.get<{ sessionId: string; definitionJson: string }>(
+          sql`SELECT session_id AS sessionId, definition_json AS definitionJson
+            FROM local_runtime_task_session_bindings WHERE session_id = ${sessionId}`,
+        );
         if (!binding) throw new Error(`Task Agent binding was not created: ${sessionId}`);
         return decodeTaskSessionBinding(binding);
       },
@@ -443,22 +464,16 @@ class DrizzleSessionRepository implements SessionRepository {
     const normalizedTargetSessionId = targetSessionId?.trim();
     return this.options.db.transaction(
       (tx) => {
-        const rows = tx
-          .select()
-          .from(sessions)
-          .where(
-            and(
-              eq(sessions.columnarVersion, 3),
+        const rows = tx.all<SessionStorageRow>(
+          sql`SELECT ${SESSION_COLUMNS} FROM local_runtime_sessions
+            WHERE columnar_version = 3 AND ${
               normalizedTargetSessionId
-                ? or(
-                    eq(sessions.originCronId, normalizedCronId),
-                    eq(sessions.sessionId, normalizedTargetSessionId),
-                  )
-                : eq(sessions.originCronId, normalizedCronId),
-            ),
-          )
-          .orderBy(desc(sessions.createdAtMs), asc(sessions.sessionId))
-          .all();
+                ? sql`(origin_cron_id = ${normalizedCronId}
+                    OR session_id = ${normalizedTargetSessionId})`
+                : sql`origin_cron_id = ${normalizedCronId}`
+            }
+            ORDER BY created_at_ms DESC, session_id ASC`,
+        );
         return rows.map((row) => {
           const current = decodeSessionRow(row);
           const detached: SessionRecord = {
@@ -489,19 +504,18 @@ class DrizzleSessionRepository implements SessionRepository {
     this.options.db.transaction(
       (tx) => {
         deleteSessionSearchDocument(tx, sessionId);
-        tx.delete(sessionAgentState).where(eq(sessionAgentState.sessionId, sessionId)).run();
-        tx.delete(sessions).where(eq(sessions.sessionId, sessionId)).run();
+        tx.run(sql`DELETE FROM local_runtime_session_agent_state WHERE session_id = ${sessionId}`);
+        tx.run(sql`DELETE FROM local_runtime_sessions WHERE session_id = ${sessionId}`);
       },
       { behavior: 'immediate' },
     );
   }
 
   async touch(sessionId: string, updatedAtMs?: number): Promise<void> {
-    this.options.db
-      .update(sessions)
-      .set({ updatedAtMs: updatedAtMs ?? this.nowMs() })
-      .where(and(eq(sessions.sessionId, sessionId), eq(sessions.columnarVersion, 3)))
-      .run();
+    this.options.db.run(
+      sql`UPDATE local_runtime_sessions SET updated_at_ms = ${updatedAtMs ?? this.nowMs()}
+        WHERE session_id = ${sessionId} AND columnar_version = 3`,
+    );
   }
 
   async bindHistoryRelativeDir(
@@ -510,29 +524,22 @@ class DrizzleSessionRepository implements SessionRepository {
   ): Promise<string | undefined> {
     return this.options.db.transaction(
       (tx) => {
-        const row = tx
-          .select({ historyRelativeDir: sessions.historyRelativeDir })
-          .from(sessions)
-          .where(and(eq(sessions.sessionId, sessionId), eq(sessions.columnarVersion, 3)))
-          .get();
+        const row = tx.get<{ historyRelativeDir: string | null }>(
+          sql`SELECT history_relative_dir AS historyRelativeDir FROM local_runtime_sessions
+            WHERE session_id = ${sessionId} AND columnar_version = 3`,
+        );
         if (!row) return undefined;
         if (row.historyRelativeDir !== null) return row.historyRelativeDir;
-        tx.update(sessions)
-          .set({ historyRelativeDir: relativeDir })
-          .where(
-            and(
-              eq(sessions.sessionId, sessionId),
-              eq(sessions.columnarVersion, 3),
-              isNull(sessions.historyRelativeDir),
-            ),
-          )
-          .run();
+        tx.run(
+          sql`UPDATE local_runtime_sessions SET history_relative_dir = ${relativeDir}
+            WHERE session_id = ${sessionId} AND columnar_version = 3
+              AND history_relative_dir IS NULL`,
+        );
         return (
-          tx
-            .select({ historyRelativeDir: sessions.historyRelativeDir })
-            .from(sessions)
-            .where(and(eq(sessions.sessionId, sessionId), eq(sessions.columnarVersion, 3)))
-            .get()?.historyRelativeDir ?? undefined
+          tx.get<{ historyRelativeDir: string | null }>(
+            sql`SELECT history_relative_dir AS historyRelativeDir FROM local_runtime_sessions
+              WHERE session_id = ${sessionId} AND columnar_version = 3`,
+          )?.historyRelativeDir ?? undefined
         );
       },
       { behavior: 'immediate' },
@@ -549,28 +556,16 @@ class DrizzleSessionRepository implements SessionRepository {
           throw new SessionRootSwapError('agent-mismatch');
         }
         if (next.runtime !== 'pi-agent') throw new SessionRootSwapError('unsupported-runtime');
-        const previousRows = tx
-          .select()
-          .from(sessions)
-          .where(
-            and(
-              eq(sessions.columnarVersion, 3),
-              sessionAgentNamePredicate(input.agentName),
-              eq(sessions.runtime, 'pi-agent'),
-              eq(sessions.sessionType, 'root'),
-              // Cron / peek / task rows are separate internal trees that carry their
-              // own `sessionType: 'root'`. Channel rows are user-facing in sidebar
-              // trees, but still must never be adopted as an Agent root. `findRoots()`
-              // already refuses these kinds, so demoting them here would archive a
-              // user's scheduled-task or IM root as a side effect of replacing the
-              // conversation root. Legacy rows with `sessionKind: 'unknown'` stay in
-              // scope on purpose: upgraded installs keep their old conversation roots
-              // demoted rather than stranded as a second root.
-              notInArray(sessions.sessionKind, [...INTERNAL_TREE_SESSION_KINDS, 'channel', 'task']),
-              ne(sessions.sessionId, input.nextRootSessionId),
-            ),
-          )
-          .all();
+        const agentPredicate = sessionAgentNamePredicate(input.agentName);
+        const previousRows = tx.all<SessionStorageRow>(
+          sql`SELECT ${SESSION_COLUMNS} FROM local_runtime_sessions
+            WHERE columnar_version = 3
+              ${agentPredicate ? sql`AND ${agentPredicate}` : sql.literal('')}
+              AND runtime = 'pi-agent'
+              AND session_type = 'root'
+              AND session_kind NOT IN ${sql.in([...INTERNAL_TREE_SESSION_KINDS, 'channel', 'task'])}
+              AND session_id <> ${input.nextRootSessionId}`,
+        );
         const previousRoots = sortByRecency(previousRows.map(decodeSessionRow));
         const nowMs = this.nowMs();
         for (const row of previousRows) {
@@ -620,13 +615,10 @@ class DrizzleSessionRepository implements SessionRepository {
     this.options.db.transaction(
       (tx) => {
         const nowMs = this.nowMs();
-        const rows = tx
-          .select()
-          .from(sessions)
-          .where(
-            and(eq(sessions.columnarVersion, 3), eq(sessions.parentSessionId, parentSessionId)),
-          )
-          .all();
+        const rows = tx.all<SessionStorageRow>(
+          sql`SELECT ${SESSION_COLUMNS} FROM local_runtime_sessions
+            WHERE columnar_version = 3 AND parent_session_id = ${parentSessionId}`,
+        );
         for (const row of rows) {
           writeRow(
             tx,
@@ -649,21 +641,30 @@ class DrizzleSessionRepository implements SessionRepository {
       (tx) => {
         const row = selectRow(tx, input.sessionId);
         if (!row) return { status: 'not-found' };
-        const current = tx
-          .select()
-          .from(sessionAgentState)
-          .where(eq(sessionAgentState.sessionId, input.sessionId))
-          .get();
+        const current = tx.get<AgentStateRow>(
+          sql`SELECT ${AGENT_STATE_COLUMNS} FROM local_runtime_session_agent_state
+            WHERE session_id = ${input.sessionId}`,
+        );
         const decision = decideAgentState(current, input);
         if (decision !== 'apply') return { status: decision };
         writeRow(tx, row, applySessionUpdate(decodeSessionRow(row), input.update, this.nowMs()));
-        tx.insert(sessionAgentState)
-          .values(agentStateRow(current, input, this.nowMs()))
-          .onConflictDoUpdate({
-            target: sessionAgentState.sessionId,
-            set: agentStateRow(current, input, this.nowMs()),
-          })
-          .run();
+        const stateRow = agentStateRow(current, input, this.nowMs());
+        tx.run(
+          sql`INSERT INTO local_runtime_session_agent_state (
+              session_id, turn_id, turn_sequence, runtime_seq, event_id, terminal_outcome,
+              updated_at_ms
+            ) VALUES (
+              ${stateRow.sessionId}, ${stateRow.turnId}, ${stateRow.turnSequence},
+              ${stateRow.runtimeSeq}, ${stateRow.eventId}, ${stateRow.terminalOutcome},
+              ${stateRow.updatedAtMs}
+            ) ON CONFLICT (session_id) DO UPDATE SET
+              turn_id = excluded.turn_id,
+              turn_sequence = excluded.turn_sequence,
+              runtime_seq = excluded.runtime_seq,
+              event_id = excluded.event_id,
+              terminal_outcome = excluded.terminal_outcome,
+              updated_at_ms = excluded.updated_at_ms`,
+        );
         return { status: 'applied' };
       },
       { behavior: 'immediate' },
@@ -672,36 +673,34 @@ class DrizzleSessionRepository implements SessionRepository {
 
   async readAgentTurnTerminal(sessionId: string): Promise<AgentTurnTerminal | undefined> {
     return agentTurnTerminal(
-      this.options.db
-        .select()
-        .from(sessionAgentState)
-        .where(eq(sessionAgentState.sessionId, sessionId))
-        .get(),
+      this.options.db.get<AgentStateRow>(
+        sql`SELECT ${AGENT_STATE_COLUMNS} FROM local_runtime_session_agent_state
+          WHERE session_id = ${sessionId}`,
+      ),
     );
   }
 
   async list(options: SessionListOptions = {}): Promise<SessionRecord[]> {
     const limit = positiveInteger(options.limit);
+    const where = listScopePredicate(options, this.internalRootPredicate(options));
     return this.options.db
-      .select()
-      .from(sessions)
-      .where(listScopePredicate(this.options.db, options, this.internalRootPredicate(options)))
-      .orderBy(...recencyOrder())
-      .limit(limit ?? -1)
-      .all()
+      .all<SessionStorageRow>(
+        sql`SELECT ${SESSION_COLUMNS} FROM local_runtime_sessions
+          WHERE ${where ?? sql`1=1`}
+          ORDER BY ${RECENCY_ORDER}
+          ${limit === undefined ? sql.literal('') : sql`LIMIT ${limit}`}`,
+      )
       .map(decodeSessionRow);
   }
 
   async listHistoryIdentities(): Promise<SessionHistoryIdentity[]> {
     return this.options.db
-      .select({
-        sessionId: sessions.sessionId,
-        createdAtMs: sessions.createdAtMs,
-        historyRelativeDir: sessions.historyRelativeDir,
-      })
-      .from(sessions)
-      .where(and(eq(sessions.columnarVersion, 3), isNotNull(sessions.createdAtMs)))
-      .all()
+      .all<{ sessionId: string; createdAtMs: number | null; historyRelativeDir: string | null }>(
+        sql`SELECT session_id AS sessionId, created_at_ms AS createdAtMs,
+            history_relative_dir AS historyRelativeDir
+          FROM local_runtime_sessions
+          WHERE columnar_version = 3 AND created_at_ms IS NOT NULL`,
+      )
       .map((row) => ({
         sessionId: row.sessionId,
         createdAtMs: row.createdAtMs as number,
@@ -711,19 +710,19 @@ class DrizzleSessionRepository implements SessionRepository {
 
   private internalRootPredicate(
     options: SessionListOptions | SessionCountOptions,
-  ): SQL | undefined {
+  ): SqlFragment | undefined {
     if (!options.excludeInternalDefaultRoots) return undefined;
     const ids = listInternalDefaultRootIds(this.options.db, this.options.agentInternalWorkspaceDir);
-    return sql`${sessions.sessionId} NOT IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`;
+    return sql`local_runtime_sessions.session_id NOT IN (
+      SELECT value FROM json_each(${JSON.stringify(ids)}))`;
   }
 
   async count(options: SessionCountOptions = {}): Promise<number> {
+    const where = whereClause([sessionListPredicate(options), this.internalRootPredicate(options)]);
     return (
-      this.options.db
-        .select({ total: count() })
-        .from(sessions)
-        .where(and(sessionListPredicate(options), this.internalRootPredicate(options)))
-        .get()?.total ?? 0
+      this.options.db.get<{ total: number }>(
+        sql`SELECT count(*) AS total FROM local_runtime_sessions WHERE ${where}`,
+      )?.total ?? 0
     );
   }
 
@@ -731,20 +730,16 @@ class DrizzleSessionRepository implements SessionRepository {
     const limit = normalizePageLimit(options.limit);
     const cursor = decodeRecencyCursor(options.cursor);
     const oldestFirst = options.order === 'oldest-updated';
+    const where = whereClause([
+      listScopePredicate(options, this.internalRootPredicate(options)),
+      oldestFirst ? oldestUpdatedCursorPredicate(cursor) : recencyCursorPredicate(cursor),
+    ]);
+    const order = oldestFirst ? sql`updated_at_ms ASC, session_id ASC` : RECENCY_ORDER;
     const records = this.options.db
-      .select()
-      .from(sessions)
-      .where(
-        and(
-          listScopePredicate(this.options.db, options, this.internalRootPredicate(options)),
-          oldestFirst ? oldestUpdatedCursorPredicate(cursor) : recencyCursorPredicate(cursor),
-        ),
+      .all<SessionStorageRow>(
+        sql`SELECT ${SESSION_COLUMNS} FROM local_runtime_sessions
+          WHERE ${where} ORDER BY ${order} LIMIT ${limit + 1}`,
       )
-      .orderBy(
-        ...(oldestFirst ? [asc(sessions.updatedAtMs), asc(sessions.sessionId)] : recencyOrder()),
-      )
-      .limit(limit + 1)
-      .all()
       .map(decodeSessionRow);
     return sessionPageFromRows(records, limit);
   }
@@ -781,16 +776,11 @@ class DrizzleSessionRepository implements SessionRepository {
     const rows =
       idPage.sessionIds.length === 0
         ? []
-        : this.options.db
-            .select()
-            .from(sessions)
-            .where(
-              and(
-                eq(sessions.columnarVersion, 3),
-                inArray(sessions.sessionId, [...idPage.sessionIds]),
-              ),
-            )
-            .all();
+        : this.options.db.all<SessionStorageRow>(
+            sql`SELECT ${SESSION_COLUMNS} FROM local_runtime_sessions
+              WHERE columnar_version = 3
+                AND session_id IN ${sql.in([...idPage.sessionIds])}`,
+          );
     const byId = new Map(rows.map((row) => [row.sessionId, decodeSessionRow(row)]));
     const records = idPage.sessionIds.map((sessionId) => {
       const record = byId.get(sessionId);
@@ -827,52 +817,45 @@ class DrizzleSessionRepository implements SessionRepository {
     if (!originCronId) return { sessions: [], hasMore: false };
     const limit = normalizePageLimit(options.limit);
     const cursor = decodeCreationCursor(options.cursor, originCronId);
+    const where = whereClause([
+      sql`columnar_version = 3`,
+      sql`origin_cron_id = ${originCronId}`,
+      options.archived === undefined
+        ? undefined
+        : sql`archived = ${options.archived ? 1 : 0}`,
+      options.includeHidden === false ? sql`visibility <> 'hidden'` : undefined,
+      creationCursorPredicate(cursor),
+    ]);
     const records = this.options.db
-      .select()
-      .from(sessions)
-      .where(
-        and(
-          eq(sessions.columnarVersion, 3),
-          eq(sessions.originCronId, originCronId),
-          options.archived === undefined
-            ? undefined
-            : eq(sessions.archived, options.archived ? 1 : 0),
-          options.includeHidden === false ? ne(sessions.visibility, 'hidden') : undefined,
-          creationCursorPredicate(cursor),
-        ),
+      .all<SessionStorageRow>(
+        sql`SELECT ${SESSION_COLUMNS} FROM local_runtime_sessions
+          WHERE ${where}
+          ORDER BY created_at_ms DESC, session_id ASC LIMIT ${limit + 1}`,
       )
-      .orderBy(desc(sessions.createdAtMs), asc(sessions.sessionId))
-      .limit(limit + 1)
-      .all()
       .map(decodeSessionRow);
     return sessionCreationPageFromRows(records, limit, originCronId);
   }
 
   async listStalePiSessions(options: SessionStaleOptions = {}): Promise<StaleSessionCandidate[]> {
     const limit = normalizeStaleLimit(options.limit);
+    const where = whereClause([
+      sql`columnar_version = 3`,
+      sql`runtime = 'pi-agent'`,
+      sql`status = 'started'`,
+      options.updatedBeforeMs === undefined
+        ? undefined
+        : sql`updated_at_ms < ${options.updatedBeforeMs}`,
+      options.excludedSessionIds?.length
+        ? sql`session_id NOT IN ${sql.in([...options.excludedSessionIds])}`
+        : undefined,
+    ]);
     return this.options.db
-      .select({
-        sessionId: sessions.sessionId,
-        agentName: sessions.agentName,
-        updatedAtMs: sessions.updatedAtMs,
-      })
-      .from(sessions)
-      .where(
-        and(
-          eq(sessions.columnarVersion, 3),
-          eq(sessions.runtime, 'pi-agent'),
-          eq(sessions.status, 'started'),
-          options.updatedBeforeMs === undefined
-            ? undefined
-            : lt(sessions.updatedAtMs, options.updatedBeforeMs),
-          options.excludedSessionIds?.length
-            ? notInArray(sessions.sessionId, [...options.excludedSessionIds])
-            : undefined,
-        ),
+      .all<{ sessionId: string; agentName: string | null; updatedAtMs: number }>(
+        sql`SELECT session_id AS sessionId, agent_name AS agentName,
+            updated_at_ms AS updatedAtMs
+          FROM local_runtime_sessions WHERE ${where}
+          ORDER BY updated_at_ms ASC, session_id ASC LIMIT ${limit}`,
       )
-      .orderBy(asc(sessions.updatedAtMs), asc(sessions.sessionId))
-      .limit(limit)
-      .all()
       .map(({ sessionId, agentName, updatedAtMs }) => ({
         sessionId,
         agentName: agentName ?? '',
@@ -884,33 +867,30 @@ class DrizzleSessionRepository implements SessionRepository {
   async listRootPage(options: SessionRootPageOptions): Promise<SessionPage> {
     const limit = normalizePageLimit(options.limit);
     const cursor = decodeRecencyCursor(options.cursor);
+    const where = whereClause([
+      sql`columnar_version = 3`,
+      sessionAgentNamePredicate(options.agentName),
+      options.runtime ? sql`runtime = ${options.runtime}` : undefined,
+      sql`parent_session_id IS NULL`,
+      sessionTreePredicate(options),
+      recencyCursorPredicate(cursor),
+    ]);
     const records = this.options.db
-      .select()
-      .from(sessions)
-      .where(
-        and(
-          eq(sessions.columnarVersion, 3),
-          sessionAgentNamePredicate(options.agentName),
-          options.runtime ? eq(sessions.runtime, options.runtime) : undefined,
-          isNull(sessions.parentSessionId),
-          sessionTreePredicate(options),
-          recencyCursorPredicate(cursor),
-        ),
+      .all<SessionStorageRow>(
+        sql`SELECT ${SESSION_COLUMNS} FROM local_runtime_sessions
+          WHERE ${where} ORDER BY ${RECENCY_ORDER} LIMIT ${limit + 1}`,
       )
-      .orderBy(...recencyOrder())
-      .limit(limit + 1)
-      .all()
       .map(decodeSessionRow);
     return sessionPageFromRows(records, limit);
   }
 
   async listChildren(parentSessionId: string): Promise<SessionRecord[]> {
     return this.options.db
-      .select()
-      .from(sessions)
-      .where(and(eq(sessions.columnarVersion, 3), eq(sessions.parentSessionId, parentSessionId)))
-      .orderBy(...recencyOrder())
-      .all()
+      .all<SessionStorageRow>(
+        sql`SELECT ${SESSION_COLUMNS} FROM local_runtime_sessions
+          WHERE columnar_version = 3 AND parent_session_id = ${parentSessionId}
+          ORDER BY ${RECENCY_ORDER}`,
+      )
       .map(decodeSessionRow);
   }
 
@@ -921,18 +901,16 @@ class DrizzleSessionRepository implements SessionRepository {
     const requested = [...new Set(parentSessionIds.filter(Boolean))];
     const result = new Map<string, SessionRecord[]>();
     if (requested.length === 0) return result;
+    const where = whereClause([
+      sql`columnar_version = 3`,
+      sql`parent_session_id IN ${sql.in(requested)}`,
+      sessionTreePredicate(options),
+    ]);
     const records = this.options.db
-      .select()
-      .from(sessions)
-      .where(
-        and(
-          eq(sessions.columnarVersion, 3),
-          inArray(sessions.parentSessionId, requested),
-          sessionTreePredicate(options),
-        ),
+      .all<SessionStorageRow>(
+        sql`SELECT ${SESSION_COLUMNS} FROM local_runtime_sessions
+          WHERE ${where} ORDER BY parent_session_id ASC, ${RECENCY_ORDER}`,
       )
-      .orderBy(asc(sessions.parentSessionId), ...recencyOrder())
-      .all()
       .map(decodeSessionRow);
     for (const record of records) {
       const parent = record.parentSessionId;
@@ -947,22 +925,19 @@ class DrizzleSessionRepository implements SessionRepository {
   async listProjectRootPage(options: SessionProjectRootPageOptions): Promise<SessionPage> {
     const limit = normalizePageLimit(options.limit);
     const cursor = decodeRecencyCursor(options.cursor);
+    const where = whereClause([
+      sql`columnar_version = 3`,
+      sql`project_id = ${options.projectId}`,
+      sessionNotRemovedFromProject(),
+      sessionAgentNamePredicate(options.agentName),
+      projectTaskRootPredicate(options),
+      recencyCursorPredicate(cursor),
+    ]);
     const records = this.options.db
-      .select()
-      .from(sessions)
-      .where(
-        and(
-          eq(sessions.columnarVersion, 3),
-          eq(sessions.projectId, options.projectId),
-          sessionNotRemovedFromProject(),
-          sessionAgentNamePredicate(options.agentName),
-          projectTaskRootPredicate(options),
-          recencyCursorPredicate(cursor),
-        ),
+      .all<SessionStorageRow>(
+        sql`SELECT ${SESSION_COLUMNS} FROM local_runtime_sessions
+          WHERE ${where} ORDER BY ${RECENCY_ORDER} LIMIT ${limit + 1}`,
       )
-      .orderBy(...recencyOrder())
-      .limit(limit + 1)
-      .all()
       .map(decodeSessionRow);
     return sessionPageFromRows(records, limit);
   }
@@ -975,45 +950,41 @@ class DrizzleSessionRepository implements SessionRepository {
     const result = new Map<number, SessionPage>();
     if (requested.length === 0) return result;
     const limit = normalizePageLimit(options.limit);
-    const rankedRoots = this.options.db.$with('ranked_project_roots').as(
-      this.options.db
-        .select({
-          sessionId: sessions.sessionId,
-          projectId: sessions.projectId,
-          previewRank: sql<number>`row_number() OVER (
-            PARTITION BY ${sessions.projectId}
-            ORDER BY ${sessions.updatedAtMs} DESC, ${sessions.createdAtMs} DESC,
-              ${sessions.sessionId} ASC
-          )`.as('preview_rank'),
-        })
-        .from(sessions)
-        .where(
-          and(
-            eq(sessions.columnarVersion, 3),
-            inArray(sessions.projectId, requested),
-            sessionNotRemovedFromProject(),
-            sessionAgentNamePredicate(options.agentName),
-            projectTaskRootPredicate(options),
-          ),
-        ),
+    const where = whereClause([
+      sql`columnar_version = 3`,
+      sql`project_id IN ${sql.in(requested)}`,
+      sessionNotRemovedFromProject(),
+      sessionAgentNamePredicate(options.agentName),
+      projectTaskRootPredicate(options),
+    ]);
+    const rows = this.options.db.all<
+      SessionStorageRow & { rootProjectId: number | null; previewRank: number }
+    >(
+      sql`WITH ranked_project_roots AS (
+          SELECT session_id AS sessionId, project_id AS projectId,
+            row_number() OVER (
+              PARTITION BY project_id
+              ORDER BY updated_at_ms DESC, created_at_ms DESC, session_id ASC
+            ) AS previewRank
+          FROM local_runtime_sessions
+          WHERE ${where}
+        )
+        SELECT ${SESSION_COLUMNS_JOINED}, ranked_project_roots.project_id AS rootProjectId,
+          ranked_project_roots.previewRank AS previewRank
+        FROM ranked_project_roots
+        INNER JOIN local_runtime_sessions
+          ON local_runtime_sessions.session_id = ranked_project_roots.sessionId
+        WHERE ranked_project_roots.previewRank <= ${limit + 1}`,
     );
-    const rows = this.options.db
-      .with(rankedRoots)
-      .select({
-        record: sessions,
-        projectId: rankedRoots.projectId,
-        previewRank: rankedRoots.previewRank,
-      })
-      .from(rankedRoots)
-      .innerJoin(sessions, eq(sessions.sessionId, rankedRoots.sessionId))
-      .where(lte(rankedRoots.previewRank, limit + 1))
-      .all();
     const recordsByProject = new Map<number, SessionRecord[]>();
-    for (const { projectId, previewRank, record } of rows) {
-      if (projectId === null || !Number.isSafeInteger(previewRank) || previewRank <= 0) continue;
-      const records = recordsByProject.get(projectId) ?? [];
-      records[previewRank - 1] = decodeSessionRow(record);
-      recordsByProject.set(projectId, records);
+    for (const row of rows) {
+      const { rootProjectId, previewRank } = row;
+      if (rootProjectId === null || !Number.isSafeInteger(previewRank) || previewRank <= 0) {
+        continue;
+      }
+      const records = recordsByProject.get(rootProjectId) ?? [];
+      records[previewRank - 1] = decodeSessionRow(row);
+      recordsByProject.set(rootProjectId, records);
     }
     for (const projectId of requested) {
       const records = (recordsByProject.get(projectId) ?? []).filter(
@@ -1033,7 +1004,7 @@ class DrizzleSessionRepository implements SessionRepository {
       (tx) => {
         const existing = selectRow(tx, normalizedRecord.sessionId);
         if (!existing) {
-          tx.insert(sessions).values(encodeSessionRow(normalizedRecord)).run();
+          insertSessionRow(tx, encodeSessionRow(normalizedRecord));
           writeSessionSearchDocument(tx, normalizedRecord);
           return;
         }
@@ -1058,45 +1029,48 @@ class DrizzleSessionRepository implements SessionRepository {
   }
 }
 
-function scanLimitPredicate(db: AppDb, value: number | undefined): SQL | undefined {
+function scanLimitPredicate(value: number | undefined): SqlFragment | undefined {
   const limit = positiveInteger(value);
   if (limit === undefined) return undefined;
-  const scannedSessionIds = db
-    .select({ sessionId: sessions.sessionId })
-    .from(sessions)
-    .where(eq(sessions.columnarVersion, 3))
-    .orderBy(...recencyOrder())
-    .limit(limit);
-  return inArray(sessions.sessionId, scannedSessionIds);
+  return sql`session_id IN (
+    SELECT session_id FROM local_runtime_sessions WHERE columnar_version = 3
+    ORDER BY updated_at_ms DESC, created_at_ms DESC, session_id ASC LIMIT ${limit})`;
 }
 
 function listScopePredicate(
-  db: AppDb,
   options: SessionListOptions,
-  internalRootFilter?: SQL,
-): SQL | undefined {
-  const base = and(
+  internalRootFilter?: SqlFragment,
+): SqlFragment | undefined {
+  const base = whereClause([
     sessionListPredicate(options),
     internalRootFilter,
-    scanLimitPredicate(db, options.scanLimit),
-  );
+    scanLimitPredicate(options.scanLimit),
+  ]);
   const offset = nonNegativeInteger(options.offset);
   if (offset === 0) return base;
-  const skippedSessionIds = db
-    .select({ sessionId: sessions.sessionId })
-    .from(sessions)
-    .where(base)
-    .orderBy(...recencyOrder())
-    .limit(offset);
-  return and(base, notInArray(sessions.sessionId, skippedSessionIds));
+  return sql`(${base} AND session_id NOT IN (
+    SELECT session_id FROM local_runtime_sessions WHERE ${base}
+    ORDER BY updated_at_ms DESC, created_at_ms DESC, session_id ASC LIMIT ${offset}))`;
 }
 
-function creationCursorPredicate(cursor: CreationCursor | undefined): SQL | undefined {
+function recencyCursorPredicate(cursor: RecencyCursor | undefined): SqlFragment | undefined {
   if (!cursor) return undefined;
-  return or(
-    lt(sessions.createdAtMs, cursor.createdAtMs),
-    and(eq(sessions.createdAtMs, cursor.createdAtMs), gt(sessions.sessionId, cursor.sessionId)),
-  );
+  return sql`(updated_at_ms < ${cursor.updatedAtMs}
+    OR (updated_at_ms = ${cursor.updatedAtMs} AND created_at_ms < ${cursor.createdAtMs})
+    OR (updated_at_ms = ${cursor.updatedAtMs} AND created_at_ms = ${cursor.createdAtMs}
+      AND session_id > ${cursor.sessionId}))`;
+}
+
+function oldestUpdatedCursorPredicate(cursor: RecencyCursor | undefined): SqlFragment | undefined {
+  if (!cursor) return undefined;
+  return sql`(updated_at_ms > ${cursor.updatedAtMs}
+    OR (updated_at_ms = ${cursor.updatedAtMs} AND session_id > ${cursor.sessionId}))`;
+}
+
+function creationCursorPredicate(cursor: CreationCursor | undefined): SqlFragment | undefined {
+  if (!cursor) return undefined;
+  return sql`(created_at_ms < ${cursor.createdAtMs}
+    OR (created_at_ms = ${cursor.createdAtMs} AND session_id > ${cursor.sessionId}))`;
 }
 
 function positiveInteger(value: number | undefined): number | undefined {
@@ -1110,11 +1084,30 @@ function nonNegativeInteger(value: number | undefined): number {
 }
 
 function selectRow(db: AppDb, sessionId: string): SessionStorageRow | undefined {
-  return db
-    .select()
-    .from(sessions)
-    .where(and(eq(sessions.sessionId, sessionId), eq(sessions.columnarVersion, 3)))
-    .get();
+  return db.get<SessionStorageRow>(
+    sql`SELECT ${SESSION_COLUMNS} FROM local_runtime_sessions
+      WHERE session_id = ${sessionId} AND columnar_version = 3`,
+  );
+}
+
+function insertSessionRow(db: AppDb, row: SessionStorageRow): void {
+  db.run(
+    sql`INSERT INTO local_runtime_sessions (
+        session_id, record_json, updated_at_ms, columnar_version, agent_name, runtime,
+        session_type, status, archived, visibility, session_kind, purpose, purpose_kind,
+        origin_cron_id, parent_session_id, workspace_dir, project_workspace_dir,
+        is_default_workspace, title, created_at_ms, error_message, error_code,
+        extra_data_json, project_id, history_relative_dir
+      ) VALUES (
+        ${row.sessionId}, ${row.recordJson}, ${row.updatedAtMs}, ${row.columnarVersion},
+        ${row.agentName}, ${row.runtime}, ${row.sessionType}, ${row.status}, ${row.archived},
+        ${row.visibility}, ${row.sessionKind}, ${row.purpose}, ${row.purposeKind},
+        ${row.originCronId}, ${row.parentSessionId}, ${row.workspaceDir},
+        ${row.projectWorkspaceDir}, ${row.isDefaultWorkspace}, ${row.title},
+        ${row.createdAtMs}, ${row.errorMessage}, ${row.errorCode}, ${row.extraDataJson},
+        ${row.projectId}, ${row.historyRelativeDir}
+      )`,
+  );
 }
 
 function writeRow(db: AppDb, existing: SessionStorageRow, record: SessionRecord): void {
@@ -1122,7 +1115,34 @@ function writeRow(db: AppDb, existing: SessionStorageRow, record: SessionRecord)
     preservedRecordJson: existing.recordJson,
     projectId: existing.projectId,
   });
-  db.update(sessions).set(row).where(eq(sessions.sessionId, record.sessionId)).run();
+  db.run(
+    sql`UPDATE local_runtime_sessions SET
+        record_json = ${row.recordJson},
+        updated_at_ms = ${row.updatedAtMs},
+        columnar_version = ${row.columnarVersion},
+        agent_name = ${row.agentName},
+        runtime = ${row.runtime},
+        session_type = ${row.sessionType},
+        status = ${row.status},
+        archived = ${row.archived},
+        visibility = ${row.visibility},
+        session_kind = ${row.sessionKind},
+        purpose = ${row.purpose},
+        purpose_kind = ${row.purposeKind},
+        origin_cron_id = ${row.originCronId},
+        parent_session_id = ${row.parentSessionId},
+        workspace_dir = ${row.workspaceDir},
+        project_workspace_dir = ${row.projectWorkspaceDir},
+        is_default_workspace = ${row.isDefaultWorkspace},
+        title = ${row.title},
+        created_at_ms = ${row.createdAtMs},
+        error_message = ${row.errorMessage},
+        error_code = ${row.errorCode},
+        extra_data_json = ${row.extraDataJson},
+        project_id = ${row.projectId},
+        history_relative_dir = ${row.historyRelativeDir}
+      WHERE session_id = ${record.sessionId}`,
+  );
   writeSessionSearchDocument(db, record);
 }
 
@@ -1146,14 +1166,6 @@ function normalizeStaleLimit(value: number | undefined): number {
 
 function isUniqueViolation(error: unknown): boolean {
   return /UNIQUE constraint failed/iu.test(error instanceof Error ? error.message : String(error));
-}
-
-function oldestUpdatedCursorPredicate(cursor: RecencyCursor | undefined): SQL | undefined {
-  if (!cursor) return undefined;
-  return or(
-    gt(sessions.updatedAtMs, cursor.updatedAtMs),
-    and(eq(sessions.updatedAtMs, cursor.updatedAtMs), gt(sessions.sessionId, cursor.sessionId)),
-  );
 }
 
 function assertSessionTitleExpectation(

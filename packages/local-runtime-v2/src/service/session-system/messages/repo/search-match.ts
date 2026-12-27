@@ -1,7 +1,6 @@
 import { toNavigationPlainText } from '@mavis/shared/navigation-text';
-import { sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 
-import { messageRows } from '../../../../infra/db/schema/messages.js';
+import { sql, type SqlFragment, type SqlStatement } from '../../../../infra/db/sql.js';
 import { INTERNAL_USER_SOURCES, SYNTHETIC_RESPONSE_MARKERS } from '../input-navigation/text.js';
 
 /** 片段取关键词前 20 个、后 60 个码点。 */
@@ -20,19 +19,19 @@ const SNIPPET_FALLBACK = SNIPPET_BEFORE + SNIPPET_AFTER;
  * 消息行只通过 `(session_id, role, id)` 和 `(session_id, turn_id, role, id)` 这两个索引读取：
  * `data_json` 占的页很大，对消息表的任何扫描都会把整张表读一遍。
  */
-export function sessionHasMessageMatch(sessionId: SQLWrapper, keyword: string): SQL {
+export function sessionHasMessageMatch(sessionId: SqlFragment, keyword: string): SqlFragment {
   const exists = matchingRowIds(sessionId, keyword).map((ids) => sql`EXISTS (${ids})`);
-  return sql`(${sql.join(exists, sql` OR `)})`;
+  return sql`(${sql.join(' OR ', false)(exists)})`;
 }
 
 /**
  * Session 里最新的一条命中消息：在 `sessionHasMessageMatch` 的三类候选行里取 id 最大的，
  * 再按主键读出它的 `msg_id` 和正文。
  */
-export function latestMessageMatch(sessionId: string, keyword: string): SQL {
-  const candidates = sql.join(matchingRowIds(sql.param(sessionId), keyword), sql` UNION ALL `);
+export function latestMessageMatch(sessionId: string, keyword: string): SqlStatement {
+  const candidates = sql.join(' UNION ALL ', false)(matchingRowIds(sql`${sessionId}`, keyword));
   return sql`SELECT r.msg_id AS messageId, CAST(${text('r')} AS TEXT) AS text
-    FROM ${messageRows} AS r
+    FROM local_runtime_message_rows AS r
     WHERE r.id = (SELECT max(id) FROM (${candidates}))`;
 }
 
@@ -115,7 +114,7 @@ function readableText(content: string): string {
 }
 
 /** 正文命中关键词的候选行 id，分三类：用户输入、有 turn id 的最终回答、没有 turn id 的最终回答。 */
-function matchingRowIds(sessionId: SQLWrapper, keyword: string): SQL[] {
+function matchingRowIds(sessionId: SqlFragment, keyword: string): SqlFragment[] {
   const pattern = `%${keyword.trim().replace(/[!%_]/gu, '!$&')}%`;
   return [
     typedInputIds(sessionId, pattern),
@@ -124,33 +123,33 @@ function matchingRowIds(sessionId: SQLWrapper, keyword: string): SQL[] {
   ];
 }
 
-function typedInputIds(sessionId: SQLWrapper, pattern: string): SQL {
+function typedInputIds(sessionId: SqlFragment, pattern: string): SqlFragment {
   const notSynthetic = SYNTHETIC_RESPONSE_MARKERS.map(
     (marker) => sql`AND instr(${text('u')}, ${marker}) = 0`,
   );
-  return sql`SELECT u.id FROM ${messageRows} AS u
+  return sql`SELECT u.id FROM local_runtime_message_rows AS u
       INDEXED BY idx_local_runtime_message_rows_session_role_id
     WHERE u.session_id = ${sessionId} AND u.role = 'user'
-      AND coalesce(u.source, ${field('u', '$.source')}, '') NOT IN ${INTERNAL_USER_SOURCES}
+      AND coalesce(u.source, ${field('u', '$.source')}, '') NOT IN ${sql.in(INTERNAL_USER_SOURCES)}
       AND coalesce(${field('u', '$.kind')}, 'steered_user') = 'steered_user'
       AND ${text('u')} LIKE ${pattern} ESCAPE '!'
-      ${sql.join(notSynthetic, sql` `)}`;
+      ${sql.join(' ', false)(notSynthetic)}`;
 }
 
 /** 挑中的回答行按主键读取，只匹配它们的文本。 */
-function matchingAnswerIds(answerIds: SQL, pattern: string): SQL {
-  return sql`SELECT m.id FROM ${messageRows} AS m
+function matchingAnswerIds(answerIds: SqlFragment, pattern: string): SqlFragment {
+  return sql`SELECT m.id FROM local_runtime_message_rows AS m
     WHERE m.id IN (${answerIds}) AND ${text('m')} LIKE ${pattern} ESCAPE '!'`;
 }
 
 /** 有 assistant 行的每一轮，取其中最后一条有文本的 assistant 行。 */
-function turnAnswerIds(sessionId: SQLWrapper): SQL {
-  return sql`SELECT (SELECT a.id FROM ${messageRows} AS a
+function turnAnswerIds(sessionId: SqlFragment): SqlFragment {
+  return sql`SELECT (SELECT a.id FROM local_runtime_message_rows AS a
         INDEXED BY idx_local_runtime_message_rows_turn_source
       WHERE a.session_id = ${sessionId} AND a.turn_id = t.turn_id AND a.role = 'assistant'
         AND ${answerText('a')}
       ORDER BY a.id DESC LIMIT 1)
-    FROM ${messageRows} AS t INDEXED BY idx_local_runtime_message_rows_turn_source
+    FROM local_runtime_message_rows AS t INDEXED BY idx_local_runtime_message_rows_turn_source
     WHERE t.session_id = ${sessionId} AND t.turn_id IS NOT NULL AND t.role = 'assistant'
     GROUP BY t.turn_id`;
 }
@@ -159,38 +158,38 @@ function turnAnswerIds(sessionId: SQLWrapper): SQL {
  * 没有 turn id 的行：任何来源的 user 行和 Session 末尾都会结束一轮，
  * 每轮取前一条 user 行之后最后一条有文本的 assistant 行。
  */
-function turnlessAnswerIds(sessionId: SQLWrapper): SQL {
-  return sql`SELECT (SELECT a.id FROM ${messageRows} AS a
+function turnlessAnswerIds(sessionId: SqlFragment): SqlFragment {
+  return sql`SELECT (SELECT a.id FROM local_runtime_message_rows AS a
         INDEXED BY idx_local_runtime_message_rows_turn_source
       WHERE a.session_id = ${sessionId} AND a.turn_id IS NULL AND a.role = 'assistant'
         AND a.id < b.hi
-        AND a.id > coalesce((SELECT max(p.id) FROM ${messageRows} AS p
+        AND a.id > coalesce((SELECT max(p.id) FROM local_runtime_message_rows AS p
             INDEXED BY idx_local_runtime_message_rows_session_role_id
           WHERE p.session_id = ${sessionId} AND p.role = 'user' AND p.id < b.hi), 0)
         AND ${answerText('a')}
       ORDER BY a.id DESC LIMIT 1)
-    FROM (SELECT u.id AS hi FROM ${messageRows} AS u
+    FROM (SELECT u.id AS hi FROM local_runtime_message_rows AS u
         INDEXED BY idx_local_runtime_message_rows_session_role_id
       WHERE u.session_id = ${sessionId} AND u.role = 'user'
       UNION ALL SELECT 9223372036854775807) AS b`;
 }
 
 /** 会显示文本的 assistant 行：没有标记卡片的 `kind`，内容也不只是空格、制表符和换行。 */
-function answerText(row: string): SQL {
+function answerText(row: string): SqlFragment {
   return sql`${field(row, '$.kind')} IS NULL
     AND length(trim(${text(row)}, char(32, 9, 10, 13))) > 0`;
 }
 
 /** 取行别名上 `data_json` 的一个字段，JSON 格式不对时返回 NULL，不报错。 */
-function field(row: string, path: string): SQL {
-  return sql.raw(
+function field(row: string, path: string): SqlFragment {
+  return sql.literal(
     `CASE WHEN json_valid(${row}.data_json) THEN json_extract(${row}.data_json, '${path}') END`,
   );
 }
 
 /** 行别名的显示文本：取 `msg_content`，没有就取 `msgContent`。 */
-function text(row: string): SQL {
-  return sql.raw(`CASE WHEN json_valid(${row}.data_json) THEN coalesce(
+function text(row: string): SqlFragment {
+  return sql.literal(`CASE WHEN json_valid(${row}.data_json) THEN coalesce(
     json_extract(${row}.data_json, '$.msg_content'), json_extract(${row}.data_json, '$.msgContent')
   ) END`);
 }

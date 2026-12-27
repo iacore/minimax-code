@@ -1,7 +1,5 @@
-import { and, asc, eq, gt, inArray, isNull, lte, lt, min, notInArray, or, sql } from 'drizzle-orm';
-
 import type { AppDb } from '../../../infra/db/client.js';
-import { queueItems, queuePauses } from '../../../infra/db/schema/queue.js';
+import { sql, type SqlFragment } from '../../../infra/db/sql.js';
 import type { TurnAdmissionPriority, TurnAdmissionPriorityFence } from '../contracts.js';
 import type { QueueCommittedFactSink } from './committed-service.js';
 import type { QueuePause } from './repo/contract.js';
@@ -20,13 +18,12 @@ export function createQueueTurnAdmissionPriorityFence(
     blocksInTransaction: blocksQueueCandidate,
     acceptedInTransaction: (db, input) => {
       if (!input.consumeQueuePause) return { facts: [] };
-      const row = db
-        .select()
-        .from(queuePauses)
-        .where(eq(queuePauses.sessionId, input.sessionId))
-        .get();
+      const row = db.get<{ cause: string; triggerTurnId: string; pausedAtMs: number }>(
+        sql`SELECT cause AS cause, trigger_turn_id AS triggerTurnId, paused_at_ms AS pausedAtMs
+          FROM local_runtime_queue_pauses WHERE session_id = ${input.sessionId} LIMIT 1`,
+      );
       if (!row) return { facts: [] };
-      db.delete(queuePauses).where(eq(queuePauses.sessionId, input.sessionId)).run();
+      db.run(sql`DELETE FROM local_runtime_queue_pauses WHERE session_id = ${input.sessionId}`);
       const revokeToken: QueuePause = {
         cause: row.cause as QueuePause['cause'],
         triggerTurnId: row.triggerTurnId,
@@ -45,41 +42,29 @@ export function createQueueTurnAdmissionPriorityFence(
     },
     settledInTransaction: (db, input) => {
       if (!input.cause) return [];
-      const pendingCount =
-        db
-          .select({ total: sql<number>`count(*)`.mapWith(Number) })
-          .from(queueItems)
-          .where(
-            and(
-              eq(queueItems.sessionId, input.sessionId),
-              inArray(queueItems.status, ['queued', 'claimed']),
-              or(
-                eq(queueItems.status, 'claimed'),
-                isNull(queueItems.expiresAtMs),
-                gt(queueItems.expiresAtMs, input.pausedAtMs),
-              ),
-            ),
-          )
-          .get()?.total ?? 0;
+      const pendingCount = Number(
+        db.get<{ total: number }>(sql`
+          SELECT count(*) AS total
+          FROM local_runtime_queue_items
+          WHERE session_id = ${input.sessionId}
+            AND status IN ('queued', 'claimed')
+            AND (
+              status = 'claimed'
+              OR expires_at_ms IS NULL
+              OR expires_at_ms > ${input.pausedAtMs}
+            )
+        `)?.total ?? 0,
+      );
       if (pendingCount === 0) return [];
       const recorded =
-        db
-          .insert(queuePauses)
-          .values({
-            sessionId: input.sessionId,
-            cause: input.cause,
-            triggerTurnId: input.triggerTurnId,
-            pausedAtMs: input.pausedAtMs,
-          })
-          .onConflictDoUpdate({
-            target: queuePauses.sessionId,
-            set: {
-              cause: input.cause,
-              triggerTurnId: input.triggerTurnId,
-              pausedAtMs: input.pausedAtMs,
-            },
-          })
-          .run().changes === 1;
+        db.run(sql`
+          INSERT INTO local_runtime_queue_pauses (session_id, cause, trigger_turn_id, paused_at_ms)
+          VALUES (${input.sessionId}, ${input.cause}, ${input.triggerTurnId}, ${input.pausedAtMs})
+          ON CONFLICT (session_id) DO UPDATE SET
+            cause = excluded.cause,
+            trigger_turn_id = excluded.trigger_turn_id,
+            paused_at_ms = excluded.paused_at_ms
+        `).changes === 1;
       return recorded
         ? [
             {
@@ -93,35 +78,30 @@ export function createQueueTurnAdmissionPriorityFence(
     revokedInTransaction: (db, input) => {
       if (!input.revokeToken) return [];
       const pending = Boolean(
-        db
-          .select({ id: queueItems.id })
-          .from(queueItems)
-          .where(
-            and(
-              eq(queueItems.sessionId, input.sessionId),
-              inArray(queueItems.status, ['queued', 'claimed']),
-              or(
-                eq(queueItems.status, 'claimed'),
-                isNull(queueItems.expiresAtMs),
-                gt(queueItems.expiresAtMs, input.restoredAtMs),
-              ),
-            ),
-          )
-          .limit(1)
-          .get(),
+        db.get<{ id: number }>(sql`
+          SELECT id FROM local_runtime_queue_items
+          WHERE session_id = ${input.sessionId}
+            AND status IN ('queued', 'claimed')
+            AND (
+              status = 'claimed'
+              OR expires_at_ms IS NULL
+              OR expires_at_ms > ${input.restoredAtMs}
+            )
+          LIMIT 1
+        `),
       );
       if (!pending) return [];
       const inserted =
-        db
-          .insert(queuePauses)
-          .values({
-            sessionId: input.sessionId,
-            cause: input.revokeToken.cause,
-            triggerTurnId: input.revokeToken.triggerTurnId,
-            pausedAtMs: input.revokeToken.pausedAtMs,
-          })
-          .onConflictDoNothing({ target: queuePauses.sessionId })
-          .run().changes === 1;
+        db.run(sql`
+          INSERT INTO local_runtime_queue_pauses (session_id, cause, trigger_turn_id, paused_at_ms)
+          VALUES (
+            ${input.sessionId},
+            ${input.revokeToken.cause},
+            ${input.revokeToken.triggerTurnId},
+            ${input.revokeToken.pausedAtMs}
+          )
+          ON CONFLICT (session_id) DO NOTHING
+        `).changes === 1;
       return inserted
         ? [
             {
@@ -144,12 +124,10 @@ function blocksQueueCandidate(
   },
 ): boolean {
   const paused = Boolean(
-    db
-      .select({ sessionId: queuePauses.sessionId })
-      .from(queuePauses)
-      .where(eq(queuePauses.sessionId, input.sessionId))
-      .limit(1)
-      .get(),
+    db.get<{ sessionId: string }>(sql`
+      SELECT session_id AS sessionId FROM local_runtime_queue_pauses
+      WHERE session_id = ${input.sessionId} LIMIT 1
+    `),
   );
   if (paused && !bypassesQueuePause(input.priority)) return true;
   if (bypassesQueueOrder(input.priority)) return false;
@@ -160,19 +138,14 @@ function blocksQueueCandidate(
   if (input.priority.kind === 'selected-queue-item') return true;
   if (input.priority.kind === 'continued-queue-head') return true;
   return Boolean(
-    db
-      .select({ id: queueItems.id })
-      .from(queueItems)
-      .where(
-        and(
-          eq(queueItems.sessionId, input.sessionId),
-          inArray(queueItems.status, ['queued', 'claimed']),
-          lte(queueItems.createdAtMs, input.priority.candidateCreatedAtMs),
-        ),
-      )
-      .orderBy(asc(queueItems.id))
-      .limit(1)
-      .get(),
+    db.get<{ id: number }>(sql`
+      SELECT id FROM local_runtime_queue_items
+      WHERE session_id = ${input.sessionId}
+        AND status IN ('queued', 'claimed')
+        AND created_at_ms <= ${input.priority.candidateCreatedAtMs}
+      ORDER BY id ASC
+      LIMIT 1
+    `),
   );
 }
 
@@ -185,17 +158,10 @@ function claimedQueueItemBlocks(
   >,
   queueClaimId: string,
 ): boolean {
-  const firstClaimedId = db
-    .select({ id: min(queueItems.id) })
-    .from(queueItems)
-    .where(
-      and(
-        eq(queueItems.sessionId, sessionId),
-        eq(queueItems.claimId, queueClaimId),
-        eq(queueItems.status, 'claimed'),
-      ),
-    )
-    .get()?.id;
+  const firstClaimedId = db.get<{ id: number | null }>(sql`
+    SELECT min(id) AS id FROM local_runtime_queue_items
+    WHERE session_id = ${sessionId} AND claim_id = ${queueClaimId} AND status = 'claimed'
+  `)?.id;
   if (firstClaimedId === null || firstClaimedId === undefined) return true;
   if (priority.kind === 'selected-queue-item') return false;
   // Rows that yielded their position for this very claim are not blockers.
@@ -203,23 +169,21 @@ function claimedQueueItemBlocks(
   // them, and only because the selection policy already approved the yield.
   const yieldedItemIds =
     'yieldedQueueItemIds' in priority ? (priority.yieldedQueueItemIds ?? []) : [];
+  const conditions: SqlFragment[] = [
+    sql`session_id = ${sessionId}`,
+    sql`status IN ('queued', 'claimed')`,
+    sql`id < ${firstClaimedId}`,
+  ];
+  if (yieldedItemIds.length > 0) {
+    conditions.push(sql`item_id NOT IN ${sql.in([...yieldedItemIds])}`);
+  }
   return Boolean(
-    db
-      .select({ id: queueItems.id })
-      .from(queueItems)
-      .where(
-        and(
-          eq(queueItems.sessionId, sessionId),
-          inArray(queueItems.status, ['queued', 'claimed']),
-          lt(queueItems.id, firstClaimedId),
-          ...(yieldedItemIds.length > 0
-            ? [notInArray(queueItems.itemId, [...yieldedItemIds])]
-            : []),
-        ),
-      )
-      .orderBy(asc(queueItems.id))
-      .limit(1)
-      .get(),
+    db.get<{ id: number }>(sql`
+      SELECT id FROM local_runtime_queue_items
+      WHERE ${sql.and(conditions)}
+      ORDER BY id ASC
+      LIMIT 1
+    `),
   );
 }
 

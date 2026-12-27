@@ -1,16 +1,108 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
-
 import type { AppDb } from '../../infra/db/client.js';
-import { cronDefinitions, cronRuns } from '../../infra/db/schema/cron.js';
-import { schedulerJobs } from '../../infra/db/schema/scheduler.js';
+import { sql } from '../../infra/db/sql.js';
+import type { SchedulerJobSchedule } from '../../infra/db/schema/scheduler.js';
 import type { CreateCronDefinitionCommand } from './contracts.js';
 
 /** Rows per insert statement, well below SQLite's bound-variable limit. */
 const CHUNK = 100;
 
-type RoutineRow = typeof cronDefinitions.$inferSelect;
-type ScheduleRow = typeof schedulerJobs.$inferSelect;
-type RunRow = typeof cronRuns.$inferSelect;
+export interface RoutineRow {
+  readonly cronId: string;
+  readonly schedulerId: string;
+  readonly agentName: string;
+  readonly name: string;
+  readonly prompt: string;
+  readonly targetSessionId: string | null;
+  readonly revision: number;
+  readonly deletedAtMs: number | null;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+  readonly project: string | null;
+  readonly model: string | null;
+  readonly sessionTargetMode: 'new' | 'sessionId';
+}
+
+export interface ScheduleRow {
+  readonly schedulerId: string;
+  readonly handlerKey: string;
+  readonly scheduleJson: SchedulerJobSchedule;
+  readonly runCount: number;
+  readonly state: 'active' | 'completed' | 'expired' | 'cancelled';
+  readonly nextRunAtMs: number | null;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+  readonly scheduleGeneration: number;
+}
+
+type ScheduleRowRaw = Omit<ScheduleRow, 'scheduleJson'> & { readonly scheduleJson: string };
+
+export interface RunRow {
+  readonly runId: string;
+  readonly cronId: string;
+  readonly schedulerTriggerId: string | null;
+  readonly manualRequestId: string | null;
+  readonly triggerSource: 'manual' | 'scheduled';
+  readonly sessionId: string | null;
+  readonly status: 'pending' | 'delivered' | 'failed';
+  readonly createdAtMs: number;
+  readonly executionClaimedAtMs: number | null;
+  readonly deliveredAtMs: number | null;
+  readonly failedAtMs: number | null;
+  readonly errorCode: string | null;
+  readonly error: string | null;
+  readonly deliveryInputJson: string | null;
+  readonly retryAtMs: number | null;
+  readonly retryAttempt: number;
+  readonly scheduledForMs: number | null;
+}
+
+const ROUTINE_COLUMNS = sql.literal(`
+  cron_id AS cronId,
+  scheduler_id AS schedulerId,
+  agent_name AS agentName,
+  name AS name,
+  prompt AS prompt,
+  target_session_id AS targetSessionId,
+  revision AS revision,
+  deleted_at_ms AS deletedAtMs,
+  created_at_ms AS createdAtMs,
+  updated_at_ms AS updatedAtMs,
+  project AS project,
+  model AS model,
+  session_target_mode AS sessionTargetMode
+`);
+
+const SCHEDULE_COLUMNS = sql.literal(`
+  scheduler_id AS schedulerId,
+  handler_key AS handlerKey,
+  schedule_json AS scheduleJson,
+  run_count AS runCount,
+  state AS state,
+  next_run_at_ms AS nextRunAtMs,
+  created_at_ms AS createdAtMs,
+  updated_at_ms AS updatedAtMs,
+  schedule_generation AS scheduleGeneration
+`);
+
+const RUN_COLUMNS = sql.literal(`
+  run_id AS runId,
+  cron_id AS cronId,
+  scheduler_trigger_id AS schedulerTriggerId,
+  manual_request_id AS manualRequestId,
+  trigger_source AS triggerSource,
+  session_id AS sessionId,
+  status AS status,
+  created_at_ms AS createdAtMs,
+  execution_claimed_at_ms AS executionClaimedAtMs,
+  delivered_at_ms AS deliveredAtMs,
+  failed_at_ms AS failedAtMs,
+  error_code AS errorCode,
+  error AS error,
+  delivery_input_json AS deliveryInputJson,
+  retry_at_ms AS retryAtMs,
+  retry_attempt AS retryAttempt,
+  scheduled_for_ms AS scheduledForMs
+`);
 
 /**
  * One Agent's routines as a backup holds them: every definition, deleted ones included, the
@@ -52,36 +144,53 @@ export function createAgentRoutines(options: {
   readonly remove?: (cronId: string) => Promise<void>;
 }): AgentRoutines {
   const { db, agentName, create, remove } = options;
-  const owned = eq(cronDefinitions.agentName, agentName);
+  const owned = sql`agent_name = ${agentName}`;
   return {
     snapshot: () => {
-      const routines = db.select().from(cronDefinitions).where(owned).all();
+      const routines = db.all<RoutineRow>(
+        sql`
+          SELECT ${ROUTINE_COLUMNS}
+          FROM local_runtime_v2_cron_definitions
+          WHERE ${owned}
+        `,
+      );
       const ids = routines.map((row) => row.cronId);
       return {
         routines,
         routineSchedules: routines.length
           ? db
-              .select()
-              .from(schedulerJobs)
-              .where(
-                inArray(
-                  schedulerJobs.schedulerId,
-                  routines.map((row) => row.schedulerId),
-                ),
+              .all<ScheduleRowRaw>(
+                sql`
+                  SELECT ${SCHEDULE_COLUMNS}
+                  FROM local_runtime_v2_scheduler_jobs
+                  WHERE ${sql.in(
+                    'scheduler_id',
+                    routines.map((row) => row.schedulerId),
+                  )}
+                `,
               )
-              .all()
+              .map(parseScheduleRow)
           : [],
         runs: ids.length
-          ? db.select().from(cronRuns).where(inArray(cronRuns.cronId, ids)).all()
+          ? db.all<RunRow>(
+              sql`
+                SELECT ${RUN_COLUMNS}
+                FROM local_runtime_v2_cron_runs
+                WHERE ${sql.in('cron_id', ids)}
+              `,
+            )
           : [],
       };
     },
     liveIds: () =>
       db
-        .select({ cronId: cronDefinitions.cronId })
-        .from(cronDefinitions)
-        .where(and(owned, isNull(cronDefinitions.deletedAtMs)))
-        .all()
+        .all<{ cronId: string }>(
+          sql`
+            SELECT cron_id AS cronId
+            FROM local_runtime_v2_cron_definitions
+            WHERE ${owned} AND deleted_at_ms IS NULL
+          `,
+        )
         .map((row) => row.cronId),
     delete: async (cronIds) => {
       if (!remove) return 0;
@@ -89,19 +198,28 @@ export function createAgentRoutines(options: {
       return cronIds.length;
     },
     clear: (tx) => {
-      const routines = tx.select().from(cronDefinitions).where(owned).all();
+      const routines = tx.all<RoutineRow>(
+        sql`
+          SELECT ${ROUTINE_COLUMNS}
+          FROM local_runtime_v2_cron_definitions
+          WHERE ${owned}
+        `,
+      );
       const ids = routines.map((row) => row.cronId);
       if (!ids.length) return;
-      tx.delete(cronRuns).where(inArray(cronRuns.cronId, ids)).run();
-      tx.delete(cronDefinitions).where(inArray(cronDefinitions.cronId, ids)).run();
-      tx.delete(schedulerJobs)
-        .where(
-          inArray(
-            schedulerJobs.schedulerId,
-            routines.map((row) => row.schedulerId),
-          ),
-        )
-        .run();
+      tx.run(sql`
+        DELETE FROM local_runtime_v2_cron_runs WHERE ${sql.in('cron_id', ids)}
+      `);
+      tx.run(sql`
+        DELETE FROM local_runtime_v2_cron_definitions WHERE ${sql.in('cron_id', ids)}
+      `);
+      tx.run(sql`
+        DELETE FROM local_runtime_v2_scheduler_jobs
+        WHERE ${sql.in(
+          'scheduler_id',
+          routines.map((row) => row.schedulerId),
+        )}
+      `);
     },
     restore: async (rows, nowMs) => {
       const skippedRoutines: string[] = [];
@@ -113,6 +231,10 @@ export function createAgentRoutines(options: {
       return { skippedRoutines };
     },
   };
+}
+
+function parseScheduleRow(row: ScheduleRowRaw): ScheduleRow {
+  return { ...row, scheduleJson: JSON.parse(row.scheduleJson) as SchedulerJobSchedule };
 }
 
 /** Recreates one routine and its finished runs; false when it could not be recreated. */
@@ -140,10 +262,31 @@ async function restoreRoutine(
     .filter((run) => run.cronId === routine.cronId && run.status !== 'pending')
     .map((run) => ({ ...run, cronId }));
   for (let start = 0; start < runs.length; start += CHUNK)
-    db.insert(cronRuns)
-      .values(runs.slice(start, start + CHUNK))
-      .onConflictDoNothing()
-      .run();
+    db.run(sql`
+      INSERT INTO local_runtime_v2_cron_runs
+      ${sql.insert(
+        runs.slice(start, start + CHUNK).map((run) => ({
+          run_id: run.runId,
+          cron_id: run.cronId,
+          scheduler_trigger_id: run.schedulerTriggerId ?? null,
+          manual_request_id: run.manualRequestId ?? null,
+          trigger_source: run.triggerSource,
+          session_id: run.sessionId ?? null,
+          status: run.status,
+          created_at_ms: run.createdAtMs,
+          execution_claimed_at_ms: run.executionClaimedAtMs ?? null,
+          delivered_at_ms: run.deliveredAtMs ?? null,
+          failed_at_ms: run.failedAtMs ?? null,
+          error_code: run.errorCode ?? null,
+          error: run.error ?? null,
+          delivery_input_json: run.deliveryInputJson ?? null,
+          retry_at_ms: run.retryAtMs ?? null,
+          retry_attempt: run.retryAttempt ?? 0,
+          scheduled_for_ms: run.scheduledForMs ?? null,
+        })) as any,
+      )}
+      ON CONFLICT DO NOTHING
+    `);
   return true;
 }
 

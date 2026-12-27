@@ -305,13 +305,13 @@ describe('McodeUpdateApplication', () => {
           '@minimax-ai/code@0.0.1-beta.1786162945.e3fdada2',
           '--ignore-scripts=false',
           '--include=optional',
-          '--allow-scripts=@minimax-ai/code,better-sqlite3',
+          '--allow-scripts=@minimax-ai/code',
           '--registry',
           'https://registry.npmjs.org/',
         ],
         display:
           'npm install --global @minimax-ai/code@0.0.1-beta.1786162945.e3fdada2 ' +
-          '--ignore-scripts=false --include=optional --allow-scripts=@minimax-ai/code,better-sqlite3 ' +
+          '--ignore-scripts=false --include=optional --allow-scripts=@minimax-ai/code ' +
           '--registry https://registry.npmjs.org/',
       },
     });
@@ -354,7 +354,7 @@ describe('McodeUpdateApplication', () => {
       source: 'unsupported',
       command:
         'npm install --global @minimax-ai/code@latest ' +
-        '--ignore-scripts=false --include=optional --allow-scripts=@minimax-ai/code,better-sqlite3 ' +
+        '--ignore-scripts=false --include=optional --allow-scripts=@minimax-ai/code ' +
         '--registry https://registry.npmjs.org/',
     });
     await expect(application.apply(plan)).rejects.toThrow(/cannot be applied automatically/i);
@@ -399,7 +399,7 @@ describe('McodeUpdateApplication', () => {
       kind: 'manual',
       command:
         'npm install --global @minimax-ai/code@latest ' +
-        '--ignore-scripts=false --include=optional --allow-scripts=@minimax-ai/code,better-sqlite3 ' +
+        '--ignore-scripts=false --include=optional --allow-scripts=@minimax-ai/code ' +
         '--registry https://registry.npmjs.org/',
     });
   });
@@ -434,7 +434,7 @@ describe('McodeUpdateApplication', () => {
           '@minimax-ai/code@1.2.4',
           '--ignore-scripts=false',
           '--include=optional',
-          '--allow-scripts=@minimax-ai/code,better-sqlite3',
+          '--allow-scripts=@minimax-ai/code',
           '--registry',
           'https://registry.npmmirror.com/',
         ],
@@ -531,13 +531,13 @@ describe('MCode update install-source commands', () => {
         '@minimax-ai/code@1.2.4',
         '--ignore-scripts=false',
         '--include=optional',
-        '--allow-scripts=@minimax-ai/code,better-sqlite3',
+        '--allow-scripts=@minimax-ai/code',
         '--registry',
         'https://registry.npmjs.org/',
       ],
       display:
         'npm install --global @minimax-ai/code@1.2.4 --ignore-scripts=false --include=optional ' +
-        '--allow-scripts=@minimax-ai/code,better-sqlite3 --registry https://registry.npmjs.org/',
+        '--allow-scripts=@minimax-ai/code --registry https://registry.npmjs.org/',
     });
     expect(buildMcodePackageManagerCommand('bun-global', '1.2.4', 'win32')).toEqual({
       executable: 'bun.exe',
@@ -578,13 +578,13 @@ describe('MCode update install-source commands', () => {
         '@minimax-ai/code@1.2.4',
         '--ignore-scripts=false',
         '--include=optional',
-        '--allow-scripts=@minimax-ai/code,better-sqlite3',
+        '--allow-scripts=@minimax-ai/code',
         '--registry',
         'https://registry.npmjs.org/',
       ],
       display:
         '/opt/minimax/runtime/node/bin/npm install --global --prefix /opt/minimax ' +
-        '@minimax-ai/code@1.2.4 --ignore-scripts=false --include=optional --allow-scripts=@minimax-ai/code,better-sqlite3 --registry https://registry.npmjs.org/',
+        '@minimax-ai/code@1.2.4 --ignore-scripts=false --include=optional --allow-scripts=@minimax-ai/code --registry https://registry.npmjs.org/',
     });
   });
 
@@ -614,7 +614,7 @@ describe('MCode update install-source commands', () => {
       '@minimax-ai/code@1.2.4',
       '--ignore-scripts=false',
       '--include=optional',
-      '--allow-scripts=@minimax-ai/code,better-sqlite3',
+      '--allow-scripts=@minimax-ai/code',
       '--registry',
       'https://registry.npmmirror.com/',
     ]);
@@ -1134,7 +1134,7 @@ describe('MCode update install-source commands', () => {
     const command = buildMcodePackageManagerCommand(source, '1.2.4', 'linux');
     const scriptOptions =
       source === 'npm-global'
-        ? ' --ignore-scripts=false --include=optional --allow-scripts=@minimax-ai/code,better-sqlite3'
+        ? ' --ignore-scripts=false --include=optional --allow-scripts=@minimax-ai/code'
         : '';
 
     expect(command.args.slice(-2)).toEqual([
@@ -1234,7 +1234,7 @@ describe('MCode update install-source commands', () => {
         '@minimax-ai/code@1.2.4',
         '--ignore-scripts=false',
         '--include=optional',
-        '--allow-scripts=@minimax-ai/code,better-sqlite3',
+        '--allow-scripts=@minimax-ai/code',
         '--registry',
         'https://registry.npmjs.org/',
       ],

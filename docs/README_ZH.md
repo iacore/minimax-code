@@ -176,7 +176,7 @@ irm https://filecdn.minimax.chat/public/install.ps1 | iex
 **npm** —— 适用于已安装 **Node.js 22.19+（22.x）、24.2+（24.x）、25 或 26** 的环境：
 
 ```bash
-npm install -g @minimax-ai/code@latest --registry=https://registry.npmjs.org/ --ignore-scripts=false --include=optional --allow-scripts=@minimax-ai/code,better-sqlite3
+npm install -g @minimax-ai/code@latest --registry=https://registry.npmjs.org/ --ignore-scripts=false --include=optional --allow-scripts=@minimax-ai/code
 ```
 
 该命令使用公共 npm registry，包含可选的 SQLite 原生依赖并允许执行安装脚本。版本固定与 Node.js 兼容说明见[安装指南](docs/installation.md)。

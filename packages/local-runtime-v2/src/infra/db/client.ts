@@ -1,12 +1,33 @@
 import { mkdirSync, statSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { isBunSqliteRuntime, loadBunSqliteDatabaseConstructor } from '@mavis/shared';
-import { drizzle } from 'drizzle-orm/better-sqlite3';
-import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
+import { loadBunSqliteDatabaseConstructor } from '@mavis/shared';
+import { createEffectSqlAppDb } from './sql.js';
+export interface RunResult {
+  readonly changes: number;
+  readonly lastInsertRowid: number | bigint;
+}
 
-export type AppDb = BetterSQLite3Database;
+export interface PreparedStatement<T = any> {
+  get(...params: unknown[]): T | undefined;
+  all(...params: unknown[]): T[];
+  run(...params: unknown[]): RunResult;
+}
 
+export interface AppDb {
+  get<T = any>(query: any, ...params: unknown[]): T | undefined;
+  all<T = any>(query: any, ...params: unknown[]): T[];
+  run(query: any, ...params: unknown[]): RunResult;
+  exec(sql: string): void;
+  prepare<T = any>(sql: string): PreparedStatement<T>;
+  transaction<T>(
+    fn: (tx: AppDb) => T,
+    config?: { readonly behavior?: 'deferred' | 'immediate' | 'exclusive' },
+  ): T;
+}
+
+export function createAppDb(client: BetterSqlite3Instance): AppDb {
+  return createEffectSqlAppDb(client);
+}
 interface BetterSqlite3Statement {
   all(...params: unknown[]): unknown[];
   get(...params: unknown[]): unknown;
@@ -38,7 +59,9 @@ export interface BetterSqlite3Instance {
 
 interface BetterSqlite3Transaction<T> {
   (): T;
+  deferred(): T;
   immediate(): T;
+  exclusive(): T;
 }
 
 export type BetterSqlite3Constructor = new (
@@ -91,13 +114,13 @@ export interface DatabaseClientOptions {
   readonly relativePath?: string;
   /** 查询已有数据库，不创建目录、文件或设置写入 PRAGMA。 */
   readonly readonly?: boolean;
-  /** 覆盖 better-sqlite3 加载路径（Electron native rebuild 场景） */
+  /** 保留的 SQLite 模块覆盖路径；Bun 运行时使用内置 bun:sqlite。 */
   readonly sqlite3ModulePath?: string;
 }
 
 export class DatabaseClient {
   private rawDb_: BetterSqlite3Instance | null = null;
-  private drizzleDb: AppDb | null = null;
+  private appDb: AppDb | null = null;
   private readonly dbPath: string;
   private readonly options: DatabaseClientOptions;
 
@@ -107,9 +130,9 @@ export class DatabaseClient {
   }
 
   get db(): AppDb {
-    if (!this.drizzleDb) this.open();
-    if (!this.drizzleDb) throw new Error('Database connection was not initialized');
-    return this.drizzleDb;
+    if (!this.appDb) this.open();
+    if (!this.appDb) throw new Error('Database connection was not initialized');
+    return this.appDb;
   }
 
   /** 数据库主文件路径（备份 campaign identity 与磁盘预检需要读取源文件元数据）。 */
@@ -117,7 +140,7 @@ export class DatabaseClient {
     return this.dbPath;
   }
 
-  /** 获取底层 better-sqlite3 句柄（用于 raw SQL / migration） */
+  /** 获取底层 bun:sqlite 兼容句柄（用于 raw SQL / migration） */
   get rawDb(): BetterSqlite3Instance {
     if (!this.rawDb_) this.open();
     const rawDb = this.rawDb_;
@@ -189,7 +212,7 @@ export class DatabaseClient {
     if (this.rawDb_) {
       this.rawDb_.close();
       this.rawDb_ = null;
-      this.drizzleDb = null;
+      this.appDb = null;
     }
   }
 
@@ -208,9 +231,8 @@ export class DatabaseClient {
         if (isNewDatabaseFile) sqlite.exec(NEW_DATABASE_PRAGMAS);
         sqlite.exec(WRITABLE_CONNECTION_PRAGMAS);
       }
-      const drizzleDb = drizzle({ client: sqlite as never });
       this.rawDb_ = sqlite;
-      this.drizzleDb = drizzleDb;
+      this.appDb = createAppDb(sqlite);
       return sqlite;
     } catch (error) {
       try {
@@ -223,40 +245,9 @@ export class DatabaseClient {
   }
 }
 
-/** Resolve the native SQLite constructor for target and read-only source connections. */
-export function loadSqlite3Constructor(overrideModulePath?: string): BetterSqlite3Constructor {
-  const overridePath = overrideModulePath?.trim() || process.env.MAVIS_SQLITE3_MODULE_PATH?.trim();
-  const require = createRequire(import.meta.url);
-  if (overridePath) {
-    const loaded: unknown = createRequire(join(overridePath, 'package.json'))('better-sqlite3');
-    return resolveSqliteConstructor(loaded);
-  }
-  if (isBunSqliteRuntime()) {
-    // Bun runtime (bun start, the AOT binary): SQLite ships inside Bun.
-    return resolveSqliteConstructor(loadBunSqliteDatabaseConstructor());
-  }
-  try {
-    const loaded: unknown = require('better-sqlite3');
-    return resolveSqliteConstructor(loaded);
-  } catch (error) {
-    // An AOT binary resolves imports from /$bunfs, which sees no node_modules;
-    // the externals aot.mjs copies sit beside the executable.
-    for (const candidate of nativeModuleCandidates('better-sqlite3')) {
-      try {
-        const loaded: unknown = createRequire(join(candidate, 'package.json'))('better-sqlite3');
-        return resolveSqliteConstructor(loaded);
-      } catch {
-        continue;
-      }
-    }
-    throw error;
-  }
-}
-
-/** Directories beside the executable that may carry native external modules. */
-function nativeModuleCandidates(name: string): readonly string[] {
-  const execDir = dirname(process.execPath);
-  return [join(execDir, 'node_modules', name), join(execDir, '..', 'node_modules', name)];
+/** Resolve the bun:sqlite-backed database constructor. */
+export function loadSqlite3Constructor(_overrideModulePath?: string): BetterSqlite3Constructor {
+  return resolveSqliteConstructor(loadBunSqliteDatabaseConstructor());
 }
 
 function resolveSqliteConstructor(loaded: unknown): BetterSqlite3Constructor {
@@ -264,7 +255,7 @@ function resolveSqliteConstructor(loaded: unknown): BetterSqlite3Constructor {
   if (isObject(loaded) && typeof loaded.default === 'function') {
     return loaded.default as BetterSqlite3Constructor;
   }
-  throw new TypeError('better-sqlite3 module does not export a database constructor');
+  throw new TypeError('bun:sqlite module does not export a database constructor');
 }
 
 function isMissingOrEmptyFile(path: string): boolean {

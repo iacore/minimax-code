@@ -1,5 +1,5 @@
-import { sql } from 'drizzle-orm';
-import { check, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { sql } from '../schema-core.js';
+import { check, integer, sqliteTable, text } from '../schema-core.js';
 
 /**
  * One row per Skill the catalog has listed or the model has loaded, keyed by the

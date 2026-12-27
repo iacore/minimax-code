@@ -5,7 +5,7 @@ import {
   sqliteTable,
   text,
   uniqueIndex,
-} from 'drizzle-orm/sqlite-core';
+} from '../schema-core.js';
 
 /**
  * One searchable part of a display message in Bunny's current main conversation: its
@@ -57,7 +57,7 @@ export const messageSearchState = sqliteTable('local_runtime_message_search_stat
 /**
  * The FTS5 table (DDL in m0055): `words` holds word-level tokens, `chars` single CJK
  * characters and whole other runs, both pre-tokenized and joined by spaces. Declared
- * here only so queries are built with Drizzle; its rowid is the document id.
+ * here only so schema metadata stays centralized; its rowid is the document id.
  */
 export const messageSearchFts = sqliteTable('local_runtime_message_search_fts', {
   rowid: integer('rowid').primaryKey(),

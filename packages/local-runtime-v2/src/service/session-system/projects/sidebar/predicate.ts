@@ -1,75 +1,71 @@
 import { projectConversationRootPredicate } from '../../sessions/repo/filters.js';
-import {
-  and,
-  eq,
-  inArray,
-  isNull,
-  ne,
-  notInArray,
-  or,
-  sql,
-  type SQL,
-} from 'drizzle-orm';
 import type { AppDb } from '../../../../infra/db/client.js';
+import { sql, type SqlFragment } from '../../../../infra/db/sql.js';
 import { explicitWorkspaceProjectPredicate } from '../repo/activity.js';
-import { sessions as s, sessionAgentState as a } from '../../../../infra/db/schema/sessions.js';
-import { projects as p } from '../../../../infra/db/schema/projects.js';
-import { turnIngress as t } from '../../../../infra/db/schema/turn.js';
 import type { NormalizedSidebarQuery } from './context.js';
 import { sessionAfterProjectRemoval } from '../../shared/project-removal.js';
 
 export const TRUSTED_IM_MARKER = '[mavis:trusted-legacy-im-root]';
-export const ordinarySidebarSession = or(isNull(s.purpose), ne(s.purpose, 'miniapp-authoring'))!;
-const trustedImRoot = and(
-  eq(s.sessionType, 'root'),
-  eq(s.sessionKind, 'conversation'),
-  or(
-    eq(s.purpose, TRUSTED_IM_MARKER),
-    sql`substr(${s.purpose}, -${TRUSTED_IM_MARKER.length + 1}) = ${`\n${TRUSTED_IM_MARKER}`}`,
-  ),
-)!;
-export const canonicalOwner = sql<string>`CASE WHEN ${s.agentName} IN ('main','mavis') THEN 'mavis' ELSE ${s.agentName} END`;
-export const isDone = sql<boolean>`(${s.status} = 'idle' AND EXISTS (
-  SELECT 1 FROM ${a} WHERE ${a.sessionId} = ${s.sessionId} AND ${a.terminalOutcome} = 'completed'
-) AND NOT EXISTS (SELECT 1 FROM ${t} WHERE ${t.sessionId} = ${s.sessionId} AND ${t.status} = 'accepted'))`;
+const SESSION_ID = sql.literal('local_runtime_sessions.session_id');
+const PROJECT_ID = sql.literal('local_runtime_projects.project_id');
+
+export const ordinarySidebarSession: SqlFragment = sql`(local_runtime_sessions.purpose IS NULL OR local_runtime_sessions.purpose <> 'miniapp-authoring')`;
+const trustedImRoot: SqlFragment = sql`(local_runtime_sessions.session_type = 'root'
+  AND local_runtime_sessions.session_kind = 'conversation'
+  AND (local_runtime_sessions.purpose = ${TRUSTED_IM_MARKER}
+    OR substr(local_runtime_sessions.purpose, -${TRUSTED_IM_MARKER.length + 1}) = ${`\n${TRUSTED_IM_MARKER}`}))`;
+export const canonicalOwner: SqlFragment = sql`CASE WHEN local_runtime_sessions.agent_name IN ('main','mavis') THEN 'mavis' ELSE local_runtime_sessions.agent_name END`;
+export const isDone: SqlFragment = sql`(local_runtime_sessions.status = 'idle' AND EXISTS (
+  SELECT 1 FROM local_runtime_session_agent_state
+  WHERE local_runtime_session_agent_state.session_id = local_runtime_sessions.session_id
+    AND local_runtime_session_agent_state.terminal_outcome = 'completed'
+) AND NOT EXISTS (
+  SELECT 1 FROM local_runtime_turn_ingress
+  WHERE local_runtime_turn_ingress.session_id = local_runtime_sessions.session_id
+    AND local_runtime_turn_ingress.status = 'accepted'
+))`;
 function membership(
-  column: SQL | typeof s.sessionId | typeof p.projectId,
+  column: SqlFragment,
   values: readonly (string | number)[],
   negate = false,
-): SQL {
+): SqlFragment {
+  const list = JSON.stringify(values);
   return negate
-    ? sql`${column} NOT IN (SELECT value FROM json_each(${JSON.stringify(values)}))`
-    : sql`${column} IN (SELECT value FROM json_each(${JSON.stringify(values)}))`;
+    ? sql`${column} NOT IN (SELECT value FROM json_each(${list}))`
+    : sql`${column} IN (SELECT value FROM json_each(${list}))`;
 }
 export function eligible(
   includeHiddenProject = false,
   internalRootIds: readonly string[] = [],
   includeArchived = false,
   bunny?: Pick<NormalizedSidebarQuery, 'bunnyCreatedIds' | 'showBunnyCreatedSessions'>,
-): SQL {
-  return and(
-    eq(s.columnarVersion, 3),
-    includeArchived ? undefined : eq(s.archived, 0),
-    isNull(s.parentSessionId),
-    includeHiddenProject ? undefined : eq(p.hidden, 0),
+): SqlFragment {
+  const conditions: (SqlFragment | undefined)[] = [
+    sql`local_runtime_sessions.columnar_version = 3`,
+    includeArchived ? undefined : sql`local_runtime_sessions.archived = 0`,
+    sql`local_runtime_sessions.parent_session_id IS NULL`,
+    includeHiddenProject ? undefined : sql`local_runtime_projects.hidden = 0`,
     sessionAfterProjectRemoval(),
-    membership(s.sessionId, internalRootIds, true),
+    membership(SESSION_ID, internalRootIds, true),
     bunny && !bunny.showBunnyCreatedSessions && bunny.bunnyCreatedIds.length
-      ? membership(s.sessionId, bunny.bunnyCreatedIds, true)
+      ? membership(SESSION_ID, bunny.bunnyCreatedIds, true)
       : undefined,
-    or(
-      bunny?.showBunnyCreatedSessions && bunny.bunnyCreatedIds.length
-        ? and(eq(s.sessionKind, 'conversation'), membership(s.sessionId, bunny.bunnyCreatedIds))
-        : undefined,
-      and(
-        eq(s.sessionType, 'branch'),
-        ne(s.visibility, 'hidden'),
-        notInArray(s.sessionKind, ['peek', 'task', 'channel']),
-      ),
-      and(eq(s.sessionType, 'branch'), eq(s.sessionKind, 'channel')),
-      and(ne(s.visibility, 'hidden'), projectConversationRootPredicate()),
-    ),
-  )!;
+  ];
+  const branches: SqlFragment[] = [];
+  if (bunny?.showBunnyCreatedSessions && bunny.bunnyCreatedIds.length) {
+    branches.push(
+      sql`(local_runtime_sessions.session_kind = 'conversation' AND ${membership(SESSION_ID, bunny.bunnyCreatedIds)})`,
+    );
+  }
+  branches.push(
+    sql`(local_runtime_sessions.session_type = 'branch'
+      AND local_runtime_sessions.visibility <> 'hidden'
+      AND local_runtime_sessions.session_kind NOT IN ('peek', 'task', 'channel'))`,
+    sql`(local_runtime_sessions.session_type = 'branch' AND local_runtime_sessions.session_kind = 'channel')`,
+    sql`(local_runtime_sessions.visibility <> 'hidden' AND ${projectConversationRootPredicate()})`,
+  );
+  conditions.push(sql.or(branches));
+  return sql.and(conditions.filter((condition): condition is SqlFragment => condition !== undefined));
 }
 /**
  * Whether a Project is in the sidebar list. A workspace project stays listed after all of its
@@ -80,7 +76,7 @@ export function eligible(
  * share it; `excludedSessionId` asks how it stood before that Session was created.
  */
 export function listedProjectPredicate(
-  db: AppDb,
+  _db: AppDb,
   {
     internalRootIds,
     query,
@@ -93,74 +89,94 @@ export function listedProjectPredicate(
     excludedSessionId?: string;
     projectId?: number;
   },
-): SQL {
+): SqlFragment {
   // Resolve projects with matching sessions once; scope single-project relist checks by project ID.
-  const hasEligibleSession = (includeArchived: boolean) => {
-    const candidates = db
-      .select({ id: s.projectId })
-      .from(s)
-      .innerJoin(p, eq(p.projectId, s.projectId))
-      .where(
-        and(
-          projectId === undefined ? undefined : eq(s.projectId, projectId),
-          excludedSessionId === undefined ? undefined : ne(s.sessionId, excludedSessionId),
-          eligible(false, internalRootIds, includeArchived, query),
-          ordinarySidebarSession,
-        ),
-      );
-    return inArray(p.projectId, projectId === undefined ? candidates : candidates.limit(1));
+  const hasEligibleSession = (includeArchived: boolean): SqlFragment => {
+    const conditions: (SqlFragment | undefined)[] = [
+      projectId === undefined ? undefined : sql`local_runtime_sessions.project_id = ${projectId}`,
+      excludedSessionId === undefined
+        ? undefined
+        : sql`local_runtime_sessions.session_id <> ${excludedSessionId}`,
+      eligible(false, internalRootIds, includeArchived, query),
+      ordinarySidebarSession,
+    ];
+    const where = sql.and(conditions.filter((condition): condition is SqlFragment => condition !== undefined));
+    const limit = projectId === undefined ? sql.literal('') : sql`LIMIT 1`;
+    return sql`local_runtime_projects.project_id IN (
+      SELECT local_runtime_sessions.project_id
+      FROM local_runtime_sessions
+      INNER JOIN local_runtime_projects
+        ON local_runtime_projects.project_id = local_runtime_sessions.project_id
+      WHERE ${where}
+      ${limit}
+    )`;
   };
-  return or(
+  return sql.or([
     hasEligibleSession(false),
-    and(eq(p.projectKind, 'workspace'), hasEligibleSession(true)),
+    sql`(local_runtime_projects.project_kind = 'workspace' AND ${hasEligibleSession(true)})`,
     explicitWorkspaceProjectPredicate,
-  )!;
+  ]);
 }
 export function sidebarProjectPredicate(
   q: NormalizedSidebarQuery,
   includePinnedProject = false,
-): SQL {
-  return and(
-    eq(p.hidden, 0),
-    includePinnedProject ? undefined : eq(p.pinned, 0),
-    membership(p.projectId, q.excludedProjectIds, true),
-  )!;
+): SqlFragment {
+  const conditions: (SqlFragment | undefined)[] = [
+    sql`local_runtime_projects.hidden = 0`,
+    includePinnedProject ? undefined : sql`local_runtime_projects.pinned = 0`,
+    membership(PROJECT_ID, q.excludedProjectIds, true),
+  ];
+  return sql.and(conditions.filter((condition): condition is SqlFragment => condition !== undefined));
 }
-export function sidebarPredicate(q: NormalizedSidebarQuery, includePinnedProject = false): SQL {
-  const typeConditions: Record<string, SQL> = {
-    chat: eq(p.projectKind, 'default'),
-    task: eq(p.projectKind, 'workspace'),
-    cron: or(eq(s.sessionKind, 'cron'), membership(s.sessionId, q.cronTargetIds))!,
-    im: or(eq(s.sessionKind, 'channel'), membership(s.sessionId, q.bindingIds), trustedImRoot)!,
+export function sidebarPredicate(q: NormalizedSidebarQuery, includePinnedProject = false): SqlFragment {
+  const typeConditions: Record<string, SqlFragment> = {
+    chat: sql`local_runtime_projects.project_kind = 'default'`,
+    task: sql`local_runtime_projects.project_kind = 'workspace'`,
+    cron: sql.or([
+      sql`local_runtime_sessions.session_kind = 'cron'`,
+      membership(SESSION_ID, q.cronTargetIds),
+    ]),
+    im: sql.or([
+      sql`local_runtime_sessions.session_kind = 'channel'`,
+      membership(SESSION_ID, q.bindingIds),
+      trustedImRoot,
+    ]),
   };
-  const statusConditions: Record<string, SQL> = {
-    working: eq(s.status, 'started'),
+  const statusConditions: Record<string, SqlFragment> = {
+    working: sql`local_runtime_sessions.status = 'started'`,
     done: isDone,
-    unread: membership(s.sessionId, q.unreadIds),
+    unread: membership(SESSION_ID, q.unreadIds),
   };
-  return and(
+  const conditions: (SqlFragment | undefined)[] = [
     eligible(false, q.internalRootIds, false, q),
     ordinarySidebarSession,
     sidebarProjectPredicate(q, includePinnedProject),
-    membership(s.sessionId, q.excludedIds, true),
-    q.types.length ? or(...q.types.map((v) => typeConditions[v])) : undefined,
-    q.statuses.length ? or(...q.statuses.map((v) => statusConditions[v])) : undefined,
+    membership(SESSION_ID, q.excludedIds, true),
+    anyOf(q.types.map((value) => typeConditions[value])),
+    anyOf(q.statuses.map((value) => statusConditions[value])),
     q.agentNames.length ? membership(canonicalOwner, q.agentNames) : undefined,
-    q.activityDays ? sql`${s.updatedAtMs} >= ${q.nowMs - q.activityDays * 86400000}` : undefined,
-  )!;
+    q.activityDays
+      ? sql`local_runtime_sessions.updated_at_ms >= ${q.nowMs - q.activityDays * 86400000}`
+      : undefined,
+  ];
+  return sql.and(conditions.filter((condition): condition is SqlFragment => condition !== undefined));
+}
+function anyOf(conditions: readonly (SqlFragment | undefined)[]): SqlFragment | undefined {
+  const active = conditions.filter((condition): condition is SqlFragment => condition !== undefined);
+  return active.length > 0 ? sql.or(active) : undefined;
 }
 export function tupleAfter(
-  columns: SQL[],
+  columns: SqlFragment[],
   values: unknown[] | undefined,
   descending: boolean[],
-): SQL | undefined {
+): SqlFragment | undefined {
   if (!values) return undefined;
-  return or(
-    ...columns.map((column, i) =>
-      and(
-        ...columns.slice(0, i).map((c, j) => sql`${c} = ${values[j]}`),
-        descending[i] ? sql`${column} < ${values[i]}` : sql`${column} > ${values[i]}`,
-      ),
-    ),
-  );
+  const branches = columns.map((column, i) => {
+    const equals = columns.slice(0, i).map((c, j) => sql`${c} = ${values[j]}`);
+    const comparison = descending[i]
+      ? sql`${column} < ${values[i]}`
+      : sql`${column} > ${values[i]}`;
+    return sql.and([...equals, comparison]);
+  });
+  return sql.or(branches);
 }

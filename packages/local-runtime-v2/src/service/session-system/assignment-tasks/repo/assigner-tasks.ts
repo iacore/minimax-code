@@ -1,10 +1,5 @@
-import { and, count, eq, inArray } from 'drizzle-orm';
-
 import type { BunnyDb, BunnyTx } from '../../../../infra/db/bunny-store.js';
-import {
-  bunnyAssignmentTaskEvents,
-  bunnyAssignmentTasks,
-} from '../../../../infra/db/schema/bunny-store.js';
+import { sql } from '../../../../infra/db/sql.js';
 
 /**
  * The task graph's part of resetting one assigner's work: the tasks that assigner recorded
@@ -24,51 +19,44 @@ export interface AssignerTasks {
 }
 
 export function createAssignerTasks(bunny: BunnyDb, assignerAgentName: string): AssignerTasks {
-  const assigned = eq(bunnyAssignmentTasks.assignerAgentName, assignerAgentName);
+  const assigned = sql`assigner_agent_name = ${assignerAgentName}`;
   return {
     sessionIds: (among) =>
       bunny
-        .select({ sessionId: bunnyAssignmentTasks.sessionId })
-        .from(bunnyAssignmentTasks)
-        .where(
-          among ? and(assigned, inArray(bunnyAssignmentTasks.sessionId, [...among])) : assigned,
+        .all<{ sessionId: string }>(
+          sql`SELECT session_id AS sessionId FROM local_runtime_assignment_tasks
+            WHERE ${assigned}
+              ${among ? sql`AND ${sql.in('session_id', [...among])}` : sql.literal('')}`,
         )
-        .all()
         .map((row) => row.sessionId),
     eventCount: (db = bunny) => {
-      const tasks = db
-        .select({ taskId: bunnyAssignmentTasks.taskId })
-        .from(bunnyAssignmentTasks)
-        .where(assigned);
-      return (
-        db
-          .select({ value: count() })
-          .from(bunnyAssignmentTaskEvents)
-          .where(inArray(bunnyAssignmentTaskEvents.taskId, tasks))
-          .get()?.value ?? 0
+      const row = db.get<{ value: number }>(
+        sql`SELECT count(*) AS value FROM local_runtime_assignment_task_events
+          WHERE task_id IN (
+            SELECT task_id FROM local_runtime_assignment_tasks WHERE ${assigned}
+          )`,
       );
+      return row?.value ?? 0;
     },
-    clear: (tx) => tx.delete(bunnyAssignmentTasks).where(assigned).run().changes,
+    clear: (tx) => tx.run(sql`DELETE FROM local_runtime_assignment_tasks WHERE ${assigned}`).changes,
     clearSessions: (tx, sessionIds) => {
       const taskIds = sessionIds.length
         ? tx
-            .select({ taskId: bunnyAssignmentTasks.taskId })
-            .from(bunnyAssignmentTasks)
-            .where(and(assigned, inArray(bunnyAssignmentTasks.sessionId, [...sessionIds])))
-            .all()
+            .all<{ taskId: string }>(
+              sql`SELECT task_id AS taskId FROM local_runtime_assignment_tasks
+                WHERE ${assigned} AND ${sql.in('session_id', [...sessionIds])}`,
+            )
             .map((row) => row.taskId)
         : [];
       if (!taskIds.length) return { tasks: 0, events: 0 };
       const events =
-        tx
-          .select({ value: count() })
-          .from(bunnyAssignmentTaskEvents)
-          .where(inArray(bunnyAssignmentTaskEvents.taskId, taskIds))
-          .get()?.value ?? 0;
-      const tasks = tx
-        .delete(bunnyAssignmentTasks)
-        .where(inArray(bunnyAssignmentTasks.taskId, taskIds))
-        .run().changes;
+        tx.get<{ value: number }>(
+          sql`SELECT count(*) AS value FROM local_runtime_assignment_task_events
+            WHERE ${sql.in('task_id', taskIds)}`,
+        )?.value ?? 0;
+      const tasks = tx.run(
+        sql`DELETE FROM local_runtime_assignment_tasks WHERE ${sql.in('task_id', taskIds)}`,
+      ).changes;
       return { tasks, events };
     },
   };

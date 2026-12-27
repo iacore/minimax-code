@@ -1,8 +1,5 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
-
 import type { AppDb } from '../../../../infra/db/client.js';
-import { sessionFileSyncs } from '../../../../infra/db/schema/session-file-sync.js';
-import { sessions } from '../../../../infra/db/schema/sessions.js';
+import { sql } from '../../../../infra/db/sql.js';
 
 export type SessionFileSyncSource = Pick<
   SessionFileSyncRecord,
@@ -47,84 +44,81 @@ export interface SessionFileSyncRepository {
 /** Keeps every `IN (...)` well under SQLite's bound-parameter limit. */
 const PATH_QUERY_CHUNK = 500;
 
+const SYNC_COLUMNS = sql`session_id AS sessionId, path, node_id AS nodeId, sha256,
+  size, mtime_ms AS mtimeMs, drive_path AS drivePath, updated_at_ms AS updatedAtMs,
+  account_id AS accountId`;
+
 export function createSessionFileSyncRepository(options: {
   readonly db: AppDb;
 }): SessionFileSyncRepository {
   const { db } = options;
   return {
     async querySources({ nodeIds, offset, limit }) {
-      const rows = db
-        .select({
-          sessionId: sessionFileSyncs.sessionId,
-          path: sessionFileSyncs.path,
-          nodeId: sessionFileSyncs.nodeId,
-          updatedAtMs: sessionFileSyncs.updatedAtMs,
-          sha256: sessionFileSyncs.sha256,
-          accountId: sessionFileSyncs.accountId,
-        })
-        .from(sessionFileSyncs)
-        .innerJoin(sessions, eq(sessionFileSyncs.sessionId, sessions.sessionId))
-        .where(
-          and(
-            eq(sessions.columnarVersion, 3),
-            eq(sessions.visibility, 'visible'),
-            nodeIds ? inArray(sessionFileSyncs.nodeId, [...nodeIds]) : undefined,
-          ),
-        )
-        .orderBy(
-          desc(sessionFileSyncs.updatedAtMs),
-          asc(sessionFileSyncs.sessionId),
-          asc(sessionFileSyncs.path),
-        )
-        .limit(limit)
-        .offset(offset)
-        .all();
+      const nodeFilter = nodeIds
+        ? nodeIds.length === 0
+          ? sql`AND 1=0`
+          : sql`AND ${sql.in('sfs.node_id', [...nodeIds])}`
+        : sql.literal('');
+      const rows = db.all<{
+        sessionId: string;
+        path: string;
+        nodeId: string;
+        updatedAtMs: number;
+        sha256: string;
+        accountId: string | null;
+      }>(
+        sql`SELECT sfs.session_id AS sessionId, sfs.path AS path, sfs.node_id AS nodeId,
+            sfs.updated_at_ms AS updatedAtMs, sfs.sha256 AS sha256, sfs.account_id AS accountId
+          FROM local_runtime_session_file_syncs AS sfs
+          INNER JOIN local_runtime_sessions AS sessions ON sfs.session_id = sessions.session_id
+          WHERE sessions.columnar_version = 3
+            AND sessions.visibility = 'visible'
+            ${nodeFilter}
+          ORDER BY sfs.updated_at_ms DESC, sfs.session_id ASC, sfs.path ASC
+          LIMIT ${limit} OFFSET ${offset}`,
+      );
       return rows.map((row) => ({ ...row, accountId: row.accountId ?? undefined }));
     },
     async invalidateSources(sources) {
       return db.transaction((tx) =>
         sources.flatMap((source) =>
-          tx
-            .delete(sessionFileSyncs)
-            .where(
-              and(
-                eq(sessionFileSyncs.sessionId, source.sessionId),
-                eq(sessionFileSyncs.path, source.path),
-                eq(sessionFileSyncs.nodeId, source.nodeId),
-                eq(sessionFileSyncs.updatedAtMs, source.updatedAtMs),
-                eq(sessionFileSyncs.sha256, source.sha256),
-                source.accountId
-                  ? eq(sessionFileSyncs.accountId, source.accountId)
-                  : isNull(sessionFileSyncs.accountId),
-              ),
-            )
-            .returning({
-              sessionId: sessionFileSyncs.sessionId,
-              path: sessionFileSyncs.path,
-              nodeId: sessionFileSyncs.nodeId,
-              updatedAtMs: sessionFileSyncs.updatedAtMs,
-              sha256: sessionFileSyncs.sha256,
-            })
-            .all(),
+          tx.all<{
+            sessionId: string;
+            path: string;
+            nodeId: string;
+            updatedAtMs: number;
+            sha256: string;
+          }>(
+            sql`DELETE FROM local_runtime_session_file_syncs
+              WHERE session_id = ${source.sessionId}
+                AND path = ${source.path}
+                AND node_id = ${source.nodeId}
+                AND updated_at_ms = ${source.updatedAtMs}
+                AND sha256 = ${source.sha256}
+                AND ${
+                  source.accountId
+                    ? sql`account_id = ${source.accountId}`
+                    : sql`account_id IS NULL`
+                }
+              RETURNING session_id AS sessionId, path AS path, node_id AS nodeId,
+                updated_at_ms AS updatedAtMs, sha256 AS sha256`,
+          ),
         ),
       );
     },
     async bindOwner(sources, accountId) {
       db.transaction((tx) => {
         for (const source of sources)
-          tx.update(sessionFileSyncs)
-            .set({ accountId })
-            .where(
-              and(
-                eq(sessionFileSyncs.sessionId, source.sessionId),
-                eq(sessionFileSyncs.path, source.path),
-                eq(sessionFileSyncs.nodeId, source.nodeId),
-                eq(sessionFileSyncs.updatedAtMs, source.updatedAtMs),
-                eq(sessionFileSyncs.sha256, source.sha256),
-                isNull(sessionFileSyncs.accountId),
-              ),
-            )
-            .run();
+          tx.run(
+            sql`UPDATE local_runtime_session_file_syncs
+              SET account_id = ${accountId}
+              WHERE session_id = ${source.sessionId}
+                AND path = ${source.path}
+                AND node_id = ${source.nodeId}
+                AND updated_at_ms = ${source.updatedAtMs}
+                AND sha256 = ${source.sha256}
+                AND account_id IS NULL`,
+          );
       });
     },
     async getByPaths(sessionId, paths) {
@@ -133,49 +127,46 @@ export function createSessionFileSyncRepository(options: {
       for (let start = 0; start < unique.length; start += PATH_QUERY_CHUNK) {
         const chunk = unique.slice(start, start + PATH_QUERY_CHUNK);
         records.push(
-          ...db
-            .select()
-            .from(sessionFileSyncs)
-            .where(
-              and(eq(sessionFileSyncs.sessionId, sessionId), inArray(sessionFileSyncs.path, chunk)),
-            )
-            .all(),
+          ...db.all<SessionFileSyncRecord>(
+            sql`SELECT ${SYNC_COLUMNS}
+              FROM local_runtime_session_file_syncs
+              WHERE session_id = ${sessionId} AND ${sql.in('path', chunk)}`,
+          ),
         );
       }
       return records;
     },
     async upsert(record) {
-      db.insert(sessionFileSyncs)
-        .values(record)
-        .onConflictDoUpdate({
-          target: [sessionFileSyncs.sessionId, sessionFileSyncs.path],
-          set: {
-            nodeId: record.nodeId,
-            accountId: record.accountId ?? null,
-            sha256: record.sha256,
-            size: record.size,
-            mtimeMs: record.mtimeMs,
-            drivePath: record.drivePath,
-            updatedAtMs: sql`max(${sessionFileSyncs.updatedAtMs} + 1, ${record.updatedAtMs})`,
-          },
-        })
-        .run();
+      db.run(
+        sql`INSERT INTO local_runtime_session_file_syncs
+          (session_id, path, node_id, account_id, sha256, size, mtime_ms, drive_path, updated_at_ms)
+          VALUES (
+            ${record.sessionId}, ${record.path}, ${record.nodeId},
+            ${record.accountId ?? null}, ${record.sha256}, ${record.size},
+            ${record.mtimeMs}, ${record.drivePath}, ${record.updatedAtMs}
+          )
+          ON CONFLICT (session_id, path) DO UPDATE SET
+            node_id = excluded.node_id,
+            account_id = excluded.account_id,
+            sha256 = excluded.sha256,
+            size = excluded.size,
+            mtime_ms = excluded.mtime_ms,
+            drive_path = excluded.drive_path,
+            updated_at_ms = max(updated_at_ms + 1, ${record.updatedAtMs})`,
+      );
     },
     async updateStat(input) {
       // Guarded by sha256 so a concurrent re-upload's row is never stamped with this stat.
-      db.update(sessionFileSyncs)
-        .set({ size: input.size, mtimeMs: input.mtimeMs })
-        .where(
-          and(
-            eq(sessionFileSyncs.sessionId, input.sessionId),
-            eq(sessionFileSyncs.path, input.path),
-            eq(sessionFileSyncs.sha256, input.sha256),
-          ),
-        )
-        .run();
+      db.run(
+        sql`UPDATE local_runtime_session_file_syncs
+          SET size = ${input.size}, mtime_ms = ${input.mtimeMs}
+          WHERE session_id = ${input.sessionId}
+            AND path = ${input.path}
+            AND sha256 = ${input.sha256}`,
+      );
     },
     async deleteSession(sessionId) {
-      db.delete(sessionFileSyncs).where(eq(sessionFileSyncs.sessionId, sessionId)).run();
+      db.run(sql`DELETE FROM local_runtime_session_file_syncs WHERE session_id = ${sessionId}`);
     },
   };
 }

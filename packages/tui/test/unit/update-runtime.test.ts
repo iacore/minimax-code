@@ -68,31 +68,37 @@ describe('npm-prefix runtime consistency', () => {
       mkdirSync(shadowBin);
       mkdirSync(prefix);
       writeFileSync(path.join(prefix, 'current'), '1.2.3\n');
-      // If npm resolves Node from the inherited PATH, it fails before installing.
+      // If npm resolves its runtime from the inherited PATH, it fails before installing.
       writeFileSync(path.join(shadowBin, 'node'), '#!/bin/sh\nexit 42\n', { mode: 0o755 });
-      const sqlite = broken
-        ? 'module.exports = class { constructor() { throw new Error("NODE_MODULE_VERSION mismatch"); } };'
-        : `module.exports = class {
-            constructor(file) { if (file !== ':memory:') throw new Error('Unexpected database'); }
-            prepare(sql) { if (sql !== 'SELECT 1 AS value') throw new Error('Unexpected query'); return { get: () => ({ value: 1 }) }; }
-            close() {}
-          };`;
+      writeFileSync(path.join(shadowBin, 'bun'), '#!/bin/sh\nexit 42\n', { mode: 0o755 });
+      // A broken runtime fails the staged SQLite probe while still running npm.
+      const runtimeExecutable = broken
+        ? path.join(root, 'runtime', 'bun')
+        : process.execPath;
+      if (broken) {
+        mkdirSync(path.dirname(runtimeExecutable), { recursive: true });
+        writeFileSync(
+          runtimeExecutable,
+          `#!/bin/sh\nif [ "$1" = "--input-type=module" ]; then echo "SQLite module unavailable" >&2; exit 1; fi\nexec ${JSON.stringify(process.execPath)} "$@"\n`,
+          { mode: 0o755 },
+        );
+      }
       writeFileSync(
         npmCli,
         `#!/usr/bin/env node
 const fs = require('node:fs');
 const path = require('node:path');
-if (process.execPath !== ${JSON.stringify(process.execPath)}) throw new Error('Wrong npm Node');
-const lifecycle = require('node:child_process').spawnSync('node', ['-p', 'process.execPath'], {encoding:'utf8'});
-if (lifecycle.status !== 0 || lifecycle.stdout.trim() !== process.execPath) throw new Error('Wrong lifecycle Node');
+if (process.execPath !== ${JSON.stringify(process.execPath)}) throw new Error('Wrong npm runtime');
+const runtime = path.basename(process.execPath);
+const lifecycle = require('node:child_process').spawnSync(runtime, ['-p', 'process.execPath'], {encoding:'utf8'});
+if (lifecycle.status !== 0 || lifecycle.stdout.trim() !== process.execPath) throw new Error('Wrong lifecycle runtime');
 if (process.argv.includes('view')) { console.log(JSON.stringify('1.2.4')); process.exit(0); }
 const prefix = process.argv[process.argv.indexOf('--prefix') + 1];
 const root = path.join(prefix, process.platform === 'win32' ? 'node_modules/@minimax-ai/code' : 'lib/node_modules/@minimax-ai/code');
-fs.mkdirSync(path.join(root, 'node_modules/better-sqlite3'), { recursive: true });
+fs.mkdirSync(root, { recursive: true });
 fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({name:'@minimax-ai/code',version:'1.2.4',bin:{mcode:'cli.js','mcode-tools':'tools.js'}}));
 fs.writeFileSync(path.join(root, 'cli.js'), 'console.log("1.2.4");');
 fs.writeFileSync(path.join(root, 'tools.js'), 'console.log("mcode-tools 1.2.4");');
-fs.writeFileSync(path.join(root, 'node_modules/better-sqlite3/index.js'), ${JSON.stringify(sqlite)});
 `,
         { mode: 0o755 },
       );
@@ -105,7 +111,7 @@ fs.writeFileSync(path.join(root, 'node_modules/better-sqlite3/index.js'), ${JSON
         {
           currentVersion: '1.2.3',
           entryFile: path.join(prefix, 'missing-old-entry.js'),
-          runtimeExecutable: process.execPath,
+          runtimeExecutable,
           environment,
           prefixInstall: {
             executable: npm,
@@ -190,11 +196,10 @@ const path = require('node:path');
 if (process.argv.includes('view')) { console.log(JSON.stringify('1.2.4')); process.exit(0); }
 const prefix = process.argv[process.argv.indexOf('--prefix') + 1];
 const root = path.join(prefix, 'lib/node_modules/@minimax-ai/code');
-fs.mkdirSync(path.join(root, 'node_modules/better-sqlite3'), { recursive: true });
+fs.mkdirSync(root, { recursive: true });
 fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({name:'@minimax-ai/code',version:'1.2.4',bin:{mcode:'cli.js','mcode-tools':'tools.js'}}));
 fs.writeFileSync(path.join(root, 'cli.js'), 'console.log("1.2.4");');
 fs.writeFileSync(path.join(root, 'tools.js'), 'console.log("mcode-tools 1.2.4");');
-fs.writeFileSync(path.join(root, 'node_modules/better-sqlite3/index.js'), 'module.exports = class { constructor() {} prepare() { return { get: () => ({ value: 1 }) }; } close() {} };');
 `,
       { mode: 0o755 },
     );
@@ -382,11 +387,10 @@ const path = require('node:path');
 if (process.argv.includes('view')) { console.log(JSON.stringify('1.2.4')); process.exit(0); }
 const prefix = process.argv[process.argv.indexOf('--prefix') + 1];
 const root = path.join(prefix, 'lib/node_modules/@minimax-ai/code');
-fs.mkdirSync(path.join(root, 'node_modules/better-sqlite3'), { recursive: true });
+fs.mkdirSync(root, { recursive: true });
 fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({name:'@minimax-ai/code',version:'1.2.4',bin:{mcode:'cli.js','mcode-tools':'tools.js'}}));
 fs.writeFileSync(path.join(root, 'cli.js'), 'console.log("1.2.4");');
 fs.writeFileSync(path.join(root, 'tools.js'), 'console.log("mcode-tools 1.2.4");');
-fs.writeFileSync(path.join(root, 'node_modules/better-sqlite3/index.js'), 'module.exports = class { constructor() {} prepare() { return { get: () => ({ value: 1 }) }; } close() {} };');
 `;
 
 async function runNpmPrefixUpdate(

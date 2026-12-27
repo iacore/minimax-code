@@ -198,7 +198,7 @@ export async function lock(file: string, optionsInput: LockOptions = {}): Promis
       return makeRelease(target, acquired.lockPath, heartbeat);
     } catch (error) {
       if ((error as { code?: string }).code !== 'ELOCKED' || attempt >= options.retries.retries) throw error;
-      await Bun.sleep(retryDelay(options.retries, attempt));
+      await new Promise((resolve) => setTimeout(resolve, retryDelay(options.retries, attempt)));
       attempt += 1;
     }
   }

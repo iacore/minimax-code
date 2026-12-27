@@ -411,7 +411,7 @@ async function withLockedConfig<T>(
     }
     throw new LocalModelProviderConfigWriteError();
   } finally {
-    await release?.().catch(() => undefined);
+    await release?.()?.catch(() => undefined);
   }
 }
 

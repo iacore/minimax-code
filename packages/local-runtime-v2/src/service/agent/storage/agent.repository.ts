@@ -1,8 +1,7 @@
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { isAbsolute } from 'node:path';
 
 import type { AppDb } from '../../../infra/db/client.js';
-import { agents } from '../../../infra/db/schema/agents.js';
+import { sql } from '../../../infra/db/sql.js';
 import {
   createLegacyAgentSource,
   type LegacyAgentRow,
@@ -85,15 +84,56 @@ type LegacyMaterializationInput = {
 // Agent's existing per-directory lock key.
 const DISPLAY_NAME_LOCK_KEY = '.display-name-roster';
 
-type PrimaryFamilyRow = Pick<
-  typeof agents.$inferSelect,
-  'agentName' | 'agentRole' | 'creationSource'
->;
+interface AgentRow {
+  readonly agentName: string;
+  readonly agentRole: unknown;
+  readonly frameworkType: string;
+  readonly pid: number | null;
+  readonly port: number | null;
+  readonly processAlive: number | null;
+  readonly lastActiveAt: number | null;
+  readonly configSyncedHash: string | null;
+  readonly opencodeConfigHash: string | null;
+  readonly mainSessionId: string | null;
+  readonly legacyHistorySessionId: string | null;
+  readonly sourceProject: string | null;
+  readonly harnessSourceType: string;
+  readonly creationSource: string | null;
+  readonly encDisplayName: string | null;
+  readonly encDescription: string | null;
+  readonly encAvatar: string | null;
+  readonly greetingSent: number;
+  readonly starTimestamp: number | null;
+  readonly pinned: number | null;
+  readonly pinnedAt: number | null;
+  readonly spawnedByDataDir: string | null;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+const AGENT_SELECT = sql`
+  agent_name AS agentName, agent_role AS agentRole, framework_type AS frameworkType,
+  pid AS pid, port AS port, process_alive AS processAlive, last_active_at AS lastActiveAt,
+  config_synced_hash AS configSyncedHash, opencode_config_hash AS opencodeConfigHash,
+  main_session_id AS mainSessionId, legacy_history_session_id AS legacyHistorySessionId,
+  source_project AS sourceProject, harness_source_type AS harnessSourceType,
+  creation_source AS creationSource, enc_display_name AS encDisplayName,
+  enc_description AS encDescription, enc_avatar AS encAvatar, greeting_sent AS greetingSent,
+  star_timestamp AS starTimestamp, pinned AS pinned, pinned_at AS pinnedAt,
+  spawned_by_data_dir AS spawnedByDataDir, created_at AS createdAt, updated_at AS updatedAt
+`;
+
+type PrimaryFamilyRow = Pick<AgentRow, 'agentName' | 'agentRole' | 'creationSource'>;
+
+type PrimaryFamilyNormalizationValues = {
+  creationSource?: string;
+  agentRole?: unknown;
+};
 
 function primaryFamilyNormalizationValues(
   row: PrimaryFamilyRow,
-): Partial<typeof agents.$inferInsert> | undefined {
-  const values: Partial<typeof agents.$inferInsert> = {};
+): PrimaryFamilyNormalizationValues | undefined {
+  const values: PrimaryFamilyNormalizationValues = {};
   if (!isTrustedBuiltin(normalizeCreationSource(row.creationSource))) {
     values.creationSource = 'builtin';
   }
@@ -126,36 +166,42 @@ export class DrizzleAgentRepository implements AgentStorePort {
   }
 
   normalizePrimaryFamilyRows(): Promise<number> {
-    const rows = this.options.db
-      .select({
-        agentName: agents.agentName,
-        agentRole: agents.agentRole,
-        creationSource: agents.creationSource,
-      })
-      .from(agents)
-      .where(inArray(agents.agentName, [PRIMARY_AGENT_NAME, LEGACY_PRIMARY_AGENT_NAME]))
-      .all();
+    const rows = this.options.db.all<PrimaryFamilyRow>(
+      sql`
+        SELECT agent_name AS agentName, agent_role AS agentRole,
+               creation_source AS creationSource
+        FROM agents
+        WHERE agent_name IN (${PRIMARY_AGENT_NAME}, ${LEGACY_PRIMARY_AGENT_NAME})
+      `,
+    );
     if (!rows.some((row) => primaryFamilyNormalizationValues(row) !== undefined)) {
       return Promise.resolve(0);
     }
     return Promise.resolve(
       this.options.db.transaction(
         (tx) => {
-          const currentRows = tx
-            .select({
-              agentName: agents.agentName,
-              agentRole: agents.agentRole,
-              creationSource: agents.creationSource,
-            })
-            .from(agents)
-            .where(inArray(agents.agentName, [PRIMARY_AGENT_NAME, LEGACY_PRIMARY_AGENT_NAME]))
-            .all();
+          const currentRows = tx.all<PrimaryFamilyRow>(
+            sql`
+              SELECT agent_name AS agentName, agent_role AS agentRole,
+                     creation_source AS creationSource
+              FROM agents
+              WHERE agent_name IN (${PRIMARY_AGENT_NAME}, ${LEGACY_PRIMARY_AGENT_NAME})
+            `,
+          );
           let normalized = 0;
           for (const row of currentRows) {
             const values = primaryFamilyNormalizationValues(row);
             if (!values) continue;
+            const assignments = [
+              ...(values.creationSource !== undefined
+                ? [sql`creation_source = ${values.creationSource}`]
+                : []),
+              ...(values.agentRole !== undefined ? [sql`agent_role = ${values.agentRole}`] : []),
+            ];
             normalized += this.changes(
-              tx.update(agents).set(values).where(eq(agents.agentName, row.agentName)).run(),
+              tx.run(
+                sql`UPDATE agents SET ${sql.csv(assignments)} WHERE agent_name = ${row.agentName}`,
+              ),
             );
           }
           return normalized;
@@ -194,7 +240,9 @@ export class DrizzleAgentRepository implements AgentStorePort {
   }
 
   async get(name: string): Promise<AgentStoreMeta | undefined> {
-    const row = this.options.db.select().from(agents).where(eq(agents.agentName, name)).get();
+    const row = this.options.db.get<AgentRow>(
+      sql`SELECT ${AGENT_SELECT} FROM agents WHERE agent_name = ${name}`,
+    );
     const builtin = Boolean(row && isTrustedBuiltin(normalizeCreationSource(row.creationSource)));
     if (builtin && row) return this.toMeta(row);
     const canonical = await this.readCanonicalCustomConfigIfPresent(name);
@@ -207,11 +255,9 @@ export class DrizzleAgentRepository implements AgentStorePort {
   async list(
     options: { limit?: number; offset?: number; search?: string } = {},
   ): Promise<AgentStoreMeta[]> {
-    const rows = this.options.db
-      .select()
-      .from(agents)
-      .orderBy(desc(agents.createdAt), asc(agents.agentName))
-      .all();
+    const rows = this.options.db.all<AgentRow>(
+      sql`SELECT ${AGENT_SELECT} FROM agents ORDER BY created_at DESC, agent_name ASC`,
+    );
     const builtinRows = rows.filter((row) =>
       isTrustedBuiltin(normalizeCreationSource(row.creationSource)),
     );
@@ -251,19 +297,31 @@ export class DrizzleAgentRepository implements AgentStorePort {
   async update(name: string, fields: AgentStoreUpdate): Promise<boolean> {
     const values = runtimeUpdateValues(fields);
     if (Object.keys(values).length === 0) return false;
+    const assignments = [
+      ...(values.agentRole !== undefined ? [sql`agent_role = ${values.agentRole}`] : []),
+      ...(values.mainSessionId !== undefined
+        ? [sql`main_session_id = ${values.mainSessionId}`]
+        : []),
+      ...(values.creationSource !== undefined
+        ? [sql`creation_source = ${values.creationSource}`]
+        : []),
+      ...(values.greetingSent !== undefined
+        ? [sql`greeting_sent = ${values.greetingSent}`]
+        : []),
+      ...(values.createdAt !== undefined ? [sql`created_at = ${values.createdAt}`] : []),
+      ...(values.updatedAt !== undefined ? [sql`updated_at = ${values.updatedAt}`] : []),
+    ];
     const changes = this.changes(
-      this.options.db
-        .update(agents)
-        .set(values)
-        .where(
-          and(
-            eq(agents.agentName, name),
-            fields.expectedMainSessionId === undefined
-              ? undefined
-              : eq(agents.mainSessionId, fields.expectedMainSessionId),
-          ),
-        )
-        .run(),
+      this.options.db.run(sql`
+        UPDATE agents
+        SET ${sql.csv(assignments)}
+        WHERE agent_name = ${name}
+        ${
+          fields.expectedMainSessionId === undefined
+            ? sql.literal('')
+            : sql`AND main_session_id = ${fields.expectedMainSessionId}`
+        }
+      `),
     );
     if (changes > 0) return true;
     if (fields.expectedMainSessionId !== undefined) return false;
@@ -274,20 +332,15 @@ export class DrizzleAgentRepository implements AgentStorePort {
     return this.files.withLock(name, async () => {
       await this.files.remove(name, true);
       return (
-        this.changes(this.options.db.delete(agents).where(eq(agents.agentName, name)).run()) > 0
+        this.changes(this.options.db.run(sql`DELETE FROM agents WHERE agent_name = ${name}`)) > 0
       );
     });
   }
 
   async getLegacyHistoryNotice(name: string): Promise<string | undefined> {
-    const candidate = this.options.db
-      .select({
-        sessionId: agents.legacyHistorySessionId,
-        createdAtMs: agents.createdAt,
-      })
-      .from(agents)
-      .where(eq(agents.agentName, name))
-      .get();
+    const candidate = this.options.db.get<{ sessionId: string | null; createdAtMs: number }>(
+      sql`SELECT legacy_history_session_id AS sessionId, created_at AS createdAtMs FROM agents WHERE agent_name = ${name}`,
+    );
     const candidateSessionId = candidate?.sessionId;
     if (!candidate || !candidateSessionId) return undefined;
     const resolution = await resolveFrozenLegacyHistoryNotice({
@@ -300,14 +353,9 @@ export class DrizzleAgentRepository implements AgentStorePort {
       },
     });
     if (resolution.status === 'eligible') {
-      const current = this.options.db
-        .select({
-          sessionId: agents.legacyHistorySessionId,
-          createdAtMs: agents.createdAt,
-        })
-        .from(agents)
-        .where(eq(agents.agentName, name))
-        .get();
+      const current = this.options.db.get<{ sessionId: string | null; createdAtMs: number }>(
+        sql`SELECT legacy_history_session_id AS sessionId, created_at AS createdAtMs FROM agents WHERE agent_name = ${name}`,
+      );
       if (
         !current ||
         current.sessionId !== candidateSessionId ||
@@ -329,7 +377,7 @@ export class DrizzleAgentRepository implements AgentStorePort {
   async deleteIfOwnerInstanceId(name: string, expectedOwnerInstanceId: string): Promise<boolean> {
     return this.files.withLock(name, async () => {
       if (!(await this.files.removeIfInstanceId(name, expectedOwnerInstanceId, true))) return false;
-      this.options.db.delete(agents).where(eq(agents.agentName, name)).run();
+      this.options.db.run(sql`DELETE FROM agents WHERE agent_name = ${name}`);
       return true;
     });
   }
@@ -380,11 +428,9 @@ export class DrizzleAgentRepository implements AgentStorePort {
 
   /** Startup-only legacy candidates: non-Builtin rows plus safe file-only Custom directories. */
   async listLegacyCustomAgents(): Promise<AgentStoreMeta[]> {
-    const rows = this.options.db
-      .select()
-      .from(agents)
-      .orderBy(desc(agents.createdAt), asc(agents.agentName))
-      .all();
+    const rows = this.options.db.all<AgentRow>(
+      sql`SELECT ${AGENT_SELECT} FROM agents ORDER BY created_at DESC, agent_name ASC`,
+    );
     const rowNames = new Set(rows.map((row) => row.agentName));
     const fileOnlyCandidates = (await this.files.listDirectCustomAgentNames())
       .filter((name) => !rowNames.has(name) && !isReservedName(name))
@@ -443,7 +489,9 @@ export class DrizzleAgentRepository implements AgentStorePort {
     if (isPrimaryFamilyName(name, PRIMARY_AGENT_NAME)) {
       return legacyMaterializationResult('not_legacy');
     }
-    const row = this.options.db.select().from(agents).where(eq(agents.agentName, name)).get();
+    const row = this.options.db.get<AgentRow>(
+      sql`SELECT ${AGENT_SELECT} FROM agents WHERE agent_name = ${name}`,
+    );
     if (
       (row && isTrustedBuiltin(normalizeCreationSource(row.creationSource))) ||
       (!row && isReservedName(name))
@@ -497,24 +545,21 @@ export class DrizzleAgentRepository implements AgentStorePort {
 
   private insertIndexRow(input: AgentStoreInsert): void {
     const builtin = isTrustedBuiltin(input.creationSource);
-    this.options.db
-      .insert(agents)
-      .values({
-        agentName: input.name,
-        agentRole: encodeAgentRoleForStorage(input.agentRole),
-        frameworkType: 'pi-agent',
-        processAlive: 0,
-        harnessSourceType: '',
-        creationSource: input.creationSource,
-        mainSessionId: input.rootSessionId ?? null,
-        encDisplayName: builtin ? encryptIdentityField(input.displayName) : null,
-        encDescription: builtin ? encryptIdentityField(input.description) : null,
-        encAvatar: builtin ? encryptIdentityField(input.avatar) : null,
-        greetingSent: 0,
-        createdAt: input.createdAtMs,
-        updatedAt: input.updatedAtMs,
-      })
-      .run();
+    this.options.db.run(sql`
+      INSERT INTO agents (
+        agent_name, agent_role, framework_type, process_alive, harness_source_type,
+        creation_source, main_session_id, enc_display_name, enc_description, enc_avatar,
+        greeting_sent, created_at, updated_at
+      )
+      VALUES (
+        ${input.name}, ${encodeAgentRoleForStorage(input.agentRole)}, ${'pi-agent'}, ${0}, ${''},
+        ${input.creationSource}, ${input.rootSessionId ?? null},
+        ${builtin ? encryptIdentityField(input.displayName) : null},
+        ${builtin ? encryptIdentityField(input.description) : null},
+        ${builtin ? encryptIdentityField(input.avatar) : null},
+        ${0}, ${input.createdAtMs}, ${input.updatedAtMs}
+      )
+    `);
   }
 
   private async readCanonicalCustomConfigIfPresent(
@@ -531,28 +576,26 @@ export class DrizzleAgentRepository implements AgentStorePort {
   }
 
   private async getTrustedBuiltinMeta(name: string): Promise<AgentStoreMeta | undefined> {
-    const row = this.options.db.select().from(agents).where(eq(agents.agentName, name)).get();
+    const row = this.options.db.get<AgentRow>(
+      sql`SELECT ${AGENT_SELECT} FROM agents WHERE agent_name = ${name}`,
+    );
     return row && isTrustedBuiltin(normalizeCreationSource(row.creationSource))
       ? this.toMeta(row)
       : undefined;
   }
 
   private async hasLegacyCustomRow(name: string): Promise<boolean> {
-    const row = this.options.db
-      .select({ creationSource: agents.creationSource })
-      .from(agents)
-      .where(eq(agents.agentName, name))
-      .get();
+    const row = this.options.db.get<{ creationSource: string | null }>(
+      sql`SELECT creation_source AS creationSource FROM agents WHERE agent_name = ${name}`,
+    );
     return Boolean(row && !isTrustedBuiltin(normalizeCreationSource(row.creationSource)));
   }
 
   private hasExistingCustomRuntimeState(name: string): boolean {
     try {
-      const row = this.options.db
-        .select({ creationSource: agents.creationSource })
-        .from(agents)
-        .where(eq(agents.agentName, name))
-        .get();
+      const row = this.options.db.get<{ creationSource: string | null }>(
+        sql`SELECT creation_source AS creationSource FROM agents WHERE agent_name = ${name}`,
+      );
       return Boolean(row && !isTrustedBuiltin(normalizeCreationSource(row.creationSource)));
     } catch {
       return false;
@@ -574,42 +617,30 @@ export class DrizzleAgentRepository implements AgentStorePort {
   private async reconcileCanonicalCustomRuntimeState(input: RuntimeIndexInput): Promise<boolean> {
     if (isTrustedBuiltin(input.creationSource)) return false;
     if (!(await this.readCanonicalCustomConfigIfPresent(input.name))) return false;
-    const existing = this.options.db
-      .select()
-      .from(agents)
-      .where(eq(agents.agentName, input.name))
-      .get();
+    const existing = this.options.db.get<AgentRow>(
+      sql`SELECT ${AGENT_SELECT} FROM agents WHERE agent_name = ${input.name}`,
+    );
     if (existing) return false;
     let result: unknown;
     try {
-      result = this.options.db
-        .insert(agents)
-        .values(this.customRuntimeIndexValues(input))
-        .onConflictDoNothing()
-        .run();
+      result = this.options.db.run(sql`
+        INSERT INTO agents (
+          agent_name, agent_role, framework_type, process_alive, harness_source_type,
+          creation_source, main_session_id, enc_display_name, enc_description, enc_avatar,
+          greeting_sent, created_at, updated_at
+        )
+        VALUES (
+          ${input.name}, ${encodeAgentRoleForStorage(input.agentRole)}, ${'pi-agent'}, ${0}, ${''},
+          ${input.creationSource}, ${input.rootSessionId ?? null}, ${null}, ${null}, ${null},
+          ${input.greetingSent ? 1 : 0}, ${input.createdAtMs}, ${input.updatedAtMs}
+        )
+        ON CONFLICT DO NOTHING
+      `);
     } catch {
       throw runtimeStateUnavailable();
     }
     if (this.changes(result) > 0) return true;
     return false;
-  }
-
-  private customRuntimeIndexValues(input: RuntimeIndexInput): typeof agents.$inferInsert {
-    return {
-      agentName: input.name,
-      agentRole: encodeAgentRoleForStorage(input.agentRole),
-      frameworkType: 'pi-agent',
-      processAlive: 0,
-      harnessSourceType: '',
-      creationSource: input.creationSource,
-      mainSessionId: input.rootSessionId ?? null,
-      encDisplayName: null,
-      encDescription: null,
-      encAvatar: null,
-      greetingSent: input.greetingSent ? 1 : 0,
-      createdAt: input.createdAtMs,
-      updatedAt: input.updatedAtMs,
-    };
   }
 
   private async materializeLegacyCustomAgentLocked(
@@ -820,15 +851,17 @@ export class DrizzleAgentRepository implements AgentStorePort {
   }
 
   private hasLegacyRowProvenance(name: string): boolean {
-    const row = this.options.db
-      .select({
-        frameworkType: agents.frameworkType,
-        configSyncedHash: agents.configSyncedHash,
-        opencodeConfigHash: agents.opencodeConfigHash,
-      })
-      .from(agents)
-      .where(eq(agents.agentName, name))
-      .get();
+    const row = this.options.db.get<{
+      frameworkType: string;
+      configSyncedHash: string | null;
+      opencodeConfigHash: string | null;
+    }>(
+      sql`
+        SELECT framework_type AS frameworkType, config_synced_hash AS configSyncedHash,
+               opencode_config_hash AS opencodeConfigHash
+        FROM agents WHERE agent_name = ${name}
+      `,
+    );
     return Boolean(
       row &&
       (row.frameworkType !== 'pi-agent' ||
@@ -838,15 +871,17 @@ export class DrizzleAgentRepository implements AgentStorePort {
   }
 
   private async readStoredIdentity(name: string): Promise<AgentStoreIdentity | null> {
-    const row = this.options.db
-      .select({
-        displayName: agents.encDisplayName,
-        description: agents.encDescription,
-        avatar: agents.encAvatar,
-      })
-      .from(agents)
-      .where(eq(agents.agentName, name))
-      .get();
+    const row = this.options.db.get<{
+      displayName: string | null;
+      description: string | null;
+      avatar: string | null;
+    }>(
+      sql`
+        SELECT enc_display_name AS displayName, enc_description AS description,
+               enc_avatar AS avatar
+        FROM agents WHERE agent_name = ${name}
+      `,
+    );
     if (!row) return null;
     const displayName = decryptIdentityField(row.displayName);
     const description = decryptIdentityField(row.description);
@@ -860,16 +895,23 @@ export class DrizzleAgentRepository implements AgentStorePort {
   }
 
   async updateIdentity(name: string, fields: Partial<AgentStoreIdentity>): Promise<boolean> {
-    const values: Partial<typeof agents.$inferInsert> = {};
-    if (Object.hasOwn(fields, 'displayName'))
-      values.encDisplayName = encryptIdentityField(fields.displayName);
-    if (Object.hasOwn(fields, 'description'))
-      values.encDescription = encryptIdentityField(fields.description);
-    if (Object.hasOwn(fields, 'avatar')) values.encAvatar = encryptIdentityField(fields.avatar);
-    if (Object.keys(values).length === 0) return false;
+    const assignments = [
+      ...(Object.hasOwn(fields, 'displayName')
+        ? [sql`enc_display_name = ${encryptIdentityField(fields.displayName)}`]
+        : []),
+      ...(Object.hasOwn(fields, 'description')
+        ? [sql`enc_description = ${encryptIdentityField(fields.description)}`]
+        : []),
+      ...(Object.hasOwn(fields, 'avatar')
+        ? [sql`enc_avatar = ${encryptIdentityField(fields.avatar)}`]
+        : []),
+    ];
+    if (assignments.length === 0) return false;
     return (
       this.changes(
-        this.options.db.update(agents).set(values).where(eq(agents.agentName, name)).run(),
+        this.options.db.run(
+          sql`UPDATE agents SET ${sql.csv(assignments)} WHERE agent_name = ${name}`,
+        ),
       ) > 0
     );
   }
@@ -877,11 +919,11 @@ export class DrizzleAgentRepository implements AgentStorePort {
   async deleteIdentity(name: string): Promise<boolean> {
     return (
       this.changes(
-        this.options.db
-          .update(agents)
-          .set({ encDisplayName: null, encDescription: null, encAvatar: null })
-          .where(eq(agents.agentName, name))
-          .run(),
+        this.options.db.run(sql`
+          UPDATE agents
+          SET enc_display_name = NULL, enc_description = NULL, enc_avatar = NULL
+          WHERE agent_name = ${name}
+        `),
       ) > 0
     );
   }
@@ -1090,7 +1132,7 @@ export class DrizzleAgentRepository implements AgentStorePort {
     return this.files.removeBuiltinCanonicalConfig(name);
   }
 
-  private toMeta(row: typeof agents.$inferSelect): AgentStoreMeta {
+  private toMeta(row: AgentRow): AgentStoreMeta {
     const status = roleObservationStatus(row.agentRole);
     if (status) {
       const key = `${row.agentName}:${status}:${String(row.agentRole)}`;

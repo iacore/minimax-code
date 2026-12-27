@@ -1,5 +1,5 @@
-import { sql } from 'drizzle-orm';
-import { check, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { sql } from '../schema-core.js';
+import { check, integer, primaryKey, sqliteTable, text } from '../schema-core.js';
 
 export const pluginOfficialStates = sqliteTable(
   'local_runtime_plugin_official_state',

@@ -49,6 +49,16 @@ interface ScriptedTurnInput {
         ): Promise<{ readonly details?: Record<string, unknown> }>;
       };
     }[];
+    readonly ptcTools?: readonly {
+      readonly def: { readonly name: string };
+      readonly impl: {
+        execute(
+          context: unknown,
+          input: Record<string, unknown>,
+          signal?: AbortSignal,
+        ): Promise<{ readonly details?: Record<string, unknown> }>;
+      };
+    }[];
   };
   readonly beforeLlmCall?: (input: unknown) => unknown;
 }
@@ -140,7 +150,8 @@ function terminalEvent(
 }
 
 function tool(input: ScriptedTurnInput, name: string) {
-  const found = input.toolConfig.tools?.find((candidate) => candidate.def.name === name);
+  const candidates = [...(input.toolConfig.ptcTools ?? []), ...(input.toolConfig.tools ?? [])];
+  const found = candidates.find((candidate) => candidate.def.name === name);
   if (!found) throw new Error(`Production Turn omitted the ${name} tool`);
   return found;
 }
@@ -1519,10 +1530,8 @@ async function createHost(hostDataDir: string): Promise<CreatedLocalRuntimeHost>
   const config = {
     dataDir: hostDataDir,
     defaultModel: 'test/model',
-    // The scripted Turns call bash and task from the top-level catalog. PTC
-    // follows the Session mode alone and non-production builds default
-    // beta.ptc on, so keep these Sessions native.
-    beta: { ptc: false },
+    // PTC is the only tool call mode; the scripted Turns reach bash and task
+    // through the run_code child catalog on toolConfig.ptcTools.
     provider: {
       test: {
         options: { apiKey: 'test-key', baseURL: 'https://provider.test/v1' },

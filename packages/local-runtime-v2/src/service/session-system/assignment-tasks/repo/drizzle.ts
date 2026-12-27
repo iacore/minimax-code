@@ -1,17 +1,8 @@
 import { BUNNY_AGENT_NAME } from '@mavis/shared/agent-avatar';
-import { and, asc, eq, gt, gte, inArray, isNotNull, like, or, sql, type SQL } from 'drizzle-orm';
 
 import type { BunnyDb, BunnyTx } from '../../../../infra/db/bunny-store.js';
 import type { AppDb } from '../../../../infra/db/client.js';
-// Short local names for the task graph tables.
-import {
-  bunnyAssignmentTaskEvents as assignmentTaskEvents,
-  bunnyAssignmentTasks as assignmentTasks,
-  bunnySpaceSessions,
-} from '../../../../infra/db/schema/bunny-store.js';
-import { messageRows } from '../../../../infra/db/schema/messages.js';
-import { sessions } from '../../../../infra/db/schema/sessions.js';
-import { tokenUsage } from '../../../../infra/db/schema/usage.js';
+import { sql, type SqlFragment } from '../../../../infra/db/sql.js';
 import { logger as defaultLogger } from '../../../../infra/logging/logger.js';
 import { readAssignerBySession, readBunnyAssignedSessionIds } from './assigned-by-bunny.js';
 import {
@@ -152,16 +143,15 @@ class DrizzleAssignmentTaskRepository implements AssignmentTaskRepository, Assig
 
   hasAssignmentMessage(sessionId: string): boolean {
     return this.options.sessions
-      .select({ context: messageRows.sourceContextJson })
-      .from(messageRows)
-      .where(
-        and(
-          eq(messageRows.sessionId, sessionId),
-          eq(messageRows.role, 'user'),
-          like(messageRows.sourceContextJson, '%"assignment"%'),
-        ),
+      .all<{ context: string | null }>(
+        sql`
+          SELECT source_context_json AS context
+          FROM local_runtime_message_rows
+          WHERE session_id = ${sessionId}
+            AND role = 'user'
+            AND source_context_json LIKE '%"assignment"%'
+        `,
       )
-      .all()
       .some(({ context }) => hasAssignmentOrigin(context));
   }
 
@@ -173,11 +163,7 @@ class DrizzleAssignmentTaskRepository implements AssignmentTaskRepository, Assig
   async getMany(sessionIds: readonly string[]): Promise<ReadonlyMap<string, SessionAssignment>> {
     if (this.storeEmpty()) return new Map();
     const rows: AssignmentTaskRow[] = chunks([...new Set(sessionIds)]).flatMap((chunk) =>
-      this.options.db
-        .select()
-        .from(assignmentTasks)
-        .where(inArray(assignmentTasks.sessionId, chunk))
-        .all(),
+      selectTasksBySessionIds(this.options.db, chunk),
     );
     return new Map(
       decodeRows(this.options.db, rows).map((task) => [task.sessionId, task.assignment]),
@@ -191,11 +177,13 @@ class DrizzleAssignmentTaskRepository implements AssignmentTaskRepository, Assig
    */
   async list(options: AssignmentTaskListOptions = {}): Promise<AssignedSessionTask[]> {
     if (this.storeEmpty()) return [];
+    const predicates = listPredicates(options);
+    const where = predicates.length ? sql`WHERE ${sql.and(predicates)}` : sql.literal('');
     const rows = this.options.db
-      .select()
-      .from(assignmentTasks)
-      .where(and(...listPredicates(options)))
-      .all();
+      .all<RawAssignmentTaskRow>(
+        sql`SELECT ${TASK_COLUMNS} FROM local_runtime_assignment_tasks ${where}`,
+      )
+      .map(mapTaskRow);
     const order = this.sessionOrder(
       rows.map((row) => row.sessionId),
       options.archived,
@@ -318,18 +306,16 @@ class DrizzleAssignmentTaskRepository implements AssignmentTaskRepository, Assig
     if (!row) return false;
     const append = (db: BunnyDbOrTx) => {
       const createdAtMs = this.nowMs();
-      const inserted = db
-        .insert(assignmentTaskEvents)
-        .values({
-          taskId: row.taskId,
-          type: event.type,
-          payload: event.payload,
-          dedupeKey: event.dedupeKey,
-          createdAtMs,
-        })
-        .onConflictDoNothing()
-        .returning({ seq: assignmentTaskEvents.seq })
-        .get();
+      const inserted = db.get<{ seq: number }>(sql`
+        INSERT INTO local_runtime_assignment_task_events
+          (task_id, type, payload_json, dedupe_key, created_at_ms)
+        VALUES (
+          ${row.taskId}, ${event.type}, ${JSON.stringify(event.payload)},
+          ${event.dedupeKey}, ${createdAtMs}
+        )
+        ON CONFLICT DO NOTHING
+        RETURNING seq AS seq
+      `);
       if (!inserted) return false;
       const { taskId, sessionId: task, assignerSessionId, assignerAgentName } = row;
       return [
@@ -371,27 +357,31 @@ class DrizzleAssignmentTaskRepository implements AssignmentTaskRepository, Assig
 
   async listEvents(query: AssignmentTaskEventQuery): Promise<AssignmentTaskEventRecord[]> {
     if (this.storeEmpty()) return [];
-    const rows = this.options.db
-      .select({
-        seq: assignmentTaskEvents.seq,
-        sessionId: assignmentTasks.sessionId,
-        type: assignmentTaskEvents.type,
-        payload: assignmentTaskEvents.payload,
-        createdAtMs: assignmentTaskEvents.createdAtMs,
-      })
-      .from(assignmentTaskEvents)
-      .innerJoin(assignmentTasks, eq(assignmentTasks.taskId, assignmentTaskEvents.taskId))
-      .where(
-        and(
-          query.sessionId === undefined
-            ? undefined
-            : eq(assignmentTasks.sessionId, query.sessionId),
-          query.types ? inArray(assignmentTaskEvents.type, [...query.types]) : undefined,
-          query.afterSeq === undefined ? undefined : gt(assignmentTaskEvents.seq, query.afterSeq),
-        ),
+    const conditions: SqlFragment[] = [];
+    if (query.sessionId !== undefined) conditions.push(sql`t.session_id = ${query.sessionId}`);
+    if (query.types) conditions.push(sql.in('e.type', [...query.types]));
+    if (query.afterSeq !== undefined) conditions.push(sql`e.seq > ${query.afterSeq}`);
+    const where = conditions.length ? sql`WHERE ${sql.and(conditions)}` : sql.literal('');
+    const limit = query.limit === undefined ? sql.literal('') : sql`LIMIT ${query.limit}`;
+    return this.options.db
+      .all<{ seq: number; sessionId: string; type: string; payload: string; createdAtMs: number }>(
+        sql`
+          SELECT e.seq AS seq, t.session_id AS sessionId, e.type AS type,
+                 e.payload_json AS payload, e.created_at_ms AS createdAtMs
+          FROM local_runtime_assignment_task_events AS e
+          INNER JOIN local_runtime_assignment_tasks AS t ON t.task_id = e.task_id
+          ${where}
+          ORDER BY e.seq ASC
+          ${limit}
+        `,
       )
-      .orderBy(asc(assignmentTaskEvents.seq));
-    return query.limit === undefined ? rows.all() : rows.limit(query.limit).all();
+      .map((row) => ({
+        seq: row.seq,
+        sessionId: row.sessionId,
+        type: row.type,
+        payload: JSON.parse(row.payload) as Record<string, unknown>,
+        createdAtMs: row.createdAtMs,
+      }));
   }
 
   /**
@@ -404,17 +394,14 @@ class DrizzleAssignmentTaskRepository implements AssignmentTaskRepository, Assig
   async reviewedTaskIds(reviewTurnId: string): Promise<readonly string[]> {
     if (this.storeEmpty()) return [];
     return this.options.db
-      .select({ sessionId: assignmentTasks.sessionId })
-      .from(assignmentTaskEvents)
-      .innerJoin(assignmentTasks, eq(assignmentTaskEvents.taskId, assignmentTasks.taskId))
-      .where(
-        and(
-          eq(assignmentTaskEvents.type, REVIEW_FINISHED),
-          sql`json_extract(${assignmentTaskEvents.payload}, '$.reviewTurnId') = ${reviewTurnId}`,
-        ),
-      )
-      .groupBy(assignmentTasks.sessionId)
-      .all()
+      .all<{ sessionId: string }>(sql`
+        SELECT t.session_id AS sessionId
+        FROM local_runtime_assignment_task_events AS e
+        INNER JOIN local_runtime_assignment_tasks AS t ON e.task_id = t.task_id
+        WHERE e.type = ${REVIEW_FINISHED}
+          AND json_extract(e.payload_json, '$.reviewTurnId') = ${reviewTurnId}
+        GROUP BY t.session_id
+      `)
       .map((row) => row.sessionId);
   }
 
@@ -422,17 +409,14 @@ class DrizzleAssignmentTaskRepository implements AssignmentTaskRepository, Assig
     if (this.storeEmpty()) return [];
     // A follow-up rewrites the assignment's via to 'send'. Its opening event retains the creator.
     return this.options.db
-      .select({ id: assignmentTasks.sessionId })
-      .from(assignmentTasks)
-      .innerJoin(assignmentTaskEvents, eq(assignmentTaskEvents.taskId, assignmentTasks.taskId))
-      .where(
-        and(
-          eq(assignmentTaskEvents.type, 'task.opened'),
-          sql`json_extract(${assignmentTaskEvents.payload}, '$.via') = 'create'`,
-          sql`json_extract(${assignmentTaskEvents.payload}, '$.assigner') = ${BUNNY_AGENT_NAME}`,
-        ),
-      )
-      .all()
+      .all<{ id: string }>(sql`
+        SELECT t.session_id AS id
+        FROM local_runtime_assignment_tasks AS t
+        INNER JOIN local_runtime_assignment_task_events AS e ON e.task_id = t.task_id
+        WHERE e.type = 'task.opened'
+          AND json_extract(e.payload_json, '$.via') = 'create'
+          AND json_extract(e.payload_json, '$.assigner') = ${BUNNY_AGENT_NAME}
+      `)
       .map((row) => row.id);
   }
 
@@ -448,10 +432,9 @@ class DrizzleAssignmentTaskRepository implements AssignmentTaskRepository, Assig
 
   async deleteForSession(sessionId: string): Promise<number> {
     if (this.storeEmpty()) return 0;
-    const deleted = this.options.db
-      .delete(assignmentTasks)
-      .where(eq(assignmentTasks.sessionId, sessionId))
-      .run().changes;
+    const deleted = this.options.db.run(
+      sql`DELETE FROM local_runtime_assignment_tasks WHERE session_id = ${sessionId}`,
+    ).changes;
     this.assigners.delete(sessionId);
     return deleted;
   }
@@ -459,9 +442,9 @@ class DrizzleAssignmentTaskRepository implements AssignmentTaskRepository, Assig
   async listSessionIds(): Promise<string[]> {
     if (this.storeEmpty()) return [];
     return this.options.db
-      .select({ sessionId: assignmentTasks.sessionId })
-      .from(assignmentTasks)
-      .all()
+      .all<{ sessionId: string }>(
+        sql`SELECT session_id AS sessionId FROM local_runtime_assignment_tasks`,
+      )
       .map((row) => row.sessionId);
   }
 
@@ -469,10 +452,9 @@ class DrizzleAssignmentTaskRepository implements AssignmentTaskRepository, Assig
     if (this.storeEmpty()) return 0;
     let deleted = 0;
     for (const chunk of chunks([...new Set(sessionIds)])) {
-      deleted += this.options.db
-        .delete(assignmentTasks)
-        .where(inArray(assignmentTasks.sessionId, chunk))
-        .run().changes;
+      deleted += this.options.db.run(
+        sql`DELETE FROM local_runtime_assignment_tasks WHERE ${sql.in('session_id', chunk)}`,
+      ).changes;
       for (const sessionId of chunk) this.assigners.delete(sessionId);
     }
     return deleted;
@@ -548,7 +530,9 @@ class DrizzleAssignmentTaskRepository implements AssignmentTaskRepository, Assig
           if (link) linkSpace(tx, sessionId, link.spaceId, nowMs);
           this.historyWritten(tx, history);
         } else if (row)
-          tx.delete(assignmentTasks).where(eq(assignmentTasks.taskId, row.taskId)).run();
+          tx.run(
+            sql`DELETE FROM local_runtime_assignment_tasks WHERE task_id = ${row.taskId}`,
+          );
         else return undefined;
         return { next };
       },
@@ -566,22 +550,21 @@ class DrizzleAssignmentTaskRepository implements AssignmentTaskRepository, Assig
 
   private sessionExists(sessionId: string): boolean {
     return Boolean(
-      this.options.sessions
-        .select({ sessionId: sessions.sessionId })
-        .from(sessions)
-        .where(and(eq(sessions.sessionId, sessionId), eq(sessions.columnarVersion, 3)))
-        .get(),
+      this.options.sessions.get<{ sessionId: string }>(sql`
+        SELECT session_id AS sessionId FROM local_runtime_sessions
+        WHERE session_id = ${sessionId} AND columnar_version = 3
+        LIMIT 1
+      `),
     );
   }
 
   /** Rows refreshed; undefined when the refresh failed and the result is unknown. */
   private touchSession(sessionId: string, nowMs: number): number | undefined {
     try {
-      return this.options.sessions
-        .update(sessions)
-        .set({ updatedAtMs: nowMs })
-        .where(and(eq(sessions.sessionId, sessionId), eq(sessions.columnarVersion, 3)))
-        .run().changes;
+      return this.options.sessions.run(sql`
+        UPDATE local_runtime_sessions SET updated_at_ms = ${nowMs}
+        WHERE session_id = ${sessionId} AND columnar_version = 3
+      `).changes;
     } catch (error) {
       this.logger.warn(
         { sessionId, error: error instanceof Error ? error.message : String(error) },
@@ -595,9 +578,13 @@ class DrizzleAssignmentTaskRepository implements AssignmentTaskRepository, Assig
   private compensate(sessionId: string, linked: boolean): void {
     this.options.db.transaction(
       (tx) => {
-        tx.delete(assignmentTasks).where(eq(assignmentTasks.sessionId, sessionId)).run();
+        tx.run(
+          sql`DELETE FROM local_runtime_assignment_tasks WHERE session_id = ${sessionId}`,
+        );
         if (linked)
-          tx.delete(bunnySpaceSessions).where(eq(bunnySpaceSessions.sessionId, sessionId)).run();
+          tx.run(
+            sql`DELETE FROM local_runtime_task_space_sessions WHERE session_id = ${sessionId}`,
+          );
       },
       { behavior: 'immediate' },
     );
@@ -610,23 +597,17 @@ class DrizzleAssignmentTaskRepository implements AssignmentTaskRepository, Assig
     archived: boolean | undefined,
   ): Map<string, SessionOrder> {
     const order = new Map<string, SessionOrder>();
-    for (const chunk of chunks([...new Set(sessionIds)]))
-      for (const row of this.options.sessions
-        .select({
-          sessionId: sessions.sessionId,
-          updatedAtMs: sessions.updatedAtMs,
-          createdAtMs: sessions.createdAtMs,
-        })
-        .from(sessions)
-        .where(
-          and(
-            inArray(sessions.sessionId, chunk),
-            eq(sessions.columnarVersion, 3),
-            archived === undefined ? undefined : eq(sessions.archived, archived ? 1 : 0),
-          ),
-        )
-        .all())
-        order.set(row.sessionId, row);
+    for (const chunk of chunks([...new Set(sessionIds)])) {
+      const archivedCondition =
+        archived === undefined ? sql.literal('') : sql`AND archived = ${archived ? 1 : 0}`;
+      const rows = this.options.sessions.all<SessionOrder>(sql`
+        SELECT session_id AS sessionId, updated_at_ms AS updatedAtMs,
+               created_at_ms AS createdAtMs
+        FROM local_runtime_sessions
+        WHERE ${sql.in('session_id', chunk)} AND columnar_version = 3 ${archivedCondition}
+      `);
+      for (const row of rows) order.set(row.sessionId, row);
+    }
     return order;
   }
 }
@@ -659,10 +640,11 @@ function chunks<T>(values: readonly T[]): T[][] {
 }
 
 function linkSpace(tx: BunnyTx, sessionId: string, spaceId: string, nowMs: number): void {
-  tx.insert(bunnySpaceSessions)
-    .values({ sessionId, spaceId, createdAtMs: nowMs })
-    .onConflictDoUpdate({ target: bunnySpaceSessions.sessionId, set: { spaceId } })
-    .run();
+  tx.run(sql`
+    INSERT INTO local_runtime_task_space_sessions (session_id, space_id, created_at_ms)
+    VALUES (${sessionId}, ${spaceId}, ${nowMs})
+    ON CONFLICT (session_id) DO UPDATE SET space_id = excluded.space_id
+  `);
 }
 
 interface TaskWrite {
@@ -689,33 +671,81 @@ function writeTask(db: BunnyDbOrTx, write: TaskWrite): AssignmentTaskHistoryWrit
   const { sessionId, row, current, next, nowMs } = write;
   const columns = encodeAssignmentTask(next);
   const taskId = row?.taskId ?? assignmentTaskId(sessionId);
+  const assignerWasRoot =
+    columns.assignerWasRoot == null ? null : columns.assignerWasRoot ? 1 : 0;
+  const reportBack = columns.reportBack ? 1 : 0;
+  const doneWhen = columns.doneWhen == null ? null : JSON.stringify(columns.doneWhen);
+  const originChannel =
+    columns.originChannel == null ? null : JSON.stringify(columns.originChannel);
+  const pendingStartAttachments =
+    columns.pendingStartAttachments == null
+      ? null
+      : JSON.stringify(columns.pendingStartAttachments);
   if (row)
-    db.update(assignmentTasks)
-      .set({
-        ...columns,
-        revision: row.revision + 1,
-        updatedAtMs: Math.max(nowMs, row.createdAtMs),
-      })
-      .where(eq(assignmentTasks.taskId, taskId))
-      .run();
+    db.run(sql`
+      UPDATE local_runtime_assignment_tasks SET
+        assigner_session_id = ${columns.assignerSessionId},
+        assigner_agent_name = ${columns.assignerAgentName},
+        assigner_was_root = ${assignerWasRoot},
+        via = ${columns.via},
+        depth = ${columns.depth},
+        report_back = ${reportBack},
+        assigned_at_ms = ${columns.assignedAtMs},
+        goal = ${columns.goal},
+        done_when_json = ${doneWhen},
+        user_words = ${columns.userWords},
+        origin_channel_json = ${originChannel},
+        request_id = ${columns.requestId},
+        request_assigner_session_id = ${columns.requestAssignerSessionId},
+        last_reported_key = ${columns.lastReportedKey},
+        pending_start_content = ${columns.pendingStartContent},
+        pending_start_queued_at_ms = ${columns.pendingStartQueuedAtMs},
+        pending_start_attachments_json = ${pendingStartAttachments},
+        completion_state = ${columns.completionState},
+        completion_by = ${columns.completionBy},
+        completion_at_ms = ${columns.completionAtMs},
+        completion_summary = ${columns.completionSummary},
+        review_session_id = ${columns.reviewSessionId},
+        review_turn_id = ${columns.reviewTurnId},
+        review_report_key = ${columns.reviewReportKey},
+        review_summary = ${columns.reviewSummary},
+        revision = ${row.revision + 1},
+        updated_at_ms = ${Math.max(nowMs, row.createdAtMs)}
+      WHERE task_id = ${taskId}
+    `);
   else
-    db.insert(assignmentTasks)
-      .values({
-        ...columns,
-        taskId,
-        sessionId,
-        revision: 0,
-        createdAtMs: nowMs,
-        updatedAtMs: nowMs,
-      })
-      .run();
+    db.run(sql`
+      INSERT INTO local_runtime_assignment_tasks (
+        task_id, session_id, assigner_session_id, assigner_agent_name, assigner_was_root,
+        via, depth, report_back, assigned_at_ms, goal, done_when_json, user_words,
+        origin_channel_json, request_id, request_assigner_session_id, last_reported_key,
+        pending_start_content, pending_start_queued_at_ms, pending_start_attachments_json,
+        completion_state, completion_by, completion_at_ms, completion_summary,
+        review_session_id, review_turn_id, review_report_key, review_summary,
+        revision, created_at_ms, updated_at_ms
+      ) VALUES (
+        ${taskId}, ${sessionId}, ${columns.assignerSessionId}, ${columns.assignerAgentName},
+        ${assignerWasRoot}, ${columns.via}, ${columns.depth}, ${reportBack},
+        ${columns.assignedAtMs}, ${columns.goal}, ${doneWhen}, ${columns.userWords},
+        ${originChannel}, ${columns.requestId}, ${columns.requestAssignerSessionId},
+        ${columns.lastReportedKey}, ${columns.pendingStartContent},
+        ${columns.pendingStartQueuedAtMs}, ${pendingStartAttachments},
+        ${columns.completionState}, ${columns.completionBy}, ${columns.completionAtMs},
+        ${columns.completionSummary}, ${columns.reviewSessionId}, ${columns.reviewTurnId},
+        ${columns.reviewReportKey}, ${columns.reviewSummary},
+        0, ${nowMs}, ${nowMs}
+      )
+    `);
   const written: AssignmentTaskHistoryWrite[] = [];
   const insert = (event: { readonly type: string; readonly payload: Record<string, unknown> }) => {
-    const { seq } = db
-      .insert(assignmentTaskEvents)
-      .values({ taskId, createdAtMs: nowMs, ...event })
-      .returning({ seq: assignmentTaskEvents.seq })
-      .get();
+    const { seq } = db.get<{ seq: number }>(sql`
+      INSERT INTO local_runtime_assignment_task_events
+        (task_id, type, payload_json, dedupe_key, created_at_ms)
+      VALUES (
+        ${taskId}, ${event.type}, ${JSON.stringify(event.payload)}, NULL, ${nowMs}
+      )
+      RETURNING seq AS seq
+    `)!;
     written.push({
       seq,
       taskId,
@@ -767,12 +797,11 @@ function closeStats(
 ): TaskCloseStats {
   const { taskId, openedAtMs, userMessages, totalTokens } = task;
   const rounds = db
-    .select({ payload: assignmentTaskEvents.payload })
-    .from(assignmentTaskEvents)
-    .where(
-      and(eq(assignmentTaskEvents.taskId, taskId), eq(assignmentTaskEvents.type, TASK_ROUND_ENDED)),
+    .all<{ payload: string }>(
+      sql`SELECT payload_json AS payload FROM local_runtime_assignment_task_events
+        WHERE task_id = ${taskId} AND type = ${TASK_ROUND_ENDED}`,
     )
-    .all();
+    .map((row) => ({ payload: JSON.parse(row.payload) as Record<string, unknown> }));
   return {
     rounds: rounds.length,
     userTurns: rounds.filter(({ payload }) => payload.initiator === 'user').length,
@@ -790,15 +819,11 @@ function taskTokenTotal(
   db: AppDb,
   task: { readonly sessionId: string; readonly openedAtMs: number },
 ): number {
-  const row = db
-    .select({
-      total: sql<number>`coalesce(sum(${tokenUsage.inputTokens} + ${tokenUsage.outputTokens}), 0)`,
-    })
-    .from(tokenUsage)
-    .where(
-      and(eq(tokenUsage.sessionId, task.sessionId), gte(tokenUsage.timestamp, task.openedAtMs)),
-    )
-    .get();
+  const row = db.get<{ total: number }>(sql`
+    SELECT coalesce(sum(input_tokens + output_tokens), 0) AS total
+    FROM local_runtime_token_usage
+    WHERE session_id = ${task.sessionId} AND ts >= ${task.openedAtMs}
+  `);
   return Number(row?.total ?? 0);
 }
 
@@ -812,21 +837,15 @@ function userMessageCount(
   task: { readonly sessionId: string; readonly openedAtMs: number },
 ): number {
   return db
-    .select({ context: messageRows.sourceContextJson })
-    .from(messageRows)
-    .where(
-      and(
-        eq(messageRows.sessionId, task.sessionId),
-        eq(messageRows.role, 'user'),
-        gte(messageRows.createdAtMs, task.openedAtMs),
-        or(
-          inArray(messageRows.source, [...USER_TYPED_SOURCES]),
-          like(messageRows.source, 'channel:%'),
-        ),
-        sql`instr(${messageRows.dataJson}, '<permission-response>') = 0`,
-      ),
-    )
-    .all()
+    .all<{ context: string | null }>(sql`
+      SELECT source_context_json AS context
+      FROM local_runtime_message_rows
+      WHERE session_id = ${task.sessionId}
+        AND role = 'user'
+        AND created_at_ms >= ${task.openedAtMs}
+        AND (${sql.in('source', [...USER_TYPED_SOURCES])} OR source LIKE 'channel:%')
+        AND instr(data_json, '<permission-response>') = 0
+    `)
     .filter(({ context }) => !hasAssignmentOrigin(context)).length;
 }
 
@@ -866,8 +885,94 @@ function readOne(db: BunnyDbOrTx, sessionId: string): SessionAssignment | undefi
   return row ? decodeAssignmentTask(row, readFacts(db, row.taskId)) : undefined;
 }
 
+const TASK_COLUMNS = sql`
+  task_id AS taskId, session_id AS sessionId, assigner_session_id AS assignerSessionId,
+  assigner_agent_name AS assignerAgentName, assigner_was_root AS assignerWasRoot,
+  via, depth, report_back AS reportBack, assigned_at_ms AS assignedAtMs, goal,
+  done_when_json AS doneWhen, user_words AS userWords, origin_channel_json AS originChannel,
+  request_id AS requestId, request_assigner_session_id AS requestAssignerSessionId,
+  pending_start_content AS pendingStartContent, pending_start_queued_at_ms AS pendingStartQueuedAtMs,
+  pending_start_attachments_json AS pendingStartAttachments, completion_state AS completionState,
+  completion_by AS completionBy, completion_at_ms AS completionAtMs, completion_summary AS completionSummary,
+  review_session_id AS reviewSessionId, review_turn_id AS reviewTurnId,
+  review_report_key AS reviewReportKey, review_summary AS reviewSummary,
+  last_reported_key AS lastReportedKey, revision, created_at_ms AS createdAtMs, updated_at_ms AS updatedAtMs
+`;
+
+interface RawAssignmentTaskRow {
+  readonly taskId: string;
+  readonly sessionId: string;
+  readonly assignerSessionId: string;
+  readonly assignerAgentName: string;
+  readonly assignerWasRoot: number | null;
+  readonly via: string;
+  readonly depth: number;
+  readonly reportBack: number;
+  readonly assignedAtMs: number;
+  readonly goal: string | null;
+  readonly doneWhen: string | null;
+  readonly userWords: string | null;
+  readonly originChannel: string | null;
+  readonly requestId: string | null;
+  readonly requestAssignerSessionId: string | null;
+  readonly pendingStartContent: string | null;
+  readonly pendingStartQueuedAtMs: number | null;
+  readonly pendingStartAttachments: string | null;
+  readonly completionState: string | null;
+  readonly completionBy: string | null;
+  readonly completionAtMs: number | null;
+  readonly completionSummary: string | null;
+  readonly reviewSessionId: string | null;
+  readonly reviewTurnId: string | null;
+  readonly reviewReportKey: string | null;
+  readonly reviewSummary: string | null;
+  readonly lastReportedKey: string | null;
+  readonly revision: number;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+}
+
+function mapTaskRow(row: RawAssignmentTaskRow): AssignmentTaskRow {
+  const {
+    assignerWasRoot,
+    reportBack,
+    doneWhen,
+    originChannel,
+    pendingStartAttachments,
+    ...rest
+  } = row;
+  return {
+    ...rest,
+    assignerWasRoot: assignerWasRoot === null ? null : Number(assignerWasRoot) === 1,
+    reportBack: Number(reportBack) === 1,
+    doneWhen: parseJson<string[]>(doneWhen),
+    originChannel: parseJson<AssignmentTaskRow['originChannel']>(originChannel),
+    pendingStartAttachments: parseJson<string[]>(pendingStartAttachments),
+  };
+}
+
+function parseJson<T>(value: string | null): T | null {
+  return value === null ? null : (JSON.parse(value) as T);
+}
+
 function selectTask(db: BunnyDbOrTx, sessionId: string): AssignmentTaskRow | undefined {
-  return db.select().from(assignmentTasks).where(eq(assignmentTasks.sessionId, sessionId)).get();
+  const row = db.get<RawAssignmentTaskRow>(
+    sql`SELECT ${TASK_COLUMNS} FROM local_runtime_assignment_tasks
+      WHERE session_id = ${sessionId} LIMIT 1`,
+  );
+  return row ? mapTaskRow(row) : undefined;
+}
+
+function selectTasksBySessionIds(
+  db: BunnyDbOrTx,
+  sessionIds: readonly string[],
+): AssignmentTaskRow[] {
+  return db
+    .all<RawAssignmentTaskRow>(
+      sql`SELECT ${TASK_COLUMNS} FROM local_runtime_assignment_tasks
+        WHERE ${sql.in('session_id', sessionIds)}`,
+    )
+    .map(mapTaskRow);
 }
 
 function readFacts(db: BunnyDbOrTx, taskId: string): ProjectedTaskFacts {
@@ -875,26 +980,28 @@ function readFacts(db: BunnyDbOrTx, taskId: string): ProjectedTaskFacts {
 }
 
 function projectedEvents(db: BunnyDbOrTx, taskIds: readonly string[]) {
-  const events: { taskId: string; type: string; payload: Record<string, unknown> }[] = [];
-  for (let index = 0; index < taskIds.length; index += EVENT_CHUNK)
-    events.push(
-      ...db
-        .select({
-          taskId: assignmentTaskEvents.taskId,
-          type: assignmentTaskEvents.type,
-          payload: assignmentTaskEvents.payload,
-          seq: assignmentTaskEvents.seq,
-        })
-        .from(assignmentTaskEvents)
-        .where(
-          and(
-            inArray(assignmentTaskEvents.taskId, taskIds.slice(index, index + EVENT_CHUNK)),
-            inArray(assignmentTaskEvents.type, [...PROJECTED_EVENT_TYPES]),
-          ),
-        )
-        .orderBy(asc(assignmentTaskEvents.seq))
-        .all(),
-    );
+  const events: {
+    taskId: string;
+    type: string;
+    payload: Record<string, unknown>;
+    seq: number;
+  }[] = [];
+  for (let index = 0; index < taskIds.length; index += EVENT_CHUNK) {
+    const chunk = taskIds.slice(index, index + EVENT_CHUNK);
+    const rows = db.all<{ taskId: string; type: string; payload: string; seq: number }>(sql`
+      SELECT task_id AS taskId, type, payload_json AS payload, seq
+      FROM local_runtime_assignment_task_events
+      WHERE ${sql.in('task_id', chunk)} AND ${sql.in('type', [...PROJECTED_EVENT_TYPES])}
+      ORDER BY seq ASC
+    `);
+    for (const row of rows)
+      events.push({
+        taskId: row.taskId,
+        type: row.type,
+        payload: JSON.parse(row.payload) as Record<string, unknown>,
+        seq: row.seq,
+      });
+  }
   return events;
 }
 
@@ -916,26 +1023,21 @@ function decodeRows(db: BunnyDbOrTx, rows: readonly AssignmentTaskRow[]): Assign
 }
 
 /** Task-side filters, applied in the Bunny store. */
-function listPredicates(options: AssignmentTaskListOptions): (SQL | undefined)[] {
+function listPredicates(options: AssignmentTaskListOptions): SqlFragment[] {
   // `archived` is a Session fact, filtered in `sessionOrder`.
-  return [
-    options.assignerAgentName === undefined
-      ? undefined
-      : eq(assignmentTasks.assignerAgentName, options.assignerAgentName),
-    options.assignerSessionId === undefined
-      ? undefined
-      : assignerSessionPredicate(options.assignerSessionId),
-    options.reviewSessionId === undefined
-      ? undefined
-      : eq(assignmentTasks.reviewSessionId, options.reviewSessionId),
-    options.pendingStart ? isNotNull(assignmentTasks.pendingStartQueuedAtMs) : undefined,
-    options.request
-      ? and(
-          eq(assignmentTasks.requestAssignerSessionId, options.request.assignerSessionId),
-          eq(assignmentTasks.requestId, options.request.requestId),
-        )
-      : undefined,
-  ];
+  const predicates: SqlFragment[] = [];
+  if (options.assignerAgentName !== undefined)
+    predicates.push(sql`assigner_agent_name = ${options.assignerAgentName}`);
+  if (options.assignerSessionId !== undefined)
+    predicates.push(assignerSessionPredicate(options.assignerSessionId));
+  if (options.reviewSessionId !== undefined)
+    predicates.push(sql`review_session_id = ${options.reviewSessionId}`);
+  if (options.pendingStart) predicates.push(sql`pending_start_queued_at_ms IS NOT NULL`);
+  if (options.request)
+    predicates.push(
+      sql`(request_assigner_session_id = ${options.request.assignerSessionId} AND request_id = ${options.request.requestId})`,
+    );
+  return predicates;
 }
 
 /**
@@ -944,16 +1046,13 @@ function listPredicates(options: AssignmentTaskListOptions): (SQL | undefined)[]
  * SQLite bound-parameter ceiling however wide a coordinator's closure grew.
  * No id at all matches nothing, never everything.
  */
-function assignerSessionPredicate(value: string | readonly string[]): SQL {
+function assignerSessionPredicate(value: string | readonly string[]): SqlFragment {
   const ids = typeof value === 'string' ? [value] : [...new Set(value)];
   if (ids.length === 0) return sql`0`;
-  const parts: SQL[] = [];
-  for (let index = 0; index < ids.length; index += ASSIGNER_CHUNK) {
-    parts.push(
-      inArray(assignmentTasks.assignerSessionId, ids.slice(index, index + ASSIGNER_CHUNK)),
-    );
-  }
+  const parts: SqlFragment[] = [];
+  for (let index = 0; index < ids.length; index += ASSIGNER_CHUNK)
+    parts.push(sql.in('assigner_session_id', ids.slice(index, index + ASSIGNER_CHUNK)));
   const [first, ...rest] = parts;
   if (!first) return sql`0`;
-  return rest.length === 0 ? first : (or(first, ...rest) ?? first);
+  return rest.length === 0 ? first : sql.or([first, ...rest]);
 }

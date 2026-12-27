@@ -1,19 +1,6 @@
 import path from 'node:path';
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  getTableColumns,
-  gt,
-  isNotNull,
-  lt,
-  or,
-  sql,
-  type SQL,
-} from 'drizzle-orm';
-import { DEFAULT_PROJECT_ORDER_INDEX, projects } from '../../../../infra/db/schema/projects.js';
-import { sessions } from '../../../../infra/db/schema/sessions.js';
+import { DEFAULT_PROJECT_ORDER_INDEX } from '../../../../infra/db/schema/projects.js';
+import { sql, type SqlFragment } from '../../../../infra/db/sql.js';
 import { canonicalProjectWorkspaceDir } from '../../shared/workspace.js';
 import { listedFirstValues, moveProjectInList } from '../../shared/project-list-position.js';
 import {
@@ -47,12 +34,59 @@ import {
   projectListActivityExpression,
 } from './activity.js';
 
-const projectSelection = {
-  ...getTableColumns(projects),
-  latestActivityAtMs: projectActivityExpression,
-  sessionCount: sql<number>`${projects.sessionCount} +
-    (SELECT COUNT(*) FROM ${sessions} WHERE ${channelProjectPredicate} AND ${sessions.parentSessionId} IS NULL)`,
-};
+interface ProjectRow {
+  readonly projectId: number;
+  readonly projectKind: string;
+  readonly workspaceDir: string | null;
+  readonly pinned: number;
+  readonly hidden: number;
+  readonly orderIndex: number;
+  readonly recentAtMs: number | null;
+  readonly latestActivityAtMs: number;
+  readonly sessionCount: number;
+  readonly extraDataJson: string;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+  readonly displayName: string | null;
+  readonly listedAtMs: number | null;
+}
+
+const PROJECT_BASE_COLUMNS = sql.literal(`
+  project_id AS projectId,
+  project_kind AS projectKind,
+  workspace_dir AS workspaceDir,
+  pinned AS pinned,
+  hidden AS hidden,
+  order_index AS orderIndex,
+  recent_at_ms AS recentAtMs,
+  extra_data_json AS extraDataJson,
+  created_at_ms AS createdAtMs,
+  updated_at_ms AS updatedAtMs,
+  display_name AS displayName,
+  listed_at_ms AS listedAtMs
+`);
+const PROJECT_TABLE_COLUMNS = sql.literal(`
+  project_id AS projectId,
+  project_kind AS projectKind,
+  workspace_dir AS workspaceDir,
+  pinned AS pinned,
+  hidden AS hidden,
+  order_index AS orderIndex,
+  recent_at_ms AS recentAtMs,
+  latest_activity_at_ms AS latestActivityAtMs,
+  session_count AS sessionCount,
+  extra_data_json AS extraDataJson,
+  created_at_ms AS createdAtMs,
+  updated_at_ms AS updatedAtMs,
+  display_name AS displayName,
+  listed_at_ms AS listedAtMs
+`);
+const PROJECT_SELECTION_COLUMNS = sql`${PROJECT_BASE_COLUMNS},
+  ${projectActivityExpression} AS latestActivityAtMs,
+  session_count + (
+    SELECT COUNT(*) FROM local_runtime_sessions
+    WHERE ${channelProjectPredicate} AND local_runtime_sessions.parent_session_id IS NULL
+  ) AS sessionCount`;
 
 export function createProjectRepository(options: ProjectRepositoryOptions): ProjectRepository {
   return new DrizzleProjectRepository(options);
@@ -68,32 +102,27 @@ class DrizzleProjectRepository implements ProjectRepository {
       (root) => resolved === root || resolved.startsWith(root + path.sep),
     );
   }
-  private async userProjectPredicate() {
+  private async userProjectPredicate(): Promise<SqlFragment | undefined> {
     const roots = (await this.privateRoots()).map((root) => root.replaceAll('\\', '/'));
     if (roots.length === 0) return undefined;
-    return and(
-      ...roots.map(
+    return sql.and(
+      roots.map(
         (root) =>
-          sql`(${projects.workspaceDir} IS NULL OR (replace(${projects.workspaceDir}, char(92), '/') <> ${root} AND substr(replace(${projects.workspaceDir}, char(92), '/'), 1, ${root.length + 1}) <> ${`${root}/`}))`,
+          sql`(workspace_dir IS NULL OR (replace(workspace_dir, char(92), '/') <> ${root} AND substr(replace(workspace_dir, char(92), '/'), 1, ${root.length + 1}) <> ${`${root}/`}))`,
       ),
     );
   }
   async getById(projectId: number) {
-    return decode(
-      this.options.db
-        .select(projectSelection)
-        .from(projects)
-        .where(eq(projects.projectId, projectId))
-        .get(),
+    const row = this.options.db.get<ProjectRow>(
+      sql`SELECT ${PROJECT_SELECTION_COLUMNS} FROM local_runtime_projects WHERE project_id = ${projectId}`,
     );
+    return decode(row);
   }
   async getSessionProjectId(sessionId: string) {
     return (
-      this.options.db
-        .select({ projectId: sessions.projectId })
-        .from(sessions)
-        .where(eq(sessions.sessionId, sessionId))
-        .get()?.projectId ?? undefined
+      this.options.db.get<{ projectId: number | null }>(
+        sql`SELECT project_id AS projectId FROM local_runtime_sessions WHERE session_id = ${sessionId}`,
+      )?.projectId ?? undefined
     );
   }
   /**
@@ -106,52 +135,35 @@ class DrizzleProjectRepository implements ProjectRepository {
    */
   async getByWorkspaceDir(workspaceDir: string) {
     const canonical = canonicalProjectWorkspaceDir(workspaceDir);
-    return canonical
-      ? decode(
-          this.options.db
-            .select(projectSelection)
-            .from(projects)
-            .where(eq(projects.workspaceDir, canonical))
-            .get(),
-        )
-      : undefined;
+    if (!canonical) return undefined;
+    const row = this.options.db.get<ProjectRow>(
+      sql`SELECT ${PROJECT_SELECTION_COLUMNS} FROM local_runtime_projects WHERE workspace_dir = ${canonical}`,
+    );
+    return decode(row);
   }
   async getDefault() {
-    return decode(
-      this.options.db
-        .select(projectSelection)
-        .from(projects)
-        .where(eq(projects.projectKind, 'default'))
-        .get(),
+    const row = this.options.db.get<ProjectRow>(
+      sql`SELECT ${PROJECT_SELECTION_COLUMNS} FROM local_runtime_projects WHERE project_kind = 'default'`,
     );
+    return decode(row);
   }
   async ensureByWorkspaceDir(workspaceDir: string, nowMs: number) {
     const canonical = canonicalProjectWorkspaceDir(workspaceDir);
     if (!canonical) return undefined;
     if (await this.isPrivateDirectory(canonical)) return this.ensureDefault(nowMs);
-    this.options.db
-      .insert(projects)
-      .values({
-        projectKind: 'workspace',
-        workspaceDir: canonical,
-        createdAtMs: nowMs,
-        updatedAtMs: nowMs,
-      })
-      .onConflictDoNothing()
-      .run();
+    this.options.db.run(sql`
+      INSERT INTO local_runtime_projects (project_kind, workspace_dir, created_at_ms, updated_at_ms)
+      VALUES ('workspace', ${canonical}, ${nowMs}, ${nowMs})
+      ON CONFLICT DO NOTHING
+    `);
     return this.getByWorkspaceDir(canonical);
   }
   async ensureDefault(nowMs: number) {
-    this.options.db
-      .insert(projects)
-      .values({
-        projectKind: 'default',
-        workspaceDir: null,
-        createdAtMs: nowMs,
-        updatedAtMs: nowMs,
-      })
-      .onConflictDoNothing()
-      .run();
+    this.options.db.run(sql`
+      INSERT INTO local_runtime_projects (project_kind, workspace_dir, created_at_ms, updated_at_ms)
+      VALUES ('default', NULL, ${nowMs}, ${nowMs})
+      ON CONFLICT DO NOTHING
+    `);
     const value = await this.getDefault();
     if (!value) throw new Error('Default Project was not created');
     return value;
@@ -163,65 +175,65 @@ class DrizzleProjectRepository implements ProjectRepository {
     const kind: ProjectPageKind = includeHiddenProjects ? 'catalog-all' : 'catalog-visible';
     const cursor = decodeProjectCursor(options.cursor, kind);
     const limit = normalizeProjectLimit(options.limit);
-    const counts = this.options.db
-      .select({
-        projectId: sessions.projectId,
-        total: sql<number>`count(*)`.as('total'),
-      })
-      .from(sessions)
-      .where(projectRootPredicate(options))
-      .groupBy(sessions.projectId)
-      .as('project_root_counts');
+    const conditions: (SqlFragment | undefined)[] = [
+      userProjects,
+      includeHiddenProjects ? undefined : sql`local_runtime_projects.hidden = 0`,
+      projectSessionCountPredicate(options, sql`project_root_counts.total`),
+      cursor?.kind === 'catalog-visible' || cursor?.kind === 'catalog-all'
+        ? catalogCursorPredicate(cursor)
+        : undefined,
+    ];
     const values = this.options.db
-      .select({
-        project: projects,
-        filteredSessionCount: sql<number>`coalesce(${counts.total}, 0)`,
-        listActivityAtMs: projectListActivityExpression,
-      })
-      .from(projects)
-      .leftJoin(counts, eq(counts.projectId, projects.projectId))
-      .where(
-        and(
-          userProjects,
-          includeHiddenProjects ? undefined : eq(projects.hidden, 0),
-          projectSessionCountPredicate(options, counts.total),
-          cursor?.kind === 'catalog-visible' || cursor?.kind === 'catalog-all'
-            ? catalogCursorPredicate(cursor)
-            : undefined,
-        ),
+      .all<ProjectRow & { readonly filteredSessionCount: number; readonly listActivityAtMs: number }>(
+        sql`
+          SELECT ${PROJECT_TABLE_COLUMNS},
+            coalesce(project_root_counts.total, 0) AS filteredSessionCount,
+            ${projectListActivityExpression} AS listActivityAtMs
+          FROM local_runtime_projects
+          LEFT JOIN (
+            SELECT local_runtime_sessions.project_id AS projectId, count(*) AS total
+            FROM local_runtime_sessions
+            WHERE ${projectRootPredicate(options)}
+            GROUP BY local_runtime_sessions.project_id
+          ) AS project_root_counts
+            ON project_root_counts.projectId = local_runtime_projects.project_id
+          ${whereClause(conditions)}
+          ORDER BY local_runtime_projects.pinned DESC,
+            local_runtime_projects.order_index ASC,
+            ${projectListActivityExpression} DESC,
+            local_runtime_projects.project_id ASC
+          LIMIT ${limit + 1}
+        `,
       )
-      .orderBy(
-        desc(projects.pinned),
-        asc(projects.orderIndex),
-        desc(projectListActivityExpression),
-        asc(projects.projectId),
-      )
-      .limit(limit + 1)
-      .all()
-      .map(({ project, filteredSessionCount, listActivityAtMs }) => ({
-        ...requiredDecode(project),
-        sessionCount: Number(filteredSessionCount),
-        latestActivityAtMs: listActivityAtMs,
-      }));
+      .map((row) => {
+        const { filteredSessionCount, listActivityAtMs, ...project } = row;
+        return {
+          ...requiredDecode(project),
+          sessionCount: Number(filteredSessionCount),
+          latestActivityAtMs: listActivityAtMs,
+        };
+      });
     return projectPageFromRows(values, limit, kind);
   }
   async listRecent(options: ProjectRecentOptions) {
     const userProjects = await this.userProjectPredicate();
     const cursor = decodeProjectCursor(options.cursor, 'recent');
     const limit = normalizeProjectLimit(options.limit);
+    const conditions: (SqlFragment | undefined)[] = [
+      userProjects,
+      sql`local_runtime_projects.recent_at_ms IS NOT NULL`,
+      cursor?.kind === 'recent' ? recentCursorPredicate(cursor) : undefined,
+    ];
     const values = this.options.db
-      .select(projectSelection)
-      .from(projects)
-      .where(
-        and(
-          userProjects,
-          isNotNull(projects.recentAtMs),
-          cursor?.kind === 'recent' ? recentCursorPredicate(cursor) : undefined,
-        ),
+      .all<ProjectRow>(
+        sql`
+          SELECT ${PROJECT_SELECTION_COLUMNS}
+          FROM local_runtime_projects
+          ${whereClause(conditions)}
+          ORDER BY local_runtime_projects.recent_at_ms DESC, local_runtime_projects.project_id ASC
+          LIMIT ${limit + 1}
+        `,
       )
-      .orderBy(desc(projects.recentAtMs), asc(projects.projectId))
-      .limit(limit + 1)
-      .all()
       .map(requiredDecode);
     return projectPageFromRows(values, limit, 'recent');
   }
@@ -245,10 +257,12 @@ class DrizzleProjectRepository implements ProjectRepository {
     ) {
       return this.getById(projectId);
     }
-    const extraDataPaths: SQL[] = [];
+    const extraDataPaths: SqlFragment[] = [];
     if (iconJson !== undefined) extraDataPaths.push(sql`'$.projectIcon', json(${iconJson})`);
     if (workspaceRoots !== undefined) {
-      extraDataPaths.push(sql`'$.workspaceRoots', json(${JSON.stringify(workspaceRoots)})`);
+      extraDataPaths.push(
+        sql`'$.workspaceRoots', json(${JSON.stringify(workspaceRoots)})`,
+      );
     }
     if (boundMiniAppJson !== undefined) {
       extraDataPaths.push(sql`'$.boundMiniApp', json(${boundMiniAppJson})`);
@@ -256,24 +270,33 @@ class DrizzleProjectRepository implements ProjectRepository {
     this.options.db.transaction(
       (tx) => {
         if (unhide) {
-          const project = tx.select().from(projects).where(eq(projects.projectId, projectId)).get();
+          const project = tx.get<ProjectRow>(
+            sql`SELECT ${PROJECT_TABLE_COLUMNS} FROM local_runtime_projects WHERE project_id = ${projectId}`,
+          );
           if (project?.hidden && !JSON.parse(project.extraDataJson).sidebarRemoval) {
             recordProjectRemoval(tx, project, project.updatedAtMs);
           }
         }
-        tx.update(projects)
-          .set({
-            ...(extraDataPaths.length > 0
-              ? {
-                  extraDataJson: sql`json_set(${projects.extraDataJson}, ${sql.join(extraDataPaths, sql`, `)})`,
-                }
-              : {}),
-            ...(displayName !== undefined ? { displayName } : {}),
-            ...(relist || unhide ? listedFirstValues(tx, nowMs, { unhide }) : {}),
-            updatedAtMs: sql`max(${projects.updatedAtMs} + 1, ${nowMs})`,
-          })
-          .where(eq(projects.projectId, projectId))
-          .run();
+        const assignments: SqlFragment[] = [];
+        if (extraDataPaths.length > 0) {
+          assignments.push(
+            sql`extra_data_json = json_set(extra_data_json, ${sql.join(', ', false)(extraDataPaths)})`,
+          );
+        }
+        if (displayName !== undefined) {
+          assignments.push(sql`display_name = ${displayName}`);
+        }
+        if (relist || unhide) {
+          const listed = listedFirstValues(tx, nowMs, { unhide });
+          assignments.push(sql`listed_at_ms = ${listed.listedAtMs}`);
+          if (listed.hidden !== undefined) assignments.push(sql`hidden = ${listed.hidden}`);
+        }
+        assignments.push(sql`updated_at_ms = max(updated_at_ms + 1, ${nowMs})`);
+        tx.run(
+          sql`UPDATE local_runtime_projects
+            SET ${sql.join(', ', false)(assignments)}
+            WHERE project_id = ${projectId}`,
+        );
       },
       { behavior: 'immediate' },
     );
@@ -289,23 +312,26 @@ class DrizzleProjectRepository implements ProjectRepository {
   async setHidden(projectId: number, hidden: boolean, nowMs: number) {
     this.options.db.transaction(
       (tx) => {
-        const project = tx
-          .select({ projectId: projects.projectId, hidden: projects.hidden })
-          .from(projects)
-          .where(eq(projects.projectId, projectId))
-          .get();
+        const project = tx.get<{ projectId: number; hidden: number }>(
+          sql`SELECT project_id AS projectId, hidden AS hidden
+            FROM local_runtime_projects WHERE project_id = ${projectId}`,
+        );
         if (!project) return;
         if (hidden) recordProjectRemoval(tx, project, nowMs);
-        tx.update(projects)
-          .set({
-            // A removed project that is shown again is listed first, like a new one.
-            ...(!hidden && project.hidden
-              ? listedFirstValues(tx, nowMs, { unhide: true })
-              : { hidden: hidden ? 1 : 0 }),
-            updatedAtMs: nowMs,
-          })
-          .where(eq(projects.projectId, projectId))
-          .run();
+        const assignments: SqlFragment[] = [];
+        if (!hidden && project.hidden) {
+          const listed = listedFirstValues(tx, nowMs, { unhide: true });
+          assignments.push(sql`listed_at_ms = ${listed.listedAtMs}`);
+          if (listed.hidden !== undefined) assignments.push(sql`hidden = ${listed.hidden}`);
+        } else {
+          assignments.push(sql`hidden = ${hidden ? 1 : 0}`);
+        }
+        assignments.push(sql`updated_at_ms = ${nowMs}`);
+        tx.run(
+          sql`UPDATE local_runtime_projects
+            SET ${sql.join(', ', false)(assignments)}
+            WHERE project_id = ${projectId}`,
+        );
       },
       { behavior: 'immediate' },
     );
@@ -316,12 +342,14 @@ class DrizzleProjectRepository implements ProjectRepository {
       (tx) =>
         restoreSessionAfterProjectRemoval(tx, sessionId, nowMs, () =>
           Boolean(
-            tx
-              .select({ id: sessions.sessionId })
-              .from(sessions)
-              .innerJoin(projects, eq(sessions.projectId, projects.projectId))
-              .where(and(eq(sessions.sessionId, sessionId), eligible(true)))
-              .get(),
+            tx.get<{ id: string }>(
+              sql`SELECT local_runtime_sessions.session_id AS id
+                FROM local_runtime_sessions
+                INNER JOIN local_runtime_projects
+                  ON local_runtime_projects.project_id = local_runtime_sessions.project_id
+                WHERE local_runtime_sessions.session_id = ${sessionId}
+                  AND ${eligible(true)}`,
+            ),
           ),
         ),
       { behavior: 'immediate' },
@@ -331,10 +359,11 @@ class DrizzleProjectRepository implements ProjectRepository {
     this.options.db.transaction(
       (tx) =>
         projectIds.forEach((projectId, orderIndex) => {
-          tx.update(projects)
-            .set({ pinned: 1, orderIndex, updatedAtMs: nowMs })
-            .where(eq(projects.projectId, projectId))
-            .run();
+          tx.run(
+            sql`UPDATE local_runtime_projects
+              SET pinned = 1, order_index = ${orderIndex}, updated_at_ms = ${nowMs}
+              WHERE project_id = ${projectId}`,
+          );
         }),
       { behavior: 'immediate' },
     );
@@ -348,8 +377,30 @@ class DrizzleProjectRepository implements ProjectRepository {
   async touchRecent(projectId: number, nowMs: number) {
     return this.update(projectId, { recentAtMs: nowMs, updatedAtMs: nowMs });
   }
-  private async update(projectId: number, fields: Partial<typeof projects.$inferInsert>) {
-    this.options.db.update(projects).set(fields).where(eq(projects.projectId, projectId)).run();
+  private async update(
+    projectId: number,
+    fields: {
+      readonly pinned?: number;
+      readonly orderIndex?: number;
+      readonly recentAtMs?: number;
+      readonly updatedAtMs?: number;
+    },
+  ) {
+    const assignments: SqlFragment[] = [];
+    if (fields.pinned !== undefined) assignments.push(sql`pinned = ${fields.pinned}`);
+    if (fields.orderIndex !== undefined)
+      assignments.push(sql`order_index = ${fields.orderIndex}`);
+    if (fields.recentAtMs !== undefined)
+      assignments.push(sql`recent_at_ms = ${fields.recentAtMs}`);
+    if (fields.updatedAtMs !== undefined)
+      assignments.push(sql`updated_at_ms = ${fields.updatedAtMs}`);
+    if (assignments.length > 0) {
+      this.options.db.run(
+        sql`UPDATE local_runtime_projects
+          SET ${sql.join(', ', false)(assignments)}
+          WHERE project_id = ${projectId}`,
+      );
+    }
     return this.getById(projectId);
   }
 }
@@ -360,24 +411,25 @@ const DEFAULT_PROJECT_SESSION_FILTER = {
   excludeInternalTreeSessions: true,
 } as const;
 
-function projectRootPredicate(options: ProjectListOptions): SQL | undefined {
-  return and(
-    eq(sessions.columnarVersion, 3),
-    isNotNull(sessions.projectId),
+function projectRootPredicate(options: ProjectListOptions): SqlFragment {
+  const conditions: (SqlFragment | undefined)[] = [
+    sql`local_runtime_sessions.columnar_version = 3`,
+    sql`local_runtime_sessions.project_id IS NOT NULL`,
     sessionAgentNamePredicate(options.agentName),
     projectTaskRootPredicate(options.sessionFilter ?? DEFAULT_PROJECT_SESSION_FILTER),
-  );
+  ];
+  return sql.and(conditions.filter((condition): condition is SqlFragment => condition !== undefined));
 }
 
 /** Undefined when empty projects are listed too. */
 function projectSessionCountPredicate(
   options: ProjectListOptions,
-  sessionCountExpression: Parameters<typeof gt>[0],
-) {
+  sessionCountExpression: SqlFragment,
+): SqlFragment | undefined {
   if (options.includeEmptyProjects === true) return undefined;
   return hasSessionFilter(options)
-    ? gt(sessionCountExpression, 0)
-    : or(gt(sessionCountExpression, 0), explicitWorkspaceProjectPredicate);
+    ? sql`${sessionCountExpression} > 0`
+    : sql`(${sessionCountExpression} > 0 OR ${explicitWorkspaceProjectPredicate})`;
 }
 
 /** Agent or purpose scoping lists only projects that have matching conversations. */
@@ -393,35 +445,30 @@ function hasSessionFilter(options: ProjectListOptions): boolean {
   );
 }
 
-function catalogCursorPredicate(cursor: CatalogProjectCursor): SQL | undefined {
+function catalogCursorPredicate(cursor: CatalogProjectCursor): SqlFragment {
   const pinned = cursor.pinned ? 1 : 0;
-  return or(
-    lt(projects.pinned, pinned),
-    and(eq(projects.pinned, pinned), gt(projects.orderIndex, cursor.orderIndex)),
-    and(
-      eq(projects.pinned, pinned),
-      eq(projects.orderIndex, cursor.orderIndex),
-      lt(projectListActivityExpression, cursor.latestActivityAtMs),
-    ),
-    and(
-      eq(projects.pinned, pinned),
-      eq(projects.orderIndex, cursor.orderIndex),
-      eq(projectListActivityExpression, cursor.latestActivityAtMs),
-      gt(projects.projectId, cursor.projectId),
-    ),
-  );
+  return sql`(
+    local_runtime_projects.pinned < ${pinned}
+    OR (local_runtime_projects.pinned = ${pinned} AND local_runtime_projects.order_index > ${cursor.orderIndex})
+    OR (local_runtime_projects.pinned = ${pinned} AND local_runtime_projects.order_index = ${cursor.orderIndex} AND ${projectListActivityExpression} < ${cursor.latestActivityAtMs})
+    OR (local_runtime_projects.pinned = ${pinned} AND local_runtime_projects.order_index = ${cursor.orderIndex} AND ${projectListActivityExpression} = ${cursor.latestActivityAtMs} AND local_runtime_projects.project_id > ${cursor.projectId})
+  )`;
 }
 
-function recentCursorPredicate(cursor: RecentProjectCursor): SQL | undefined {
-  return or(
-    lt(projects.recentAtMs, cursor.recentAtMs),
-    and(eq(projects.recentAtMs, cursor.recentAtMs), gt(projects.projectId, cursor.projectId)),
-  );
+function recentCursorPredicate(cursor: RecentProjectCursor): SqlFragment {
+  return sql`(
+    local_runtime_projects.recent_at_ms < ${cursor.recentAtMs}
+    OR (local_runtime_projects.recent_at_ms = ${cursor.recentAtMs} AND local_runtime_projects.project_id > ${cursor.projectId})
+  )`;
 }
-function decode(row: typeof projects.$inferSelect | undefined): ProjectRecord | undefined {
+function whereClause(conditions: readonly (SqlFragment | undefined)[]): SqlFragment {
+  const active = conditions.filter((condition): condition is SqlFragment => condition !== undefined);
+  return active.length > 0 ? sql`WHERE ${sql.and(active)}` : sql.literal('');
+}
+function decode(row: ProjectRow | undefined): ProjectRecord | undefined {
   return row ? requiredDecode(row) : undefined;
 }
-function requiredDecode(row: typeof projects.$inferSelect): ProjectRecord {
+function requiredDecode(row: ProjectRow): ProjectRecord {
   return {
     ...row,
     projectKind: row.projectKind === 'default' ? 'default' : 'workspace',

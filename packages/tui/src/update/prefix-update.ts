@@ -191,8 +191,8 @@ export async function validateMcodePrefixPackage(
     'mcode-tools',
     (output) => output.length > 0,
   );
-  // --version does not load the native runtime. Validate it with the exact Node
-  // executable that the new release launcher will use, independently of npm's Node.
+  // --version does not load the native runtime. Validate it with the exact Bun
+  // executable that the new release launcher will use.
   await validateMcodePrefixEntry(
     prefix,
     runtimeExecutable,
@@ -200,10 +200,9 @@ export async function validateMcodePrefixPackage(
       '--input-type=module',
       '--eval',
       `
-      import { realpathSync } from 'node:fs';
       import { createRequire } from 'node:module';
-      const require = createRequire(realpathSync(process.argv[1]));
-      const Database = require('better-sqlite3');
+      const require = createRequire(${JSON.stringify(path.join(metadata.packageRoot, 'package.json'))});
+      const { Database } = require('bun:sqlite');
       const database = new Database(':memory:');
       try {
         if (database.prepare('SELECT 1 AS value').get()?.value !== 1) {
@@ -211,7 +210,6 @@ export async function validateMcodePrefixPackage(
         }
       } finally { database.close(); }
     `,
-      path.join(metadata.packageRoot, 'package.json'),
     ],
     'SQLite',
     () => true,

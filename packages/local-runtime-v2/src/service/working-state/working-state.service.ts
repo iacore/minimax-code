@@ -1,11 +1,7 @@
 
-import { and, asc, eq, inArray, isNotNull, isNull, lte, not, type SQL } from 'drizzle-orm';
 import type { BunnyDb } from '../../infra/db/bunny-store.js';
 import { logger } from '../../infra/logging/logger.js';
-import {
-  bunnyWorkingStateEntries as workingStateEntries,
-  bunnyWorkingStateEvents as workingStateEvents,
-} from '../../infra/db/schema/bunny-store.js';
+import { sql, type SqlFragment } from '../../infra/db/sql.js';
 import {
   WORKING_STATE_STATUSES,
   type WorkingStateActor,
@@ -33,6 +29,7 @@ import {
   closeNoteText,
   expiry,
   invalid,
+  mapWorkingStateRow,
   notActive,
   notFound,
   readWorkingStateEntries,
@@ -42,10 +39,12 @@ import {
   requireKnownSpace,
   toWorkingStateEntry,
   visibleWorkingStateEntry,
+  WORKING_STATE_ENTRY_COLUMNS,
   workingStateCloseReason,
   workingStateKind,
   workingStateScope,
   workingStateText,
+  type RawWorkingStateRow,
   type WorkingStateRow as Row,
 } from './entries.js';
 import { renderWorkingStateDelta, renderWorkingStateHeader } from './render.js';
@@ -113,18 +112,19 @@ export class WorkingStateService {
    * hidden by a late review refusal is never listed.
    */
   list(filter: WorkingStateListFilter = {}): WorkingStateEntry[] {
-    const conditions: SQL[] = [visibleWorkingStateEntry];
-    if (filter.kind) conditions.push(eq(workingStateEntries.kind, workingStateKind(filter.kind)));
-    if (filter.scope) conditions.push(eq(workingStateEntries.scope, filter.scope.trim()));
+    const conditions: SqlFragment[] = [visibleWorkingStateEntry];
+    if (filter.kind) conditions.push(sql`kind = ${workingStateKind(filter.kind)}`);
+    if (filter.scope) conditions.push(sql`scope = ${filter.scope.trim()}`);
     if (filter.status && !(WORKING_STATE_STATUSES as readonly string[]).includes(filter.status))
       invalid(`status must be one of ${WORKING_STATE_STATUSES.join(', ')}`);
     const now = this.nowMs();
     return this.db
-      .select()
-      .from(workingStateEntries)
-      .where(and(...conditions))
-      .orderBy(asc(workingStateEntries.createdAtMs), asc(workingStateEntries.id))
-      .all()
+      .all<RawWorkingStateRow>(
+        sql`SELECT ${WORKING_STATE_ENTRY_COLUMNS} FROM local_runtime_working_state_entries
+          WHERE ${sql.and(conditions)}
+          ORDER BY created_at_ms ASC, id ASC`,
+      )
+      .map(mapWorkingStateRow)
       .map((row) => toWorkingStateEntry(row, now))
       .filter((entry) => !filter.status || entry.status === filter.status);
   }
@@ -246,14 +246,14 @@ export class WorkingStateService {
       const current = this.row(tx, id);
       if (!current.inferred) return toWorkingStateEntry(current, this.nowMs());
       const now = this.nowMs();
-      const row = tx
-        .update(workingStateEntries)
-        .set({ inferred: false, updatedAtMs: Math.max(now, current.updatedAtMs) })
-        .where(eq(workingStateEntries.id, id))
-        .returning()
-        .get();
+      const row = tx.get<RawWorkingStateRow>(
+        sql`UPDATE local_runtime_working_state_entries
+          SET inferred = 0, updated_at_ms = ${Math.max(now, current.updatedAtMs)}
+          WHERE id = ${id}
+          RETURNING ${WORKING_STATE_ENTRY_COLUMNS}`,
+      );
       this.event(tx, id, { action: 'confirm', actor: 'user', nowMs: now });
-      return toWorkingStateEntry(row, now);
+      return toWorkingStateEntry(mapWorkingStateRow(row!), now);
     });
   }
 
@@ -265,16 +265,11 @@ export class WorkingStateService {
     const now = this.nowMs();
     const closed = this.transaction((tx) => {
       const due = tx
-        .select()
-        .from(workingStateEntries)
-        .where(
-          and(
-            eq(workingStateEntries.status, 'active'),
-            isNotNull(workingStateEntries.expiresAtMs),
-            lte(workingStateEntries.expiresAtMs, now),
-          ),
+        .all<RawWorkingStateRow>(
+          sql`SELECT ${WORKING_STATE_ENTRY_COLUMNS} FROM local_runtime_working_state_entries
+            WHERE status = 'active' AND expires_at_ms IS NOT NULL AND expires_at_ms <= ${now}`,
         )
-        .all();
+        .map(mapWorkingStateRow);
       for (const row of due)
         this.transition(
           tx,
@@ -373,17 +368,12 @@ export class WorkingStateService {
   pendingHandoffEntries(): WorkingStateEntry[] {
     const now = this.nowMs();
     return this.db
-      .select()
-      .from(workingStateEntries)
-      .where(
-        and(
-          eq(workingStateEntries.author, 'compactor'),
-          isNull(workingStateEntries.handoffAtMs),
-          visibleWorkingStateEntry,
-        ),
+      .all<RawWorkingStateRow>(
+        sql`SELECT ${WORKING_STATE_ENTRY_COLUMNS} FROM local_runtime_working_state_entries
+          WHERE author = 'compactor' AND handoff_at_ms IS NULL AND ${visibleWorkingStateEntry}
+          ORDER BY created_at_ms ASC, id ASC`,
       )
-      .orderBy(asc(workingStateEntries.createdAtMs), asc(workingStateEntries.id))
-      .all()
+      .map(mapWorkingStateRow)
       .map((row) => toWorkingStateEntry(row, now));
   }
 
@@ -398,15 +388,11 @@ export class WorkingStateService {
     this.transaction((tx) => {
       if (options.clearWithdrawn) clearWithdrawnHandoffMarks(tx, entryIds);
       if (!entryIds.length) return;
-      tx.update(workingStateEntries)
-        .set({ handoffAtMs: this.nowMs() })
-        .where(
-          and(
-            inArray(workingStateEntries.id, [...entryIds]),
-            isNull(workingStateEntries.handoffAtMs),
-          ),
-        )
-        .run();
+      tx.run(
+        sql`UPDATE local_runtime_working_state_entries
+          SET handoff_at_ms = ${this.nowMs()}
+          WHERE ${sql.in('id', [...entryIds])} AND handoff_at_ms IS NULL`,
+      );
     });
   }
 
@@ -541,37 +527,29 @@ export class WorkingStateService {
       const entryId = compactorOperationEntry(this.db, batchId, index);
       if (!entryId) return;
       if (op === 'close') {
-        this.db
-          .update(workingStateEntries)
-          .set({ closeNote: null })
-          .where(and(eq(workingStateEntries.id, entryId), eq(workingStateEntries.status, 'done')))
-          .run();
+        this.db.run(
+          sql`UPDATE local_runtime_working_state_entries
+            SET close_note = NULL
+            WHERE id = ${entryId} AND status = 'done'`,
+        );
         logger.warn({ batchId, index, entryId }, 'bunny.working_state.late_refusal_note_cleared');
         return;
       }
       const restored = this.transaction((tx) => {
-        const hidden = tx
-          .update(workingStateEntries)
-          .set({ reviewHiddenAtMs: this.nowMs() })
-          .where(and(eq(workingStateEntries.id, entryId), visibleWorkingStateEntry))
-          .returning({
-            status: workingStateEntries.status,
-            supersedes: workingStateEntries.supersedes,
-          })
-          .get();
+        const hidden = tx.get<{ status: string; supersedes: string | null }>(
+          sql`UPDATE local_runtime_working_state_entries
+            SET review_hidden_at_ms = ${this.nowMs()}
+            WHERE id = ${entryId} AND ${visibleWorkingStateEntry}
+            RETURNING status AS status, supersedes AS supersedes`,
+        );
         if (hidden?.status !== 'active' || !hidden.supersedes) return undefined;
-        return tx
-          .update(workingStateEntries)
-          .set({ status: 'active', handoffAtMs: null })
-          .where(
-            and(
-              eq(workingStateEntries.id, hidden.supersedes),
-              eq(workingStateEntries.status, 'superseded'),
-              visibleWorkingStateEntry,
-            ),
-          )
-          .returning({ id: workingStateEntries.id })
-          .get()?.id;
+        return tx.get<{ id: string }>(
+          sql`UPDATE local_runtime_working_state_entries
+            SET status = 'active', handoff_at_ms = NULL
+            WHERE id = ${hidden.supersedes} AND status = 'superseded'
+              AND ${visibleWorkingStateEntry}
+            RETURNING id AS id`,
+        )?.id;
       });
       logger.warn(
         { batchId, index, entryId, restored: restored ?? null },
@@ -596,13 +574,11 @@ export class WorkingStateService {
   private row(db: WorkingStateDb, id: string): Row {
     if (typeof id !== 'string' || !id.trim()) invalid('entry id is required');
     // A hidden entry reads as absent: it cannot be shown, confirmed, updated or closed.
-    return (
-      db
-        .select()
-        .from(workingStateEntries)
-        .where(and(eq(workingStateEntries.id, id), visibleWorkingStateEntry))
-        .get() ?? notFound()
+    const row = db.get<RawWorkingStateRow>(
+      sql`SELECT ${WORKING_STATE_ENTRY_COLUMNS} FROM local_runtime_working_state_entries
+        WHERE id = ${id} AND ${visibleWorkingStateEntry}`,
     );
+    return row ? mapWorkingStateRow(row) : notFound();
   }
 
   private activeRow(db: WorkingStateDb, id: string): Row {
@@ -627,35 +603,28 @@ export class WorkingStateService {
       operationId?: string;
     },
   ): WorkingStateEntry {
-    const row = tx
-      .insert(workingStateEntries)
-      .values({
-        id: this.newId(),
-        kind: input.kind,
-        scope: input.scope,
-        text: input.text,
-        replaces: input.replaces,
-        expiresAtMs: input.expiresAtMs,
-        supersedes: input.supersedes,
-        status: 'active',
-        sourceSessionId: input.source?.sessionId ?? null,
-        sourceMessageId: input.source?.messageId ?? null,
-        sourceAtMs: input.source?.atMs ?? null,
-        author: input.author,
-        inferred: input.inferred,
-        updatedBy: input.author,
-        createdAtMs: input.nowMs,
-        updatedAtMs: input.nowMs,
-      })
-      .returning()
-      .get();
-    this.event(tx, row.id, {
+    const row = tx.get<RawWorkingStateRow>(
+      sql`INSERT INTO local_runtime_working_state_entries (
+          id, kind, scope, text, replaces, expires_at_ms, supersedes, status,
+          source_session_id, source_message_id, source_at_ms, author, inferred,
+          updated_by, created_at_ms, updated_at_ms
+        ) VALUES (
+          ${this.newId()}, ${input.kind}, ${input.scope}, ${input.text}, ${input.replaces},
+          ${input.expiresAtMs}, ${input.supersedes}, 'active',
+          ${input.source?.sessionId ?? null}, ${input.source?.messageId ?? null},
+          ${input.source?.atMs ?? null}, ${input.author}, ${input.inferred ? 1 : 0},
+          ${input.author}, ${input.nowMs}, ${input.nowMs}
+        )
+        RETURNING ${WORKING_STATE_ENTRY_COLUMNS}`,
+    );
+    const entry = mapWorkingStateRow(row!);
+    this.event(tx, entry.id, {
       action: 'add',
       actor: input.author,
       nowMs: input.nowMs,
       operationId: input.operationId,
     });
-    return toWorkingStateEntry(row, input.nowMs);
+    return toWorkingStateEntry(entry, input.nowMs);
   }
 
   private transition(
@@ -664,30 +633,29 @@ export class WorkingStateService {
     patch: Partial<Pick<Row, 'status' | 'closeReason' | 'closeNote' | 'closedAtMs'>>,
     change: LedgerChange,
   ): WorkingStateEntry {
-    const row = tx
-      .update(workingStateEntries)
-      .set({
-        ...patch,
-        updatedBy: change.actor,
-        updatedAtMs: Math.max(change.nowMs, current.updatedAtMs),
-      })
-      .where(eq(workingStateEntries.id, current.id))
-      .returning()
-      .get();
+    const sets: SqlFragment[] = [];
+    if (patch.status !== undefined) sets.push(sql`status = ${patch.status}`);
+    if (patch.closeReason !== undefined) sets.push(sql`close_reason = ${patch.closeReason}`);
+    if (patch.closeNote !== undefined) sets.push(sql`close_note = ${patch.closeNote}`);
+    if (patch.closedAtMs !== undefined) sets.push(sql`closed_at_ms = ${patch.closedAtMs}`);
+    sets.push(sql`updated_by = ${change.actor}`);
+    sets.push(sql`updated_at_ms = ${Math.max(change.nowMs, current.updatedAtMs)}`);
+    const row = tx.get<RawWorkingStateRow>(
+      sql`UPDATE local_runtime_working_state_entries
+        SET ${sql.join(', ', false)(sets)}
+        WHERE id = ${current.id}
+        RETURNING ${WORKING_STATE_ENTRY_COLUMNS}`,
+    );
     this.event(tx, current.id, change);
-    return toWorkingStateEntry(row, change.nowMs);
+    return toWorkingStateEntry(mapWorkingStateRow(row!), change.nowMs);
   }
 
   private event(tx: WorkingStateDb, entryId: string, change: LedgerChange): void {
-    tx.insert(workingStateEvents)
-      .values({
-        entryId,
-        action: change.action,
-        actor: change.actor,
-        operationId: change.operationId ?? null,
-        createdAtMs: change.nowMs,
-      })
-      .run();
+    tx.run(
+      sql`INSERT INTO local_runtime_working_state_events
+        (entry_id, action, actor, operation_id, created_at_ms)
+        VALUES (${entryId}, ${change.action}, ${change.actor}, ${change.operationId ?? null}, ${change.nowMs})`,
+    );
   }
 
   /** One timer for the nearest future expiry; the sweep re-arms it. */
@@ -695,15 +663,12 @@ export class WorkingStateService {
     this.cancelTimer?.();
     this.cancelTimer = undefined;
     if (this.closed) return;
-    const next = this.db
-      .select({ at: workingStateEntries.expiresAtMs })
-      .from(workingStateEntries)
-      .where(
-        and(eq(workingStateEntries.status, 'active'), isNotNull(workingStateEntries.expiresAtMs)),
-      )
-      .orderBy(asc(workingStateEntries.expiresAtMs))
-      .limit(1)
-      .get()?.at;
+    const next = this.db.get<{ at: number | null }>(
+      sql`SELECT expires_at_ms AS at FROM local_runtime_working_state_entries
+        WHERE status = 'active' AND expires_at_ms IS NOT NULL
+        ORDER BY expires_at_ms ASC
+        LIMIT 1`,
+    )?.at;
     if (next === undefined || next === null) return;
     const delay = Math.min(MAX_TIMER_MS, Math.max(0, next - this.nowMs()));
     this.cancelTimer = this.timer(delay, () => {
@@ -720,14 +685,12 @@ export class WorkingStateService {
 
 /** Drops the handoff mark of every hidden entry the new header does not carry. */
 function clearWithdrawnHandoffMarks(tx: WorkingStateDb, carried: readonly string[]): void {
-  tx.update(workingStateEntries)
-    .set({ handoffAtMs: null })
-    .where(
-      and(
-        isNotNull(workingStateEntries.reviewHiddenAtMs),
-        isNotNull(workingStateEntries.handoffAtMs),
-        carried.length ? not(inArray(workingStateEntries.id, [...carried])) : undefined,
-      ),
-    )
-    .run();
+  const exclude = carried.length
+    ? sql`AND id NOT IN ${sql.in([...carried])}`
+    : sql.literal('');
+  tx.run(
+    sql`UPDATE local_runtime_working_state_entries
+      SET handoff_at_ms = NULL
+      WHERE review_hidden_at_ms IS NOT NULL AND handoff_at_ms IS NOT NULL ${exclude}`,
+  );
 }

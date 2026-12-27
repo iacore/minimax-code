@@ -69,7 +69,7 @@ export class TuiAdvisorFlow {
       [advisor, switchOn] = await Promise.all([
         getAdvisor.call(this.options.runtime, sessionId),
         // Only the default is listed regardless of the switch.
-        sessionId ? undefined : this.options.runtime.getAdvisorEnabled?.().catch(() => undefined),
+        sessionId ? undefined : this.options.runtime.getAdvisorEnabled?.()?.catch(() => undefined),
       ]);
     } catch {
       // The value only labels the status line; keep what is on screen.
@@ -166,7 +166,7 @@ export class TuiAdvisorFlow {
     let switchedOn = false;
     let wasSwitchOff = false;
     if (action === 'on') {
-      wasSwitchOff = (await runtime.getAdvisorEnabled?.().catch(() => undefined)) === false;
+      wasSwitchOff = (await runtime.getAdvisorEnabled?.()?.catch(() => undefined)) === false;
       if (!(await this.writeSwitch(true, sessionId, generation))) return;
       await this.refresh(sessionId);
       if (!this.isCurrentSession(sessionId, generation)) return;
@@ -189,7 +189,7 @@ export class TuiAdvisorFlow {
         runtime.listModels(sessionId),
         runtime.getAccountStatus(sessionId).catch(() => undefined),
         runtime.getAdvisor(sessionId),
-        runtime.getAdvisorEnabled?.().catch(() => undefined),
+        runtime.getAdvisorEnabled?.()?.catch(() => undefined),
       ]);
       models = catalog;
       advisor = shownAdvisor(stored, effective);

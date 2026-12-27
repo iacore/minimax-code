@@ -238,7 +238,7 @@ export async function createTuiRuntime(
             !sharedAuthProjectionPending &&
             !sharedAuthRecovery
           ) {
-            void applySharedLease?.().catch(() => undefined);
+            void applySharedLease?.()?.catch(() => undefined);
           }
           return sharedAuthContext;
         }

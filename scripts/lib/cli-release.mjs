@@ -21,7 +21,6 @@ export function cliBuildVersion(root, tag = process.env.MCODE_RELEASE_TAG) {
 
 // These modules stay outside the JS bundle and must travel with an installation.
 export const cliExternalModules = [
-  'better-sqlite3',
   '@mariozechner/clipboard',
   '@vscode/ripgrep',
   '@larksuiteoapi/node-sdk',
