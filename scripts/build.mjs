@@ -7,7 +7,7 @@ import { TUI_DISABLED_BUILTIN_SKILL_NAMES } from "./lib/builtin-skills.mjs";
 import { copyMcodeToolsArtifact } from "./lib/mcode-tools-artifact.mjs";
 import { readExtraction } from "./lib/release-metadata.mjs";
 import { cliBuildVersion, cliExternalModules } from "./lib/cli-release.mjs";
-import { loadLean4civet, lean4civetCli } from "./lib/lean4civet.mjs";
+import { compileLeanFile, loadLean4civet, lean4civetCli } from "./lib/lean4civet.mjs";
 
 const root = path.resolve(import.meta.dir, "..");
 const metadata = readExtraction(root);
@@ -130,6 +130,10 @@ const sourcePlugin = {
       if (!ts.trim()) throw new Error(`Civet compiled ${args.path} to nothing; the compiler is unusable`);
       return { contents: ts, loader: "ts" };
     });
+    build.onLoad({ filter: /\.lean$/ }, async (args) => ({
+      contents: compileLeanFile(args.path),
+      loader: "ts",
+    }));
   },
 };
 
