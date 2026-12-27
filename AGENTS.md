@@ -14,6 +14,19 @@ Port TypeScript & Civet to Lean when theorem is needed.
 
 all external I/O MUST be virtualized, including (not limited to) FS & Network
 
+in-memory state does NOT need virtualizing: a real in-memory implementation
+(in-memory sqlite/duckdb, in-process locks and queues) is preferred over shimming
+
+## Database
+
+- no synchronous DB operation: the DB access layer is async only
+- the engine is DuckDB through the official `@duckdb/node-api` package, wrapped
+  in Effect (`packages/shared/src/effect-duckdb.ts`); the server model keeps the
+  engine in a long-lived owner process and clients await async responses
+- on-disk compatibility: legacy SQLite files are read and written through
+  DuckDB's sqlite extension (`ATTACH ... (TYPE sqlite)`), so existing databases
+  keep their file format
+
 theorem >> proptest >> unittest
 
 non duplicate higher tier in lower tier

@@ -97,6 +97,40 @@ const hasVirtualSymlinkAncestor = (file: string): boolean => {
   }
   return false;
 };
+/**
+ * Resolves `file` through virtual and real symlinks. Unlike
+ * `resolveVirtualRealpath`, segments missing from BOTH sides are joined
+ * lexically onto the resolved prefix, so a not-yet-existing write target
+ * under a virtual symlink still resolves to its real destination.
+ */
+const resolveWriteTarget = (file: string): string => {
+  let prefix = "/";
+  for (const segment of file.split("/").filter(Boolean)) {
+    const candidate = path.join(prefix, segment);
+    let info: import("node:fs").Stats | undefined;
+    try {
+      info = currentFileSystem().lstatSync(candidate as never);
+    } catch {
+      try {
+        info = realFileSystem().lstatSync(candidate as never);
+      } catch {
+        info = undefined;
+      }
+    }
+    if (info?.isSymbolicLink()) {
+      let link = "";
+      try {
+        link = currentFileSystem().readlinkSync(candidate as never);
+      } catch {
+        link = realFileSystem().readlinkSync(candidate as never);
+      }
+      prefix = path.isAbsolute(link) ? link : path.resolve(prefix, link);
+      continue;
+    }
+    prefix = candidate;
+  }
+  return prefix;
+};
 const writeDelegate = (method: keyof FsPromises) =>
   (async (...args: unknown[]) => {
     assertNameLength(args[0]);
@@ -114,17 +148,8 @@ const writeDelegate = (method: keyof FsPromises) =>
         hasVirtualSymlinkAncestor(file)
       ) {
         // Resolve the virtual symlink chain to its real destination and write
-        // there: the volume cannot mkdir through its own dangling link. The
-        // final segment may not exist yet, so resolve the parent then join it.
-        let resolved: string;
-        try {
-          resolved = resolveVirtualRealpath(file);
-        } catch {
-          resolved = path.join(
-            resolveVirtualRealpath(path.dirname(file)),
-            path.basename(file),
-          );
-        }
+        // there: the volume cannot mkdir through its own dangling link.
+        const resolved = resolveWriteTarget(file);
         if (resolved !== file) {
           // The resolved real destination may exist only in the volume; its
           // parent chain is created on the real tree first.
@@ -154,7 +179,7 @@ const readDelegate = (method: keyof FsPromises) =>
     } catch (error) {
       if (
         isMockEnvironmentActive() &&
-        (error as NodeJS.ErrnoException)?.code === "ENOENT"
+        ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException)?.code ?? "")
       ) {
         const fallback = realFallbackPath(args[0], true);
         if (fallback) {
@@ -167,15 +192,7 @@ const readDelegate = (method: keyof FsPromises) =>
         // back through the resolved destination, not the volume.
         const file = toFsPath(args[0]);
         if (file !== undefined && hasVirtualSymlinkAncestor(file)) {
-          let resolved: string;
-          try {
-            resolved = resolveVirtualRealpath(file);
-          } catch {
-            resolved = path.join(
-              resolveVirtualRealpath(path.dirname(file)),
-              path.basename(file),
-            );
-          }
+          const resolved = resolveWriteTarget(file);
           if (resolved !== file) {
             return await ((realFileSystem().promises as unknown as Record<string, (...a: unknown[]) => unknown>)[
               String(method)
@@ -210,15 +227,7 @@ export const writeFile: FsPromises["writeFile"] = (async (file: unknown, data: u
       target !== undefined &&
       hasVirtualSymlinkAncestor(target)
     ) {
-      let resolved: string;
-      try {
-        resolved = resolveVirtualRealpath(target);
-      } catch {
-        resolved = path.join(
-          resolveVirtualRealpath(path.dirname(target)),
-          path.basename(target),
-        );
-      }
+      const resolved = resolveWriteTarget(target);
       realFileSystem().mkdirSync(path.dirname(resolved), { recursive: true });
       await write(resolved, realFileSystem().promises.writeFile, options);
       return;
@@ -257,7 +266,76 @@ export const rm: FsPromises["rm"] = (async (file: unknown, options?: unknown) =>
   }
 }) as FsPromises["rm"];
 export const readdir: FsPromises["readdir"] = readDelegate("readdir") as FsPromises["readdir"];
-export const rename: FsPromises["rename"] = delegate("rename") as FsPromises["rename"];
+export const link: FsPromises["link"] = (async (from: unknown, to: unknown) => {
+  assertNameLength(from);
+  assertNameLength(to);
+  await (currentFileSystem().promises.link as unknown as (...a: unknown[]) => Promise<void>)(
+    from,
+    to,
+  );
+  // A hard link created under a virtual symlink reads back only through the
+  // real mirror (the volume cannot resolve a symlink to a linked inode);
+  // mirror the bytes to the resolved destination so reads and spawned
+  // children see the same file.
+  if (!isMockEnvironmentActive()) return;
+  const source = toFsPath(from);
+  const destination = toFsPath(to);
+  if (!source || !destination) return;
+  const resolvedSource = resolveWriteTarget(source);
+  const resolvedDestination = resolveWriteTarget(destination);
+  if (resolvedSource === resolvedDestination || resolvedDestination === destination) return;
+  try {
+    realFileSystem().mkdirSync(path.dirname(resolvedDestination), { recursive: true });
+    await realFileSystem().promises.writeFile(
+      resolvedDestination,
+      await (currentFileSystem().promises.readFile as unknown as (p: string) => Promise<Buffer>)(source),
+    );
+  } catch {
+    /* best-effort mirror; the volume copy remains authoritative */
+  }
+}) as FsPromises["link"];
+export const rename: FsPromises["rename"] = (async (from: unknown, to: unknown) => {
+  assertNameLength(from);
+  assertNameLength(to);
+  try {
+    return await (currentFileSystem().promises.rename as unknown as (...a: unknown[]) => Promise<void>)(
+      from,
+      to,
+    );
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code;
+    const source = toFsPath(from);
+    const destination = toFsPath(to);
+    if (
+      isMockEnvironmentActive() &&
+      (code === "ENOTDIR" || code === "ENOENT" || code === "EEXIST") &&
+      source !== undefined &&
+      destination !== undefined &&
+      (hasVirtualSymlinkAncestor(source) || hasVirtualSymlinkAncestor(destination))
+    ) {
+      const resolvedSource = resolveWriteTarget(source);
+      const resolvedDestination = resolveWriteTarget(destination);
+      realFileSystem().mkdirSync(path.dirname(resolvedDestination), { recursive: true });
+      if (!realFileSystem().existsSync(resolvedSource)) {
+        // The staged source lives only in the volume (open succeeded there);
+        // publish its bytes to the real destination and drop the volume copy.
+        const bytes = await (currentFileSystem().promises.readFile as unknown as (
+          path: string,
+        ) => Promise<Buffer>)(source);
+        await realFileSystem().promises.writeFile(resolvedDestination, bytes);
+        await (currentFileSystem().promises.unlink as unknown as (
+          path: string,
+        ) => Promise<void>)(source).catch(() => undefined);
+        return;
+      }
+      return await (realFileSystem().promises.rename as unknown as (...a: unknown[]) => Promise<void>)(
+        resolvedSource,
+        resolvedDestination,
+      );
+    }
+    throw error;
+  }
+}) as FsPromises["rename"];
 export const chmod: FsPromises["chmod"] = delegate("chmod") as FsPromises["chmod"];
 export const access: FsPromises["access"] = readDelegate("access") as FsPromises["access"];
 async function copyRealPath(source: string, destination: string, recursive: boolean): Promise<void> {
@@ -305,7 +383,6 @@ export const cp: FsPromises["cp"] = (async (source: unknown, destination: unknow
 }) as FsPromises["cp"];
 export const readlink: FsPromises["readlink"] = readDelegate("readlink") as FsPromises["readlink"];
 export const symlink: FsPromises["symlink"] = delegate("symlink") as FsPromises["symlink"];
-export const link: FsPromises["link"] = delegate("link") as FsPromises["link"];
 export const rmdir: FsPromises["rmdir"] = delegate("rmdir") as FsPromises["rmdir"];
 export const utimes: FsPromises["utimes"] = delegate("utimes") as FsPromises["utimes"];
 export const opendir: FsPromises["opendir"] = readDelegate("opendir") as FsPromises["opendir"];

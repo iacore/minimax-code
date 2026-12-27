@@ -4377,6 +4377,7 @@
     "packages/shared/src/drive-assets.ts",
     "packages/shared/src/effect-child-process.ts",
     "packages/shared/src/effect-cross-spawn.ts",
+    "packages/shared/src/effect-duckdb.ts",
     "packages/shared/src/effect-environment.ts",
     "packages/shared/src/effect-fs-node.ts",
     "packages/shared/src/effect-fs-promises.ts",
