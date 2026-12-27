@@ -4370,6 +4370,7 @@
     "packages/shared/src/effect-environment.ts",
     "packages/shared/src/effect-fs-node.ts",
     "packages/shared/src/effect-fs-promises.ts",
+    "packages/shared/src/effect-net.ts",
     "packages/shared/src/effect-sqlite.ts",
     "packages/shared/src/eval-meta-info.ts",
     "packages/shared/src/fetched-web-sources.civet",

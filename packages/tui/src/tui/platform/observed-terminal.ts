@@ -53,6 +53,12 @@ export function createObservedTerminal(
         });
         throw error;
       }),
+    ...(terminal.writeRope
+      ? {
+          writeRope: (rope: Parameters<NonNullable<Terminal['writeRope']>>[0]) =>
+            observeSync('terminal.write.sync', () => terminal.writeRope!(rope), rope.byteLength),
+        }
+      : {}),
     write: (data) =>
       observeSync(
         'terminal.write.sync',

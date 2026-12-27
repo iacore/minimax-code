@@ -39,16 +39,20 @@ export class TerminalRope {
   appendView(view: Buffer): void {
     if (view.length === 0) return;
     if (this.count === this.slots.length) {
-      const grown = new Array<Buffer>(this.slots.length * 2).fill(EMPTY);
-      for (let i = 0; i < this.count; i++) grown[i] = this.slots[i]!;
-      this.slots = grown;
+      const old = this.slots.length;
+      this.slots.length = old * 2;
+      this.slots.fill(EMPTY, old);
     }
     this.slots[this.count++] = view;
     this.bytes += view.length;
   }
 
-  /** The live iovec array for writev: no copy of the segment list. */
+  /**
+   * The live iovec array for writev: the same array object, trimmed to the
+   * occupied slots by adjusting its length (no element copy).
+   */
   iovecs(): Buffer[] {
+    this.slots.length = this.count;
     return this.slots;
   }
 
