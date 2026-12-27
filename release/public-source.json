@@ -5015,6 +5015,7 @@
     "packages/tui/src/tui/state/actions.ts",
     "packages/tui/src/tui/state/index.ts",
     "packages/tui/src/tui/state/model.ts",
+    "packages/tui/src/tui/state/quiescence.lean",
     "packages/tui/src/tui/state/reducer.ts",
     "packages/tui/src/tui/state/run-projection.ts",
     "packages/tui/src/tui/state/selectors.ts",

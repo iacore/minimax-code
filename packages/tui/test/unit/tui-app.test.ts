@@ -2974,9 +2974,81 @@ describe("createTuiApp", () => {
       if (count)
         expect(notifications[0]).toContain(
           type === "session.finish"
-            ? "Existing session: Quiescence reached"
+            ? "Existing session: Done"
             : "Existing session: Response stopped with an error",
         );
+    } finally {
+      await app.stop();
+    }
+  });
+
+  it("stays silent on session.finish while a Goal is active and notifies Done once no Goal is active", async () => {
+    const terminal = new FakeTerminal();
+    const runtime = createRuntime();
+    const activeGoal = {
+      goalId: "goal-1",
+      sessionId: "session-1",
+      objective: "Finish the work",
+      status: "active" as const,
+      createdAt: 1,
+      updatedAt: 1,
+      tokensUsed: 0,
+      turnsUsed: 1,
+      timeUsedSeconds: 0,
+      tokenBudget: null,
+      statusReason: null,
+      hasKickoffAttachments: false,
+    };
+    let goal: typeof activeGoal | undefined = activeGoal;
+    vi.mocked(runtime.getGoal).mockImplementation(async () => goal);
+    let releaseSecond: (() => void) | undefined;
+    vi.mocked(runtime.watchEvents).mockImplementation(async function* (signal) {
+      yield runtimeEvent({
+        type: "session.finish",
+        timestamp: Date.now(),
+        source: "runtime",
+        payload: { sessionId: "session-1", turnId: "turn-1" },
+      });
+      await new Promise<void>((resolve) => {
+        releaseSecond = resolve;
+        signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+      if (signal.aborted) return;
+      yield runtimeEvent({
+        type: "session.finish",
+        timestamp: Date.now(),
+        source: "runtime",
+        payload: { sessionId: "session-1", turnId: "turn-2" },
+      });
+      await new Promise<void>((resolve) =>
+        signal.addEventListener("abort", () => resolve(), { once: true }),
+      );
+    });
+    const app = createTuiApp({
+      runtime,
+      terminal,
+      version: "0.1.0",
+      workspaceDir: "/workspace",
+      terminalCapabilities: TERMINAL_CAPABILITIES,
+      notifications: { when: "always", method: "osc9" },
+    });
+    try {
+      await app.ready;
+      await app.openSession("session-1");
+      app.start();
+      await vi.waitFor(() => expect(releaseSecond).toBeTypeOf("function"));
+      // Give the notification path time to settle; an active Goal means not done.
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      expect(terminal.writes.filter((value) => value.startsWith("\u001b]9;"))).toEqual([]);
+
+      goal = undefined;
+      releaseSecond?.();
+      await vi.waitFor(() =>
+        expect(terminal.writes.filter((value) => value.startsWith("\u001b]9;"))).toHaveLength(1),
+      );
+      expect(terminal.writes.find((value) => value.startsWith("\u001b]9;"))).toContain(
+        "Existing session: Done",
+      );
     } finally {
       await app.stop();
     }

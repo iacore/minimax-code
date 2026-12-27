@@ -21,6 +21,11 @@ structure QState where
   pendingReminders : Nat := 0
   interrupted : Bool := false
   goalPaused : Bool := false
+  -- Work still in flight after the Turn: an active Goal, running background
+  -- tasks and active delegated agents. "Done" requires none of them.
+  activeGoal : Bool := false
+  activeBackgroundTasks : Nat := 0
+  activeAgents : Nat := 0
   deriving Repr, BEq, DecidableEq
 
 def apply : QState → QEvent → QState
@@ -36,8 +41,13 @@ def apply : QState → QEvent → QState
 def Quiescent (s : QState) : Prop :=
   s.runningTasks = 0 ∧ s.queued = 0 ∧ s.pendingReminders = 0 ∧ s.interrupted = false
 
+-- Done: quiescent and no Goal, background task or delegated agent still active.
+def Done (s : QState) : Prop :=
+  Quiescent s ∧ s.activeGoal = false ∧ s.activeBackgroundTasks = 0 ∧ s.activeAgents = 0
+
 def shouldNotifyTurnComplete (s : QState) : Bool :=
-  s.runningTasks == 0 && s.queued == 0 && s.pendingReminders == 0 && !s.interrupted
+  s.runningTasks == 0 && s.queued == 0 && s.pendingReminders == 0 && !s.interrupted &&
+    !s.activeGoal && s.activeBackgroundTasks == 0 && s.activeAgents == 0
 
 -- Escape only interrupts the live Turn; it never pauses the Goal.
 theorem escape_does_not_pause_goal (s : QState) :
@@ -59,16 +69,22 @@ theorem escape_not_quiescent (s : QState) : ¬ Quiescent (apply s .escape) := by
   intro h
   simp [Quiescent, apply] at h
 
--- "Response complete" only fires at quiescence, and quiescence always fires it.
-theorem notify_only_on_quiescent (s : QState) :
-    shouldNotifyTurnComplete s = true → Quiescent s := by
+-- "Done" only fires when the whole work is done, and Done always fires it.
+theorem notify_only_on_done (s : QState) :
+    shouldNotifyTurnComplete s = true → Done s := by
   intro h
   simp only [shouldNotifyTurnComplete, Bool.and_eq_true, beq_iff_eq] at h
-  rcases h with ⟨⟨⟨hr, hq⟩, hp⟩, hi⟩
+  rcases h with ⟨⟨⟨⟨⟨⟨hr, hq⟩, hp⟩, hi⟩, hg⟩, hb⟩, ha⟩
   have hi' : s.interrupted = false := by simpa using hi
-  exact ⟨hr, hq, hp, hi'⟩
+  have hg' : s.activeGoal = false := by simpa using hg
+  exact ⟨⟨hr, hq, hp, hi'⟩, hg', hb, ha⟩
 
-theorem quiescent_notifies (s : QState) (h : Quiescent s) :
+theorem done_notifies (s : QState) (h : Done s) :
     shouldNotifyTurnComplete s = true := by
-  rcases h with ⟨hr, hq, hp, hi⟩
-  simp [shouldNotifyTurnComplete, hr, hq, hp, hi]
+  rcases h with ⟨⟨hr, hq, hp, hi⟩, hg, hb, ha⟩
+  simp [shouldNotifyTurnComplete, hr, hq, hp, hi, hg, hb, ha]
+
+-- A quiescent pause with an active Goal is not Done: no "Done" notification.
+theorem quiescent_active_goal_not_done (s : QState) (h : s.activeGoal = true) :
+    shouldNotifyTurnComplete s = false := by
+  simp [shouldNotifyTurnComplete, h]

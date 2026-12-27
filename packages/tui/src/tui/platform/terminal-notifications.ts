@@ -25,7 +25,7 @@ export type TuiTerminalNotificationKind =
 const NOTIFICATIONS: Readonly<
   Record<TuiTerminalNotificationKind, { title: string; body: string }>
 > = {
-  'turn-complete': { title: 'MCode', body: 'Quiescence reached' },
+  'turn-complete': { title: 'MCode', body: 'Done' },
   'permission-required': { title: 'MCode', body: 'Permission needs your input' },
   'question-required': { title: 'MCode', body: 'Question needs your input' },
   'turn-failed': { title: 'MCode', body: 'Response stopped with an error' },
@@ -169,6 +169,12 @@ export interface TuiQuiescenceInput {
   readonly activeRunningTasks?: number;
   /** True after Escape interrupted the last Turn; an interrupted Turn is not quiescence. */
   readonly interrupted?: boolean;
+  /** True while a Goal is still active: the work is not fully done yet. */
+  readonly activeGoal?: boolean;
+  /** Background tasks still running: the work is not fully done yet. */
+  readonly activeBackgroundTasks?: number;
+  /** Delegated agents still active: the work is not fully done yet. */
+  readonly activeAgents?: number;
 }
 
 /** Quiescence: no active running task, no queued work, and no Escape interruption. */
@@ -182,8 +188,22 @@ export function isTuiQuiescent(input: TuiQuiescenceInput): boolean {
   );
 }
 
+/**
+ * Fully done: quiescent, no active Goal, no running background task and no
+ * active delegated agent. The "Done" notification fires only here, not at every
+ * quiescence (a paused wait between Goal continuations is quiescent, not done).
+ */
+export function isTuiFullyDone(input: TuiQuiescenceInput): boolean {
+  return (
+    isTuiQuiescent(input) &&
+    input.activeGoal !== true &&
+    (input.activeBackgroundTasks ?? 0) === 0 &&
+    (input.activeAgents ?? 0) === 0
+  );
+}
+
 export function shouldNotifyMcodeTurnComplete(input: TuiQuiescenceInput): boolean {
-  return isTuiQuiescent(input);
+  return isTuiFullyDone(input);
 }
 
 export function buildTuiTerminalNotificationSequences(

@@ -4,6 +4,7 @@ import { createObservedTerminal } from '../../src/tui/platform/observed-terminal
 import { detectTerminalCapabilities } from '../../src/tui/platform/terminal-capabilities.js';
 import {
   buildTuiTerminalNotificationSequences,
+  isTuiFullyDone,
   isTuiQuiescent,
   shouldNotifyMcodeTurnComplete,
   TuiTerminalNotifications,
@@ -310,7 +311,7 @@ describe('terminal notification policy and transport', () => {
     });
     notifications.setActive(true);
     notifications.notifyOnce('turn-complete', 'done', "User's session");
-    expect(executeFile.mock.calls[0]?.[1][2]).toContain("User''s session: Quiescence reached");
+    expect(executeFile.mock.calls[0]?.[1][2]).toContain("User''s session: Done");
     notifications.setActive(false);
     notifications.setActive(true);
     callback?.(new Error('timeout'));
@@ -330,5 +331,18 @@ describe("TUI quiescence", () => {
     expect(isTuiQuiescent({ ...base, pendingReminders: 1 })).toBe(false);
     expect(isTuiQuiescent({ ...base, hasActiveRun: true })).toBe(false);
     expect(isTuiQuiescent({ ...base, interrupted: true })).toBe(false);
+  });
+
+  it("is fully done only when quiescent with no active Goal or background work", () => {
+    const base = { queuedCount: 0, hasActiveRun: false };
+    expect(isTuiFullyDone(base)).toBe(true);
+    expect(shouldNotifyMcodeTurnComplete(base)).toBe(true);
+    expect(isTuiFullyDone({ ...base, activeGoal: true })).toBe(false);
+    expect(shouldNotifyMcodeTurnComplete({ ...base, activeGoal: true })).toBe(false);
+    expect(isTuiFullyDone({ ...base, activeBackgroundTasks: 1 })).toBe(false);
+    expect(isTuiFullyDone({ ...base, activeAgents: 1 })).toBe(false);
+    // A quiescent pause between Goal continuations is quiescent but not done.
+    expect(isTuiQuiescent({ ...base, activeGoal: true })).toBe(true);
+    expect(isTuiFullyDone({ ...base, activeGoal: true })).toBe(false);
   });
 });

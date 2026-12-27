@@ -1,5 +1,6 @@
 import type {
   TuiActiveRunControlPort,
+  TuiGoalPort,
   TuiInspectionPort,
   TuiQueuePort,
   TuiQueuedMessage,
@@ -41,6 +42,7 @@ import {
 } from '../../../observability/index.js';
 import { formatTuiRuntimeFailure, resolveTuiRuntimeFailure } from './runtime-error-presentation.js';
 import {
+  isTuiQuiescent,
   shouldNotifyMcodeTurnComplete,
   type TuiTerminalNotificationKind,
 } from '../../platform/terminal-notifications.js';
@@ -64,7 +66,8 @@ type TuiRuntimeEventFlowRuntime = TuiRuntimeEventPort &
   TuiSessionTurnPort &
   Pick<TuiActiveRunControlPort, 'getActiveRun'> &
   Pick<TuiQueuePort, 'listQueuedMessages'> &
-  Partial<Pick<TuiInspectionPort, 'watchSessionUsageCommits'>>;
+  Partial<Pick<TuiInspectionPort, 'watchSessionUsageCommits'>> &
+  Partial<Pick<TuiGoalPort, 'getGoal'>>;
 
 export interface TuiRuntimeEventFlowOptions {
   readonly runtime: TuiRuntimeEventFlowRuntime;
@@ -73,7 +76,8 @@ export interface TuiRuntimeEventFlowOptions {
   readonly effectRunner: TuiEffectRunner;
   readonly stateCoordinator: TuiRuntimeStateCoordinator;
   readonly sessionFlow: Pick<TuiSessionFlow, 'reconcileRuntimeEvent'>;
-  readonly delegationFlow: Pick<TuiDelegationFlow, 'handleRuntimeEvent' | 'refresh'>;
+  readonly delegationFlow: Pick<TuiDelegationFlow, 'handleRuntimeEvent' | 'refresh'> &
+    Partial<Pick<TuiDelegationFlow, 'backgroundTaskCount' | 'agentCounts'>>;
   readonly activeRunFlow: TuiActiveRunFlow;
   readonly interactionFlow: TuiInteractionFlow;
   readonly runProjection: TuiRunProjection;
@@ -1276,8 +1280,39 @@ export class TuiRuntimeEventFlow {
         .map((item) => item.itemId),
     ).size;
     if (this.options.isTurnInterrupted?.(sessionId, event.turnId) === true) return;
-    if (!shouldNotifyMcodeTurnComplete({ queuedCount, pendingReminders, hasActiveRun })) return;
-    this.options.pendingCompact?.runPendingCompactIfQuiescent();
+    // A queued /compact runs at quiescence, independent of whether the whole
+    // work is done yet.
+    if (isTuiQuiescent({ queuedCount, pendingReminders, hasActiveRun })) {
+      this.options.pendingCompact?.runPendingCompactIfQuiescent();
+    }
+    // "Done" fires only when the whole work is finished: no active Goal, no
+    // running background task and no active delegated agent. A quiescent pause
+    // between Goal continuations is not done.
+    const goal = await this.options.runtime.getGoal?.(sessionId).catch(() => undefined);
+    const activeGoal = goal !== undefined && goal.status === 'active';
+    let activeBackgroundTasks = 0;
+    try {
+      activeBackgroundTasks = this.options.delegationFlow.backgroundTaskCount?.() ?? 0;
+    } catch {
+      activeBackgroundTasks = 0;
+    }
+    let activeAgents = 0;
+    try {
+      activeAgents = this.options.delegationFlow.agentCounts?.().active ?? 0;
+    } catch {
+      activeAgents = 0;
+    }
+    if (
+      !shouldNotifyMcodeTurnComplete({
+        queuedCount,
+        pendingReminders,
+        hasActiveRun,
+        activeGoal,
+        activeBackgroundTasks,
+        activeAgents,
+      })
+    )
+      return;
     this.options.notify('turn-complete', `turn-complete:${sessionId}:${event.turnId}`);
   }
 
