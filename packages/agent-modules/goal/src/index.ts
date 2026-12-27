@@ -186,6 +186,7 @@ export {
   CreateGoalToolDef,
   UpdateGoalToolDef,
   GetGoalToolDef,
+  PauseGoalToolDef,
   hasUpdateGoalTokenBudgetIntent,
   resolveUpdateGoalMode,
   UPDATE_GOAL_LIMIT_FIELDS,
@@ -195,7 +196,7 @@ export {
   type UpdateGoalToolInput,
   type GetGoalToolInput,
 } from './tool-defs.js';
-export { CreateGoalTool, UpdateGoalTool, GetGoalTool } from './tool-impls.js';
+export { CreateGoalTool, UpdateGoalTool, GetGoalTool, PauseGoalTool } from './tool-impls.js';
 export type {
   ThreadGoalSignalCollector,
   ThreadGoalToolMutationListener,

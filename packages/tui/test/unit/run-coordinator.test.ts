@@ -191,7 +191,7 @@ describe('TuiRunCoordinator', () => {
     expect(runtime.abortSession).toHaveBeenCalledWith({
       id: 'session-1',
       turnId: 'turn-cancel',
-      reason: 'user_stop',
+      reason: 'user_interrupt',
     });
   });
 

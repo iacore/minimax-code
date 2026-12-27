@@ -12,6 +12,7 @@ interface RuntimeUserApplicationOptions {
     readonly sessionV2: {
       readonly goals: {
         readonly pauseActiveForAbort: ConversationApplicationInput['pauseActiveForAbort'];
+        readonly pauseActiveByModel?: ConversationApplicationInput['pauseActiveByModel'];
       };
     };
   };
@@ -40,6 +41,9 @@ export function createRuntimeUserApplications(input: {
       runtimeConversation: input.owners.runtimeConversation,
       attachmentRegistration: input.options.compatibility.attachmentRegistration,
       pauseActiveForAbort: input.options.compatibility.sessionV2.goals.pauseActiveForAbort,
+      ...(input.options.compatibility.sessionV2.goals.pauseActiveByModel
+        ? { pauseActiveByModel: input.options.compatibility.sessionV2.goals.pauseActiveByModel }
+        : {}),
       metrics: input.options.metrics,
       queryCollapseKeys: input.queryCollapseKeys,
     }),

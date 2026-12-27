@@ -19,6 +19,7 @@ export interface CreateRuntimeConversationApplicationOptions {
   readonly runtimeConversation: RuntimeConversation;
   readonly attachmentRegistration: LocalAttachmentRegistrationPort;
   readonly pauseActiveForAbort: (sessionId: string) => Promise<void>;
+  readonly pauseActiveByModel?: (sessionId: string) => Promise<void>;
   readonly metrics: ApplicationMetricsClient | undefined;
   readonly queryCollapseKeys: QueryCollapseKeyResolver;
 }
@@ -58,7 +59,10 @@ export function createRuntimeConversationApplication(
     stream: options.sessionSystem.stream,
     sessionReader: options.sessionSystem.sessions.query,
     attachmentRegistration: options.attachmentRegistration,
-    threadGoal: { pauseActiveForAbort: options.pauseActiveForAbort },
+    threadGoal: {
+      pauseActiveForAbort: options.pauseActiveForAbort,
+      ...(options.pauseActiveByModel ? { pauseActiveByModel: options.pauseActiveByModel } : {}),
+    },
     steer: (input) => options.runtimeConversation.ingress.steer(input),
     ...(retractSteer ? { retractSteer } : {}),
     queueSteer,

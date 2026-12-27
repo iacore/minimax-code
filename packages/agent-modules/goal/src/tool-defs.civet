@@ -35,7 +35,7 @@ export const UpdateGoalToolDef = {
     'Terminal mode (`mode: "status"`): pass `status` and optional `summary`; follow the rules documented on the `status` field. The host settles the proposal after this turn. An accepted `blocked` proposal ends the turn. ' +
     'After an accepted `complete` proposal, do not call any more tools (they are refused): write one final reply to the user in the same turn that says what was accomplished, where each deliverable file is, and how to use it when that is not obvious; declare every deliverable file with delivery markup (<media /> tags inside <deliver-assets>) and write its path in the text; do not claim that verification has passed or that the result is verified, because the host verifies after this reply; describe checks you ran as checks, not as verification.\n' +
     'Budget mode (`mode: "token_budget"`): call `get_goal` immediately before `update_goal`, then pass `expected_goal_id`, `expected_updated_at`, and only the limits you change: `token_budget` (tokens), `request_limit` (model requests), `active_seconds_limit` (execution time in seconds). Each is a positive integer, or `null` to clear that limit; omit a limit you are not changing (do not pass `null` for it). Token usage counts cache reads too: each request re-reads the cached context, so set the cap with that in mind. A successful update does not end the turn and may reactivate a token-limited goal. During the goal\'s own turns a budget update only fills limits that are not set yet: limits the user already set are kept.\n' +
-    'Do not combine the two modes. This tool cannot directly pause, resume, or edit the objective.'
+    'Do not combine the two modes. This tool cannot directly pause, resume, or edit the objective; call `pause_goal` to pause an active goal.'
   ),
   schema: Type.Object({
     mode: Type.Optional(
@@ -133,6 +133,16 @@ export function resolveUpdateGoalMode(input)
   if hasStatus
     return 'status'
   'none'
+
+export const PauseGoalToolDef = {
+  name: 'pause_goal',
+  executionMode: 'sequential',
+  description: (
+    'Pause the active goal of this thread. Pausing stops goal continuation; the user resumes it with `/goal resume`. ' +
+    'Only the user (via `/goal pause`) and this tool can pause a goal; an Escape interrupt never pauses it.'
+  ),
+  schema: Type.Object({}),
+}
 
 export const GetGoalToolDef = {
   name: 'get_goal',

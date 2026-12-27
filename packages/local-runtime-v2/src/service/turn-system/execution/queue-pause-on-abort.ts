@@ -31,7 +31,10 @@ export function wakesQueueOnAbort(reason: unknown): boolean {
   // agent_interrupt stops only the running Turn (D11), so the messages already
   // queued behind it run. It stays out of pausesQueueOnAbort, which is reserved
   // for the user stepping away.
+  const source = normalizeAbortSource(reason);
   return (
-    reason === THREAD_GOAL_PAUSED_ABORT_REASON || normalizeAbortSource(reason) === 'agent_interrupt'
+    reason === THREAD_GOAL_PAUSED_ABORT_REASON ||
+    source === 'agent_interrupt' ||
+    source === 'user_interrupt'
   );
 }

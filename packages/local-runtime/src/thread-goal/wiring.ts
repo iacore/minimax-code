@@ -13,7 +13,9 @@ import {
   renderContinuationPrompt,
   renderKickoffPrompt,
   UpdateGoalTool,
+  PauseGoalTool,
   type ThreadGoalSignalCollector,
+  type ThreadGoalState,
   type ThreadGoalStore,
   type ThreadGoalTokenBudgetMutationPort,
 } from "@mavis/goal";
@@ -94,16 +96,23 @@ export function publishThreadGoalEvent(
  * `update_goal` records terminal proposals through the host collector and
  * delegates token-budget edits to the supplied host mutation port.
  */
+export interface ThreadGoalPauseMutationPort {
+  /** Pauses the session's active Goal on the model's request. */
+  pauseActive(context: ToolExecutionContext): Promise<ThreadGoalState | undefined>;
+}
+
 export function buildThreadGoalRuntimeTools(
   store: ThreadGoalStore,
   disabled: boolean,
   signalCollector: ThreadGoalSignalCollector,
   budgetMutation?: ThreadGoalTokenBudgetMutationPort,
+  pauseMutation?: ThreadGoalPauseMutationPort,
 ): RuntimeTool<TSchema, ToolExecutionContext>[] {
   if (disabled) return [];
   return [
     toRuntimeTool(new UpdateGoalTool(store, signalCollector, budgetMutation)),
     toRuntimeTool(new GetGoalTool(store)),
+    toRuntimeTool(new PauseGoalTool(store, pauseMutation)),
   ];
 }
 

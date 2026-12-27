@@ -5,6 +5,7 @@ import {
   GetGoalToolDef,
   UPDATE_GOAL_LIMIT_FIELDS,
   UpdateGoalToolDef,
+  PauseGoalToolDef,
   resolveUpdateGoalMode,
 } from './tool-defs.js'
 import { validateThreadGoalObjective } from './types.js'
@@ -284,6 +285,30 @@ export class GetGoalTool
     return ok(GetGoalToolDef.name, { goal: serializeGoal(goal, this.limitsOf) })
 
 bindTool(GetGoalToolDef)(GetGoalTool, undefined)
+
+export class PauseGoalTool
+  constructor(store, pauseMutation)
+    this.store = store
+    this.pauseMutation = pauseMutation
+
+  async execute(ctx, _input)
+    const existing = await this.store.getBySession(ctx.sessionId)
+    if !existing
+      return err(PauseGoalToolDef.name, 'cannot pause goal because this thread has no goal')
+    if existing.status !== 'active'
+      return err(
+        PauseGoalToolDef.name,
+        `cannot pause goal because it is not active (status ${existing.status})`,
+        { currentStatus: existing.status },
+      )
+    if !this.pauseMutation
+      return err(PauseGoalToolDef.name, 'pausing the goal is not available in this runtime')
+    const paused = await this.pauseMutation.pauseActive(ctx)
+    if !paused
+      return err(PauseGoalToolDef.name, 'cannot pause goal because it is no longer active')
+    return ok(PauseGoalToolDef.name, { goal: serializeGoal(paused) })
+
+bindTool(PauseGoalToolDef)(PauseGoalTool, undefined)
 
 /** The limits a budget-mode call asks to change, keyed by host name, or the rejection message. */
 function readRequestedLimits(input)

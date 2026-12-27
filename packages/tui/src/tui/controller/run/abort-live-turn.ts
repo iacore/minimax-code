@@ -169,7 +169,8 @@ export function createTuiAbortLiveTurn(options: {
       const rootStopped = await options.abortSession({
         id: sessionId,
         turnId: runtimeTurnId,
-        reason: 'user_stop',
+        // Escape interrupts the Turn only: the Goal is never paused by it.
+        reason: 'user_interrupt',
       });
       const delegatedStopped = await stoppingDelegation;
       if (!rootStopped && !delegatedStopped) {

@@ -3,6 +3,8 @@ import type { ThreadGoalBudgetLimits, ThreadGoalStore } from './store-port.js';
 import type {
   CreateGoalToolDef,
   GetGoalToolDef,
+  PauseGoalToolDef,
+  PauseGoalToolInput,
   UpdateGoalToolDef,
   CreateGoalToolInput,
   GetGoalToolInput,
@@ -64,6 +66,17 @@ export interface ThreadGoalTokenBudgetMutationPort {
 }
 
 export type ThreadGoalLimitsResolver = (goal: ThreadGoalState) => ThreadGoalBudgetLimits;
+
+export interface ThreadGoalPauseMutationPort {
+  pauseActive(context: ToolExecutionContext): Promise<ThreadGoalState | undefined>;
+}
+
+export declare class PauseGoalTool
+  implements ToolImpl<typeof PauseGoalToolDef.schema, ToolExecutionContext>
+{
+  constructor(store: ThreadGoalStore, pauseMutation?: ThreadGoalPauseMutationPort);
+  execute(ctx: ToolExecutionContext, input: PauseGoalToolInput): Promise<ToolResult>;
+}
 
 export declare class CreateGoalTool
   implements ToolImpl<typeof CreateGoalToolDef.schema, ToolExecutionContext>

@@ -16,6 +16,8 @@ interface AbortTuiChatTurnOptions {
   readonly apply: (patch: Partial<TuiChatSnapshot>) => void;
   readonly currentRetiringTurnId: () => string | undefined;
   readonly resolveIdleWaiters: () => void;
+  /** Escape interrupt (default) or an explicit user stop. */
+  readonly reason?: 'user_stop' | 'user_interrupt';
 }
 
 export async function abortTuiChatTurn(options: AbortTuiChatTurnOptions): Promise<boolean> {
@@ -28,7 +30,7 @@ export async function abortTuiChatTurn(options: AbortTuiChatTurnOptions): Promis
   options.invalidateSessionCreation();
   options.markCancelled(activeTurn.id);
   options.apply({ cancelling: true, error: undefined });
-  activeTurn.abortPromise = options.coordinator.abort().then((aborted) => {
+  activeTurn.abortPromise = options.coordinator.abort(options.reason).then((aborted) => {
     const retiringTurnId = options.coordinator.retiringTurnId();
     const retirement = options.coordinator.retirement();
     const resultDeliveryPending = Boolean(

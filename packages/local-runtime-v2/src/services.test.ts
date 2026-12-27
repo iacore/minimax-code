@@ -1934,6 +1934,7 @@ async function assertRuntimeServicesComposition() {
     attachmentRegistration: compatibility.attachmentRegistration,
     threadGoal: {
       pauseActiveForAbort: compatibility.sessionV2.goals.pauseActiveForAbort,
+      pauseActiveByModel: compatibility.sessionV2.goals.pauseActiveByModel,
     },
   });
   expect(mocked.conversationApplicationOptions).not.toHaveProperty(

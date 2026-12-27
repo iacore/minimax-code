@@ -424,10 +424,6 @@ function buildBackgroundTaskCompatibility(
     pollRecovery: () => api.backgroundTaskService.pollStartupLostTasks(),
     userStop: createUserStopCascade({
       host: api,
-      // Pause before any task is stopped: a terminal task wakes the Session queue,
-      // and a live Goal would otherwise sail through its gate and start a Turn.
-      pauseActiveGoal: (sessionId) =>
-        api.threadGoal.pauseActiveGoalForAbort(sessionId),
     }),
   };
 }

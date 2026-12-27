@@ -122,6 +122,7 @@ export interface ConversationApplicationOptions {
   readonly attachmentRegistration: LocalAttachmentRegistrationPort;
   readonly threadGoal: {
     pauseActiveForAbort(sessionId: string): Promise<void>;
+    pauseActiveByModel?(sessionId: string): Promise<void>;
   };
   readonly steer: (
     input: ConversationSteerInput,
@@ -377,15 +378,12 @@ export class ConversationApplication {
         if (abortSource === "session_leave") return { status: "not-running" as const };
         throw turnOwnedByOtherRuntimeError();
       }
+      // An abort never pauses the Goal: only `/goal pause` or the model may
+      // pause a Goal. The Turn stops; the Goal stays active.
       return this.options.turn.abort({
         sessionId: req.id,
         ...(req.turnId ? { turnId: req.turnId } : {}),
         reason: req.reason ?? "user",
-        ...(abortSource === "user_stop" || abortSource === "session_leave"
-          ? {
-              onAccepted: () => this.pauseActiveGoalForAbort(req.id),
-            }
-          : {}),
       });
     });
     if (
@@ -403,14 +401,6 @@ export class ConversationApplication {
         ? "Abort was signalled but the Turn is still closing"
         : "Turn is not active",
     );
-  }
-
-  private async pauseActiveGoalForAbort(sessionId: string): Promise<void> {
-    try {
-      await this.options.threadGoal.pauseActiveForAbort(sessionId);
-    } catch {
-      // Turn abort is authoritative; Goal pause remains a best-effort side effect.
-    }
   }
 
   async enqueueMessage(

@@ -63,3 +63,11 @@ export declare const GetGoalToolDef: ToolDefinition & {
   readonly executionMode: 'parallel';
   readonly description: string;
 };
+
+export interface PauseGoalToolInput {}
+
+export declare const PauseGoalToolDef: ToolDefinition & {
+  readonly name: 'pause_goal';
+  readonly executionMode: 'sequential';
+  readonly description: string;
+};

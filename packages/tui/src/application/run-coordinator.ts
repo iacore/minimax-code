@@ -99,7 +99,7 @@ interface ActiveRun {
   settled: Promise<void>;
   resolveSettled: () => void;
   sessionId?: string;
-  stopReason?: 'user_stop' | 'timeout' | 'limit';
+  stopReason?: 'user_stop' | 'user_interrupt' | 'timeout' | 'limit';
   abortPromise?: Promise<boolean>;
 }
 
@@ -502,10 +502,14 @@ export class TuiRunCoordinator {
     };
   }
 
-  async abort(): Promise<boolean> {
+  /**
+   * Stops the active run. The default `user_interrupt` is the Escape interrupt:
+   * it stops only this Turn and never pauses the Goal.
+   */
+  async abort(reason: 'user_stop' | 'user_interrupt' = 'user_interrupt'): Promise<boolean> {
     const activeRun = this.activeRun;
     if (!activeRun) return false;
-    activeRun.abortPromise ??= this.stopAndSettle(activeRun);
+    activeRun.abortPromise ??= this.stopAndSettle(activeRun, reason);
     return activeRun.abortPromise;
   }
 
@@ -517,8 +521,11 @@ export class TuiRunCoordinator {
     }
   }
 
-  private async stopAndSettle(activeRun: ActiveRun): Promise<boolean> {
-    const requested = await this.stopActive(activeRun, 'user_stop');
+  private async stopAndSettle(
+    activeRun: ActiveRun,
+    reason: 'user_stop' | 'user_interrupt',
+  ): Promise<boolean> {
+    const requested = await this.stopActive(activeRun, reason);
     const settlement = activeRun.settled.then(() => requested);
     const bounded = await settleWithin(
       settlement,
@@ -800,7 +807,7 @@ function statusFromStopReason(
 ): TuiTurnRunStatus {
   if (reason === 'timeout') return 'timeout';
   if (reason === 'limit') return 'limit_exceeded';
-  if (reason === 'user_stop') return 'cancelled';
+  if (reason === 'user_stop' || reason === 'user_interrupt') return 'cancelled';
   return fallback;
 }
 

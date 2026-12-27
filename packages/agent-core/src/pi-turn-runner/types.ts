@@ -262,6 +262,12 @@ export type AbortSource =
    * Stops only that Turn: no background cascade, no Goal or Queue pause.
    */
   | 'agent_interrupt'
+  /**
+   * The user interrupted the current Turn (Escape). Stops only that Turn: no
+   * background cascade, and the Goal is never paused — only `/goal pause` or
+   * the model may pause a Goal.
+   */
+  | 'user_interrupt'
   | 'immediate_send'
   | 'input_safety'
   | 'output_safety'
@@ -283,6 +289,7 @@ export function normalizeAbortSource(value: unknown): AbortSource {
     case 'user_stop':
     case 'session_leave':
     case 'agent_interrupt':
+    case 'user_interrupt':
     case 'immediate_send':
     case 'input_safety':
     case 'output_safety':

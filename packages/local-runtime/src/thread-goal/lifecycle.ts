@@ -345,9 +345,22 @@ export class GoalLifecycle {
     _sessionId: string,
   ): Promise<RuntimeTool<TSchema, ToolExecutionContext>[]> {
     if (!this.deps.runtime.isEnabled() || disabled) return [];
-    return buildThreadGoalRuntimeTools(this.deps.store(), false, this.deps.signalCollector, {
-      updateTokenBudget: (context, input) => this.updateTokenBudget(context, input),
-    });
+    return buildThreadGoalRuntimeTools(
+      this.deps.store(),
+      false,
+      this.deps.signalCollector,
+      {
+        updateTokenBudget: (context, input) => this.updateTokenBudget(context, input),
+      },
+      {
+        pauseActive: (context) =>
+          this.pauseActiveGoal(
+            context.sessionId,
+            'paused(user_requested)',
+            'thread_goal_model_pause_failed',
+          ),
+      },
+    );
   }
 
   tallyTurnUsage(messages: PiAgentMessage[]): number {

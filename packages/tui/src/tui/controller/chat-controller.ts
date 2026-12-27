@@ -752,8 +752,9 @@ export class TuiChatController {
     return true;
   }
 
-  async abort(): Promise<boolean> {
+  async abort(reason: 'user_stop' | 'user_interrupt' = 'user_interrupt'): Promise<boolean> {
     return abortTuiChatTurn({
+      reason,
       activeTurn: this.activeTurn,
       coordinator: this.runCoordinator,
       resultDeliveryEnabled: Boolean(this.writeAutomationResult),
