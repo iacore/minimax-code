@@ -1957,11 +1957,19 @@ function defaultConfigDocument(
   const preset = DEFAULT_MODEL_PRESETS[presetKey];
   return {
     logLevel: DEFAULTS.logLevel,
-    provider: withProvider ? preset.provider : undefined,
+    provider: withProvider ? withoutManagedModelList(preset.provider) : undefined,
     defaultModel: preset.defaultModel,
     skipWindowsHardSafetyChecks: DEFAULTS.skipWindowsHardSafetyChecks,
     skipParentDeathGuard: DEFAULTS.skipParentDeathGuard,
   };
+}
+
+/** The generated config.yaml carries only routing options, never the built-in model catalog. */
+function withoutManagedModelList(provider: ModelsConfig): ModelsConfig {
+  const minimax = provider.minimax;
+  if (!minimax) return provider;
+  const { models: _models, ...routing } = minimax;
+  return { ...provider, minimax: routing };
 }
 
 function readConfigFile(configPath = getConfigPath()): Record<string, unknown> {

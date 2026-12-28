@@ -168,6 +168,18 @@ it("still reports failure when creating the required initial config", () => {
   expect(() => getConfig()).toThrow(failure);
 });
 
+it("generates config.yaml without an auto-populated managed model list", () => {
+  fs.unlinkSync(file);
+  resetConfig();
+  const config = getConfig();
+  const persisted = yaml.load(fs.readFileSync(file, "utf8")) as {
+    provider?: { minimax?: { models?: unknown } };
+  };
+  expect(persisted.provider?.minimax).toBeDefined();
+  expect(persisted.provider?.minimax?.models).toBeUndefined();
+  expect(Object.keys(config.provider.minimax?.models ?? {}).length).toBeGreaterThan(0);
+});
+
 it("rewrites a retired managed minimax-legacy default and clears stale parameters while keeping third-party custom providers untouched", async () => {
   fs.writeFileSync(
     file,
