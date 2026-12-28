@@ -13,7 +13,9 @@ export function buildTaskQuiescenceTurn(logPath: string): string {
     'task can be paused by appending {"op":"pause","id":N} and resumed by appending',
     '{"op":"resume","id":N} as one line. Mark a task running with {"op":"run","id":N} and',
     'completed with {"op":"complete","id":N}. Refer to tasks as 1), 2), … and recognize',
-    'task descriptions such as "after 2), do X".',
+    'task descriptions such as "after 2), do X". Record follow-up work for a later',
+    'chunk as a new task (append {"op":"add","id":N,"content":"..."}) instead of leaving it',
+    'only in prose, and complete tasks as the work lands.',
     '</section>',
     '</output>',
   ].join('\n');
