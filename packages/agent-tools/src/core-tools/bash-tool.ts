@@ -86,7 +86,8 @@ export type CoreBashManagedForegroundResult =
 export interface CoreBashHostTrashRequest {
   readonly toolInput: LocalBashToolInput;
   readonly permissionExecutionPlan: LocalPermissionExecutionPlan | undefined;
-  readonly timeoutSeconds: number;
+  /** Undefined: no timeout (a PTC child whose timeout exceeds the timer range). */
+  readonly timeoutSeconds: number | undefined;
   readonly signal?: AbortSignal;
 }
 
@@ -252,9 +253,9 @@ export class CoreBashTool<Ctx extends CoreBashContext = CoreBashContext> impleme
     const hostTrashResult = await this.options.executeHostTrash?.({
       toolInput: input,
       permissionExecutionPlan,
-      timeoutSeconds:
-        ptcTimeout?.timeoutSeconds ??
-        resolveForegroundTimeout({ timeout: timing.commandTimeoutSeconds }),
+      timeoutSeconds: ptcTimeout
+        ? ptcTimeout.timeoutSeconds
+        : resolveForegroundTimeout({ timeout: timing.commandTimeoutSeconds }),
       ...(signal ? { signal } : {}),
     });
     if (hostTrashResult) {
@@ -313,7 +314,11 @@ export class CoreBashTool<Ctx extends CoreBashContext = CoreBashContext> impleme
     // A PTC child runs against its program's deadline instead of the ordinary
     // foreground limit; the program reports that decision itself.
     let foregroundTiming: LocalBashTiming = ptcTimeout
-      ? { commandTimeoutSeconds: ptcTimeout.timeoutSeconds }
+      ? {
+          ...(ptcTimeout.timeoutSeconds !== undefined
+            ? { commandTimeoutSeconds: ptcTimeout.timeoutSeconds }
+            : {}),
+        }
       : timing;
     let foregroundInput = withTimeout(foregroundTiming.commandTimeoutSeconds);
     if (ptcTimeout) ctx.ptcDeadline?.reportTimeout?.(ptcTimeout);
@@ -476,7 +481,8 @@ export class CoreBashTool<Ctx extends CoreBashContext = CoreBashContext> impleme
       ptcBashDeadline(input, deadline, max),
       Date.now(),
     );
-    if (max === undefined || decision.timeoutSeconds <= max) return decision;
+    if (max === undefined || decision.timeoutSeconds === undefined || decision.timeoutSeconds <= max)
+      return decision;
     return {
       ...decision,
       source: decision.source === 'program_remaining' ? 'program_remaining' : 'requested_capped',
@@ -750,6 +756,16 @@ function withHostTimeoutLimit(
  * and rounding down would let Bash time out just before the program's own
  * wall clock, changing the result of a default program that runs too long.
  */
+/**
+ * A timeout beyond the timer range is left unset (undefined, no timeout):
+ * setTimeout clamps a delay above 2^31-1 ms to 1 ms, so a huge timeout would
+ * fire at once instead of never. A program without `timeout_ms` has a
+ * deadline of Number.MAX_SAFE_INTEGER, whose remaining seconds land here.
+ */
+function timerSafeSeconds(seconds: number): number | undefined {
+  return seconds <= MAX_BASH_TIMEOUT_SECONDS ? seconds : undefined;
+}
+
 export function resolvePtcForegroundTimeout(
   input: { timeout?: number },
   deadlineAtMs: number,
@@ -759,11 +775,15 @@ export function resolvePtcForegroundTimeout(
   const remainingSeconds = Math.max(1, Math.ceil(remainingMs / 1000));
   const requested = input.timeout;
   if (requested === undefined || !Number.isFinite(requested) || requested <= 0) {
-    return { source: 'program_remaining', timeoutSeconds: remainingSeconds, remainingMs };
+    return {
+      source: 'program_remaining',
+      timeoutSeconds: timerSafeSeconds(remainingSeconds),
+      remainingMs,
+    };
   }
   return requested > remainingSeconds
-    ? { source: 'requested_capped', timeoutSeconds: remainingSeconds, remainingMs }
-    : { source: 'requested', timeoutSeconds: requested, remainingMs };
+    ? { source: 'requested_capped', timeoutSeconds: timerSafeSeconds(remainingSeconds), remainingMs }
+    : { source: 'requested', timeoutSeconds: timerSafeSeconds(requested), remainingMs };
 }
 
 function backgroundBashToolResult(

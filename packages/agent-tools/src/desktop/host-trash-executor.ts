@@ -53,7 +53,8 @@ export async function executeLocalHostTrashIfRequested(input: {
   readonly workspaceRoots?: readonly string[];
   readonly runtime?: LocalHostTrashRuntime;
   readonly envPolicy: BashEnvPolicySource;
-  readonly timeoutSeconds: number;
+  /** Undefined: no timeout. */
+  readonly timeoutSeconds: number | undefined;
   readonly signal?: AbortSignal;
 }): Promise<ToolResult | undefined> {
   const runtime = input.runtime;
@@ -114,7 +115,7 @@ export async function executeLocalHostTrashIfRequested(input: {
     const { stdout, stderr } = await execFileLiteral(launch.launcher, launch.argv, {
       cwd: input.workspaceRoot,
       env: launch.env,
-      timeoutMs: input.timeoutSeconds * 1000,
+      ...(input.timeoutSeconds !== undefined ? { timeoutMs: input.timeoutSeconds * 1000 } : {}),
       signal: input.signal,
     });
     const text = joinProcessOutput(stdout, stderr);
@@ -130,7 +131,7 @@ export async function executeLocalHostTrashIfRequested(input: {
     }
     const failure = error as ProcessFailure;
     const captured = joinProcessOutput(failure.stdout, failure.stderr);
-    const timedOut = failure.killed === true && input.timeoutSeconds > 0;
+    const timedOut = failure.killed === true && (input.timeoutSeconds ?? 0) > 0;
     const status = timedOut ? 'timed_out' : launch.failureStatus;
     reportWindowsTrashDiagnostic(input.runtime, {
       status,
@@ -284,7 +285,7 @@ function execFileLiteral(
   options: {
     readonly cwd: string;
     readonly env: NodeJS.ProcessEnv;
-    readonly timeoutMs: number;
+    readonly timeoutMs?: number;
     readonly signal?: AbortSignal;
   },
 ): Promise<{ stdout: string; stderr: string }> {
@@ -296,7 +297,7 @@ function execFileLiteral(
         cwd: options.cwd,
         env: options.env,
         encoding: 'utf8',
-        timeout: options.timeoutMs,
+        ...(options.timeoutMs !== undefined ? { timeout: options.timeoutMs } : {}),
         windowsHide: true,
         ...(options.signal ? { signal: options.signal } : {}),
       },

@@ -6,13 +6,10 @@
 import { parentPort } from 'node:worker_threads';
 import { tsc } from '@tsrs/wasm';
 
-const args = [
-  '-p', 'tsconfig.standalone.json',
-  '--noEmit',
-  '--pretty', 'false',
-  '--incremental',
-  '--tsBuildInfoFile', '.cache/verify/tsconfig.tsbuildinfo',
-];
+// No --incremental: @tsrs/wasm 7.1.0 incremental state reports bogus errors in
+// untouched files after any source change (verified 2026-12-28: a comment edit
+// in bash-tool.ts flagged model-resolver-byok.ts). A full check is ~8s.
+const args = ['-p', 'tsconfig.standalone.json', '--noEmit', '--pretty', 'false'];
 
 async function run(): Promise<void> {
   const result = await tsc(args, { cwd: process.cwd(), diagnostics: 'json' });

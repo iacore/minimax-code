@@ -284,7 +284,12 @@ export interface PtcChildTimeoutDecision {
    * a program that had already expired.
    */
   readonly source: 'program_remaining' | 'requested' | 'requested_capped';
-  readonly timeoutSeconds: number;
+  /**
+   * The timeout the child runs under, in seconds; undefined when it exceeds
+   * the timer range (a setTimeout delay above 2^31-1 ms fires at once in
+   * Node) and is left unset — the same as no timeout.
+   */
+  readonly timeoutSeconds: number | undefined;
   readonly remainingMs: number;
 }
 

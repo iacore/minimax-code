@@ -1027,7 +1027,7 @@ function logChildTimeout(
         parent_tool_call_id: record.parent_tool_call_id,
         tool_name: record.tool_name,
         timeout_source: decision.source,
-        timeout_s: decision.timeoutSeconds,
+        timeout_s: decision.timeoutSeconds ?? null,
         remaining_ms: decision.remainingMs,
       },
       'ptc child timeout bounded by program deadline',
