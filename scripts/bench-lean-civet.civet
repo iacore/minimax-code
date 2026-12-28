@@ -1,0 +1,94 @@
+// Experiment: is checking the Lean models' content faster as Civet assertions
+// than as Lean elaboration? And what does running both concurrently cost?
+// Run: bun scripts/bench-lean-civet.civet
+import { readdirSync, statSync } from 'node:fs'
+import path from 'node:path'
+import { isInlineBinaryContentBlock, isLikelyBase64 } from '../packages/agent-core/src/event-bridge/display-sanitize.civet'
+
+const root = path.resolve(import.meta.dir, '..')
+const leanBin = process.env.MCODE_LEAN_BIN ?? 'lean'
+
+function collectLeanFiles(dir: string): string[] {
+  const out: string[] = []
+  for (const entry of readdirSync(dir)) {
+    if (entry === 'node_modules' || entry === '.git') continue
+    const full = path.join(dir, entry)
+    if (statSync(full).isDirectory()) {
+      out.push(...collectLeanFiles(full))
+    } else if (entry.endsWith('.lean')) {
+      out.push(full)
+    }
+  }
+  return out
+}
+
+const files = collectLeanFiles(path.join(root, 'packages')).sort()
+
+function elaborate(file: string): Promise<number | null> {
+  const proc = Bun.spawn([leanBin, file], { cwd: root, stdout: 'ignore', stderr: 'ignore' })
+  return proc.exited
+}
+
+// The display-sanitize Lean model's theorems, as runtime assertions over the
+// Civet module the model mirrors. Every statement is decidable, so checking
+// it is a function call.
+function civetChecks(): void {
+  const assert = (ok: boolean, what: string) => {
+    if (!ok) throw new Error('civet mirror check failed: ' + what)
+  }
+  const block = (type: string, data: string) => ({ type, data })
+  assert(isInlineBinaryContentBlock(block('image', 'AAAA')), 'image stripped')
+  assert(isInlineBinaryContentBlock(block('video', 'AAAA')), 'video stripped')
+  assert(isInlineBinaryContentBlock(block('audio', 'AAAA')), 'audio stripped')
+  assert(isInlineBinaryContentBlock(block('file', 'AAAA')), 'file stripped')
+  assert(!isInlineBinaryContentBlock(block('text', 'hello')), 'short text kept')
+  assert(isInlineBinaryContentBlock(block('unknown', 'A'.repeat(1024))), 'large base64 unknown stripped')
+  assert(isLikelyBase64('QUJD'), 'base64 detected')
+  assert(!isLikelyBase64('hello world!'), 'prose rejected')
+}
+
+function time<T>(work: () => Promise<T>): Promise<{ ms: number, value: T }> {
+  const t0 = performance.now()
+  return work().then((value) => ({ ms: performance.now() - t0, value }))
+}
+
+function runAllLeanConcurrent(): Promise<number | null[]> {
+  return Promise.all(files.map((file) => elaborate(file)))
+}
+
+async function main(): Promise<void> {
+  // warm the binary's page cache once so both orders see the same state
+  await runAllLeanConcurrent()
+
+  const seq = await time(async () => {
+    for (const file of files) {
+      const code = await elaborate(file)
+      if (code !== 0) throw new Error('lean failed: ' + file)
+    }
+    return null
+  })
+  const concurrent = await time(runAllLeanConcurrent)
+  const civet = await time(async () => {
+    civetChecks()
+    return null
+  })
+  const both = await time(async () => {
+    const [leanCodes] = await Promise.all([
+      runAllLeanConcurrent(),
+      Promise.resolve().then(() => civetChecks()),
+    ])
+    return leanCodes
+  })
+
+  const rows = [
+    ['lean sequential (' + files.length + ' files)', seq.ms],
+    ['lean concurrent', concurrent.ms],
+    ['civet mirror assertions', civet.ms],
+    ['lean concurrent + civet concurrent', both.ms],
+  ] as const
+  for (const [name, ms] of rows) {
+    console.log(name.padEnd(40), ms.toFixed(1) + ' ms')
+  }
+}
+
+await main()
