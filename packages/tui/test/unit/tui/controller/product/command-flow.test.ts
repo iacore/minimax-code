@@ -984,7 +984,7 @@ describe("TuiCommandFlow", () => {
     expect(completeSubmission).toHaveBeenCalledWith(resources);
   });
 
-  it("routes a rapid follow-up into the Runtime queue", async () => {
+  it("steers a rapid follow-up into the active Turn", async () => {
     let liveRunId: string | undefined;
     let finishPrimary: ((status: "succeeded") => void) | undefined;
     let releaseQueueLogin: (() => void) | undefined;
@@ -1026,10 +1026,11 @@ describe("TuiCommandFlow", () => {
       cancelAdmission: vi.fn(),
       enqueue: vi.fn(async () => undefined),
     };
+    const steer = vi.fn(async () => true);
     const flow = new TuiCommandFlow({
       workspaceDir: "/workspace",
       controller: controller as never,
-      activeRunFlow: {} as never,
+      activeRunFlow: { steer } as never,
       featureFlow: createFeatureFlowMock() as never,
       feedbackFlow: {} as never,
       updateFlow: {} as never,
@@ -1072,29 +1073,21 @@ describe("TuiCommandFlow", () => {
     };
     const followUp = flow.submit("follow-up", followUpSeed);
 
-    expect(projectOptimisticUserMessage).not.toHaveBeenCalled();
-    expect(queueFlow.beginAdmission).toHaveBeenCalledWith(
-      expect.stringMatching(/^\d+-\d+$/u),
-      "follow-up",
-      [],
-    );
-    expect(queueFlow.enqueue).not.toHaveBeenCalled();
-
     releaseQueueLogin?.();
-    await vi.waitFor(() => expect(queueFlow.enqueue).toHaveBeenCalledTimes(1));
     await expect(followUp).resolves.toBe("consumed");
     expect(projectOptimisticUserMessage).not.toHaveBeenCalled();
-    expect(controller.submit).toHaveBeenCalledTimes(1);
-    expect(queueFlow.enqueue).toHaveBeenCalledWith(
+    expect(steer).toHaveBeenCalledWith(
       "follow-up",
-      expect.objectContaining({ attachments: [] }),
-      expect.objectContaining({ content: "follow-up" }),
-      expect.stringMatching(/^\d+-\d+$/u),
+      expect.objectContaining({ requireActiveTurn: true }),
     );
+    expect(queueFlow.beginAdmission).not.toHaveBeenCalled();
+    expect(queueFlow.enqueue).not.toHaveBeenCalled();
+    expect(controller.submit).toHaveBeenCalledTimes(1);
 
     finishPrimary?.("succeeded");
     await expect(first).resolves.toBe("consumed");
-    expect(composerDraft.completeSubmission).toHaveBeenCalledTimes(1);
+    // Both the steered follow-up and the first submission release their resources.
+    expect(composerDraft.completeSubmission).toHaveBeenCalledTimes(2);
   });
 
   it("steers an active Turn with Enter intent and preserves structured attachments", async () => {

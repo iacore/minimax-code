@@ -232,14 +232,14 @@ describe('Bunny /new-bunny in the TUI', () => {
     );
   });
 
-  it('queues the message behind a message that was already waiting', async () => {
+  it('sends the message immediately past a message that was already waiting', async () => {
     const bunny = createHarness({ bunny: true, queuedCount: 1 });
 
     await bunny.enter('/new-bunny 继续Y10');
 
-    await waitFor(() => expect(bunny.enqueue).toHaveBeenCalledOnce());
-    expect(bunny.enqueue.mock.calls[0]?.[0]).toBe('继续Y10');
-    expect(bunny.controllerSubmit).not.toHaveBeenCalled();
+    await waitFor(() => expect(bunny.controllerSubmit).toHaveBeenCalledOnce());
+    expect(bunny.controllerSubmit.mock.calls[0]?.[0]).toBe('继续Y10');
+    expect(bunny.enqueue).not.toHaveBeenCalled();
   });
 
   it('reports a file write failure and keeps the command in the composer', async () => {

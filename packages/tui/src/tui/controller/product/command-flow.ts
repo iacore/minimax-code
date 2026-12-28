@@ -197,7 +197,6 @@ type SubmissionReadinessContext = {
   readonly seed: TuiSubmissionSeed | undefined;
   readonly options: TuiCommandSubmitOptions;
   readonly optimisticRequestId: string | undefined;
-  readonly queueAdmissionId: string | undefined;
   readonly preservePreparingHint: boolean;
 };
 
@@ -430,14 +429,12 @@ export class TuiCommandFlow {
     }
     const chat = this.options.controller.snapshot();
     const canStageSubmission = this.canStageSubmission(command, seed, submitOptions, chat);
-    const queueAdmissionId =
-      canStageSubmission && this.shouldQueueSubmission(submitOptions.busyAction)
-        ? this.nextSubmissionId()
-        : undefined;
     const optimisticRequestId =
       canStageSubmission &&
-      !queueAdmissionId &&
       submitOptions.busyAction !== 'steer' &&
+      // A live Turn makes every submission a steer, which projects its own row.
+      !this.options.liveRunId() &&
+      !this.options.controller.hasInProcessRun?.() &&
       typeof this.options.controller.projectOptimisticUserMessage === 'function'
         ? this.nextSubmissionId()
         : undefined;
@@ -447,13 +444,6 @@ export class TuiCommandFlow {
         command,
         Date.now(),
         toTuiTranscriptAttachments(seed?.resources.attachments ?? []),
-      );
-    }
-    if (queueAdmissionId) {
-      this.options.queueFlow.beginAdmission(
-        queueAdmissionId,
-        command,
-        seed?.resources.attachments.map((attachment) => attachment.fileName) ?? [],
       );
     }
     const commandDefinition = submitOptions.forceMessage
@@ -473,7 +463,6 @@ export class TuiCommandFlow {
         seed,
         options: submitOptions,
         optimisticRequestId,
-        queueAdmissionId,
         preservePreparingHint: Boolean(preparingHint),
       });
     } finally {
@@ -485,7 +474,6 @@ export class TuiCommandFlow {
       if (optimisticRequestId) {
         this.options.controller.removeOptimisticUserMessage?.(optimisticRequestId);
       }
-      if (queueAdmissionId) this.options.queueFlow.cancelAdmission(queueAdmissionId);
     }
   }
 
@@ -495,7 +483,6 @@ export class TuiCommandFlow {
     seed,
     options,
     optimisticRequestId,
-    queueAdmissionId,
     preservePreparingHint,
   }: SubmissionReadinessContext): Promise<TuiCommandSubmitDisposition> {
     if (this.options.isStopped?.()) {
@@ -640,16 +627,11 @@ export class TuiCommandFlow {
             disposition: this.restoreSubmission(submission),
           };
         }
-        if (
-          this.options.liveRunId() ||
-          this.options.controller.hasInProcessRun?.() ||
-          (this.options.queueEnabled &&
-            this.options.runProjection.snapshot().queuedCount > 0 &&
-            !this.options.runProjection.snapshot().queuePaused)
-        ) {
-          if (options.busyAction === 'steer') {
-            try {
-              await this.options.controller.requireLoginForAgentAction();
+        // Every user prompt is a steer: while a Turn is live the submission
+        // interrupts it, never queues behind it.
+        if (this.options.liveRunId() || this.options.controller.hasInProcessRun?.()) {
+          try {
+            await this.options.controller.requireLoginForAgentAction();
               const accepted = await this.options.activeRunFlow.steer(
                 submission.transportContent ?? command,
                 {
@@ -673,79 +655,18 @@ export class TuiCommandFlow {
               this.options.planModeFlow?.rejectSubmission(submission.submissionId);
               await this.completeSubmittedResources(submission);
               return { disposition: 'consumed' };
-            } catch (error) {
-              this.options.planModeFlow?.rejectSubmission(submission.submissionId);
-              this.appendProtectedActionError(
-                error,
-                "Couldn't send guidance to the active response.",
-              );
-              return {
-                disposition: await this.restorePreparedSubmission(seed, submission, input),
-              };
-            }
+          } catch (error) {
+            this.options.planModeFlow?.rejectSubmission(submission.submissionId);
+            this.appendProtectedActionError(
+              error,
+              "Couldn't send guidance to the active response.",
+            );
+            return {
+              disposition: await this.restorePreparedSubmission(seed, submission, input),
+            };
           }
-          if (this.options.queueEnabled) {
-            if (optimisticRequestId) {
-              this.options.controller.removeOptimisticUserMessage?.(optimisticRequestId);
-            }
-            const activeAdmissionId = queueAdmissionId ?? this.nextSubmissionId();
-            if (!queueAdmissionId) {
-              this.options.queueFlow.beginAdmission(
-                activeAdmissionId,
-                command,
-                submission.attachments.map((attachment) => attachment.fileName),
-              );
-            }
-            let queuedItemId: string | undefined;
-            try {
-              await this.options.controller.requireLoginForAgentAction();
-              const draft = {
-                attachments: submission.attachments,
-              };
-              if (
-                seed ||
-                submission.clientIntent ||
-                submission.transportContent ||
-                submission.reviewRequest
-              ) {
-                queuedItemId = await this.options.queueFlow.enqueue(
-                  command,
-                  draft,
-                  submission,
-                  activeAdmissionId,
-                );
-              } else {
-                queuedItemId = await this.options.queueFlow.enqueue(
-                  command,
-                  draft,
-                  undefined,
-                  activeAdmissionId,
-                );
-              }
-            } catch (error) {
-              this.options.queueFlow.cancelAdmission(activeAdmissionId);
-              this.options.planModeFlow?.rejectSubmission(submission.submissionId);
-              this.options.append(queueSubmissionFailureMessage(error), 'warning');
-              return {
-                disposition: await this.restorePreparedSubmission(seed, submission, input),
-              };
-            }
-            if (queuedItemId) {
-              this.options.onMessageAdmitted?.({
-                attachmentCount: submission.attachments.length,
-                isFirstMessage,
-              });
-            }
-            return { disposition: 'consumed' };
-          }
-          this.options.setHint('Wait for the current response or press Esc to interrupt');
-          this.options.onChanged();
-          return {
-            disposition: await this.restorePreparedSubmission(seed, submission, input),
-          };
         }
 
-        if (queueAdmissionId) this.options.queueFlow.cancelAdmission(queueAdmissionId);
         if (!resourcesAlreadyReserved) {
           this.options.composerDraft.reserveSubmission({
             attachments: submission.attachments,
@@ -1101,17 +1022,6 @@ export class TuiCommandFlow {
     return seed || submission.transportContent
       ? this.restoreSubmission(submission)
       : this.restoreSeed(undefined, input);
-  }
-
-  private shouldQueueSubmission(busyAction?: 'steer' | 'queue'): boolean {
-    return Boolean(
-      this.options.queueEnabled &&
-      busyAction !== 'steer' &&
-      (this.options.liveRunId() ||
-        this.options.controller.hasInProcessRun?.() ||
-        (this.options.runProjection.snapshot().queuedCount > 0 &&
-          !this.options.runProjection.snapshot().queuePaused)),
-    );
   }
 
   private isAgentBusyForShell(): boolean {
