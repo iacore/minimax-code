@@ -848,15 +848,16 @@ export class TuiCommandFlow {
         );
       }
     }
+    // A failed Turn whose prompt already reached the Runtime must not pop back
+    // into the Composer for editing; /retry resends the recorded submission as-is.
+    const admittedFailure = submitStatus === 'failed' && runtimeAccepted;
     this.options.planModeFlow?.rejectSubmission(submission.submissionId);
     if (
       submitStatus === 'succeeded' ||
       submitStatus === 'blocked' ||
       submitStatus === 'cancelled' ||
       submitStatus === 'ignored' ||
-      // A failed Turn's prompt already reached the Runtime. Restoring it to the
-      // Composer would invite an edit; /retry resends the recorded submission as-is.
-      submitStatus === 'failed'
+      admittedFailure
     ) {
       await this.completeSubmittedResources(submission);
     } else if (prepared.atomic) {
@@ -867,7 +868,7 @@ export class TuiCommandFlow {
       });
     }
     // Keeping the draft finishes this attempt after restoration, so recovery can drop its pending send.
-    return !['retracted', 'queue-required'].includes(submitStatus)
+    return admittedFailure || !['failed', 'retracted', 'queue-required'].includes(submitStatus)
       ? 'consumed'
       : 'retained';
   }

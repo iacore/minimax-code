@@ -1561,7 +1561,11 @@ describe("TuiCommandFlow", () => {
           sessions: [],
           session: { sessionId: "session-1" },
         })),
-        submit: vi.fn(async () => "failed" as const),
+        refreshSessionMetadata: vi.fn(async () => undefined),
+        submit: vi.fn(async (_content, options) => {
+          options?.onRuntimeAccepted?.("session-1");
+          return "failed" as const;
+        }),
       } as never,
       activeRunFlow: {} as never,
       featureFlow: createFeatureFlowMock() as never,
@@ -1578,6 +1582,7 @@ describe("TuiCommandFlow", () => {
         restoreSubmission,
         completeSubmission,
       } as never,
+      onMessageAdmitted: vi.fn(),
       workspaceRoots: { additionalDirectories: () => [] } as never,
       runProjection: { snapshot: () => ({ queuedCount: 0 }) } as never,
       editor: { restoreSubmittedDraft } as never,
@@ -1612,7 +1617,7 @@ describe("TuiCommandFlow", () => {
     expect(completeSubmission).toHaveBeenCalledWith({ attachments: [] });
   });
 
-  it.each(["retracted"] as const)(
+  it.each(["failed", "retracted"] as const)(
     "restores an atomic Submission to the Composer when the Turn is %s",
     async (status) => {
       const restoreSubmittedDraft = vi.fn(() => true);
