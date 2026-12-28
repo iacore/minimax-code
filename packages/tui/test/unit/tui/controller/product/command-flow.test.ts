@@ -1549,7 +1549,70 @@ describe("TuiCommandFlow", () => {
     expect(setChatFocus).toHaveBeenCalled();
   });
 
-  it.each(["failed", "retracted"] as const)(
+  it("keeps an atomic Submission out of the Composer when the Turn fails", async () => {
+    const restoreSubmittedDraft = vi.fn(() => true);
+    const restoreSubmission = vi.fn();
+    const completeSubmission = vi.fn(async () => undefined);
+    const flow = new TuiCommandFlow({
+      workspaceDir: "/workspace",
+      controller: {
+        snapshot: vi.fn(() => ({
+          status: "idle" as const,
+          sessions: [],
+          session: { sessionId: "session-1" },
+        })),
+        submit: vi.fn(async () => "failed" as const),
+      } as never,
+      activeRunFlow: {} as never,
+      featureFlow: createFeatureFlowMock() as never,
+      feedbackFlow: {} as never,
+      updateFlow: {} as never,
+      interactionFlow: {
+        handleCommand: vi.fn(async () => false),
+        hasPending: vi.fn(() => false),
+      } as never,
+      sessionFlow: {} as never,
+      queueFlow: {} as never,
+      composerDraft: {
+        hasContent: vi.fn(() => false),
+        restoreSubmission,
+        completeSubmission,
+      } as never,
+      workspaceRoots: { additionalDirectories: () => [] } as never,
+      runProjection: { snapshot: () => ({ queuedCount: 0 }) } as never,
+      editor: { restoreSubmittedDraft } as never,
+      surface: {} as never,
+      surfaceHost: { setChatFocus: vi.fn() } as never,
+      queueEnabled: true,
+      liveRunId: () => undefined,
+      runtimeStopping: () => false,
+      abortLiveTurn: vi.fn(async () => false),
+      leaveUi: vi.fn(async () => undefined),
+      whenReady: vi.fn(async () => undefined),
+      append: vi.fn(),
+      setHint: vi.fn(),
+      onChanged: vi.fn(),
+    });
+    const seed = {
+      sessionId: "session-1",
+      editor: {
+        schemaVersion: 1 as const,
+        text: "send A",
+        cursor: 6,
+        pasteCounter: 0,
+        pastes: [],
+      },
+      resources: { attachments: [] },
+    };
+
+    await expect(flow.submit("send A", seed)).resolves.toBe("consumed");
+
+    expect(restoreSubmittedDraft).not.toHaveBeenCalled();
+    expect(restoreSubmission).not.toHaveBeenCalled();
+    expect(completeSubmission).toHaveBeenCalledWith({ attachments: [] });
+  });
+
+  it.each(["retracted"] as const)(
     "restores an atomic Submission to the Composer when the Turn is %s",
     async (status) => {
       const restoreSubmittedDraft = vi.fn(() => true);

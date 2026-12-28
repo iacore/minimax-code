@@ -4524,9 +4524,11 @@ describe("createTuiApp", () => {
     expect(app.tui.render(100).join("\n")).toContain(
       "Run /retry to resend your last message.",
     );
+    expect(app.editor.getText()).toBe("");
 
     await app.submit("/retry");
 
+    expect(app.editor.getText()).toBe("");
     expect(
       vi
         .mocked(runtime.sendMessage)

@@ -247,11 +247,11 @@ function composerLabels(
       : ['Reply required · choose an action', 'Reply required'];
   }
   const submit = formatTuiKeybinding('tui.input.submit', keybindings);
+  const task = formatTuiKeybinding('run.add-task', keybindings);
   const inputIntent = state.inputIntent;
   // Run controls (steer, interrupt) live on the activity line; this row only explains the draft.
   if (state.mode === 'follow-up') {
     const steer = formatTuiKeybinding('run.submit-guidance', keybindings);
-    const task = formatTuiKeybinding('run.add-task', keybindings);
     if (inputIntent && inputIntent.kind !== 'empty') {
       return composerInputIntentLabels(inputIntent, attachment, supportsShiftEnter, keybindings, {
         steer,
@@ -281,19 +281,26 @@ function composerLabels(
   if (longDraft) {
     const edit = formatTuiKeybinding('composer.external-editor', keybindings);
     return [
-      `Long draft · ${edit} edit · ${submit} send`,
-      `Long draft · ${edit} edit`,
+      `Long draft · ${edit} edit · ${submit} send · ${task} task`,
+      `Long draft · ${edit} edit · ${task} task`,
+      `Long draft · ${task} task`,
       'Long draft',
     ];
   }
   if (inputIntent && inputIntent.kind !== 'empty') {
-    return composerInputIntentLabels(inputIntent, attachment, supportsShiftEnter, keybindings);
+    return composerInputIntentLabels(inputIntent, attachment, supportsShiftEnter, keybindings, undefined, task);
   }
   if (attachment) {
-    return [`${attachment} · ${submit} send`, attachment, 'Message'];
+    return [
+      `${attachment} · ${submit} send · ${task} task`,
+      `${attachment} · ${submit} send`,
+      `${task} task`,
+      attachment,
+      'Message',
+    ];
   }
   if (state.surface === 'welcome') {
-    return ['Start · @ file or Plugin · / autocomplete', 'Start below'];
+    return [`Start · @ file or Plugin · / autocomplete · ${task} task`, `Start · ${task} task`, 'Start below'];
   }
   if (state.promptSuggestion) {
     const accept = `${formatTuiKeybinding('tui.input.tab', keybindings)} accept`;
@@ -320,6 +327,7 @@ function composerInputIntentLabels(
   supportsShiftEnter: boolean,
   keybindings: TuiKeybindingRegistry,
   followUp?: { readonly steer: string; readonly task: string },
+  task?: string,
 ): readonly string[] {
   const intentKind = intent.kind;
   if (intentKind === 'empty') return ['Message'];
@@ -338,11 +346,13 @@ function composerInputIntentLabels(
     ];
   }
   const submit = formatTuiKeybinding('tui.input.submit', keybindings);
+  const taskPart = task === undefined ? '' : ` · ${task} task`;
   if (presentation.action === 'send') {
     const newline = composerNewlineKeybinding(supportsShiftEnter, keybindings);
     return [
-      `${detailedSubject} · ${submit} send · ${newline} newline`,
-      `${compactSubject} · ${submit} send`,
+      `${detailedSubject} · ${submit} send · ${newline} newline${taskPart}`,
+      `${compactSubject} · ${submit} send${taskPart}`,
+      ...(task === undefined ? [] : [`${task} task`]),
       presentation.title,
     ];
   }

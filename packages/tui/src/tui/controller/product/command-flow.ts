@@ -853,7 +853,10 @@ export class TuiCommandFlow {
       submitStatus === 'succeeded' ||
       submitStatus === 'blocked' ||
       submitStatus === 'cancelled' ||
-      submitStatus === 'ignored'
+      submitStatus === 'ignored' ||
+      // A failed Turn's prompt already reached the Runtime. Restoring it to the
+      // Composer would invite an edit; /retry resends the recorded submission as-is.
+      submitStatus === 'failed'
     ) {
       await this.completeSubmittedResources(submission);
     } else if (prepared.atomic) {
@@ -864,7 +867,7 @@ export class TuiCommandFlow {
       });
     }
     // Keeping the draft finishes this attempt after restoration, so recovery can drop its pending send.
-    return !['failed', 'retracted', 'queue-required'].includes(submitStatus)
+    return !['retracted', 'queue-required'].includes(submitStatus)
       ? 'consumed'
       : 'retained';
   }

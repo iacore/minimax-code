@@ -21,12 +21,17 @@ describe('TUI shell keybindings', () => {
     expect(resolveTuiKeybinding('\u001b[118;3u', context)).toBe('paste-image');
     expect(resolveTuiKeybinding('\u001b[118;9u', context)).toBe('paste-image');
     expect(resolveTuiKeybinding('\u001b[118;9:3u', context)).toBeUndefined();
-    // Ctrl+Shift+V is left to the TTY's own paste default.
+    // Ctrl+Shift+C/V are left to the TTY's own copy/paste default (KiTTY).
+    expect(resolveTuiKeybinding('\u001b[99;6u', context)).toBeUndefined();
+    expect(resolveTuiKeybinding('\u001b[67;6u', context)).toBeUndefined();
     expect(resolveTuiKeybinding('\u001b[118;6u', context)).toBeUndefined();
     expect(resolveTuiKeybinding('\u001b[86;6u', context)).toBeUndefined();
     expect(resolveTuiKeybinding('\x07', context)).toBe('open-external-editor');
     expect(resolveTuiKeybinding('\x12', context)).toBe('search-history');
     expect(resolveTuiKeybinding('\x1b\r', context)).toBe('add-task');
+    expect(
+      resolveTuiKeybinding('\x1b\r', { interactionActive: false, hasLiveRun: false }),
+    ).toBe('add-task');
     expect(resolveTuiKeybinding('\x13', context)).toBeUndefined();
     expect(resolveTuiKeybinding('\r', context)).toBe('submit-guidance');
     expect(resolveTuiKeybinding('\t', context)).toBeUndefined();

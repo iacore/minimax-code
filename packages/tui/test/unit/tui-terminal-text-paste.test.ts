@@ -98,6 +98,7 @@ describe('terminal text paste', () => {
     const h = createHarness();
     try {
       expect(h.output).toHaveBeenCalledWith('\x1b[?2004h');
+      expect(h.output).not.toHaveBeenCalledWith('\x1b[?5522h');
       h.send(`${startPaste}unfinished\r`);
       h.terminal.stop();
       expect(h.output).toHaveBeenCalledWith('\x1b[?2004l');

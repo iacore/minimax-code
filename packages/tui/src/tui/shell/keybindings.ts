@@ -368,10 +368,9 @@ const DEFAULT_TUI_KEYBINDINGS: readonly TuiKeybindingDefinition[] = [
     id: 'run.add-task',
     key: 'alt+enter',
     action: 'add-task',
-    when: 'live-run',
+    when: 'composer',
     description: 'Task with the current Draft',
     helpOrder: 91,
-    queueOnly: true,
   },
   {
     id: 'run.restore-waiting-option',

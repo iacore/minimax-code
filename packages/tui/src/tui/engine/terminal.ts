@@ -354,8 +354,9 @@ export class ProcessTerminal implements Terminal {
 
 		// Enable bracketed paste mode - terminal will wrap pastes in \x1b[200~ ... \x1b[201~
 		this.writeOutput("\x1b[?2004h");
-		// Opt into kitty/KiTTY OSC 5522 paste notifications so images can paste over SSH.
-		this.writeOutput("\x1b[?5522h");
+		// Never opt into terminal clipboard notifications (OSC 5522 mode): KiTTY
+		// would then intercept its Ctrl+Shift+C/V clipboard shortcuts. Explicit
+		// OSC 5522 reads on Ctrl+V still work without this mode.
 		this.writeOutput("\x1b[?1004h");
 
 		// Set up resize handler immediately
@@ -720,7 +721,6 @@ export class ProcessTerminal implements Terminal {
 	}
 
 	stop(): void {
-		this.writeOutput("\x1b[?5522l");
 		if (this.kittyClipboardRead) {
 			if (this.kittyClipboardRead.timer) clearTimeout(this.kittyClipboardRead.timer);
 			this.kittyClipboardRead.resolve([]);

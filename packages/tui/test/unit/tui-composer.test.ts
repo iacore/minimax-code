@@ -150,7 +150,7 @@ describe("TuiComposer", () => {
     {
       input: "Explain this repository",
       intent: { kind: "prompt" },
-      header: "Prompt · Enter send · Ctrl+J newline",
+      header: "Prompt · Enter send · Ctrl+J newline · Alt+Enter task",
       color: tuiColors.signal,
     },
     {
