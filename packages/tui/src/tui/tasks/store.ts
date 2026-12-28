@@ -44,18 +44,21 @@ export class TuiTaskStore {
   private nextId = 1;
 
   constructor(private readonly options: TuiTaskStoreOptions) {
-    this.replay(options.io.readLog());
+    this.sync();
   }
 
   list(): readonly TuiTask[] {
+    this.sync();
     return [...this.tasks.values()].sort((left, right) => left.id - right.id);
   }
 
   get(id: number): TuiTask | undefined {
+    this.sync();
     return this.tasks.get(id);
   }
 
   add(content: string): TuiTask | undefined {
+    this.sync();
     const text = content.trim();
     if (!text) return undefined;
     const task: TuiTask = { id: this.nextId, content: text, status: 'static' };
@@ -66,6 +69,7 @@ export class TuiTaskStore {
   }
 
   update(id: number, content: string): TuiTask | undefined {
+    this.sync();
     const text = content.trim();
     const task = this.tasks.get(id);
     if (!task || !text) return undefined;
@@ -73,35 +77,45 @@ export class TuiTaskStore {
   }
 
   pause(id: number): TuiTask | undefined {
+    this.sync();
     const task = this.tasks.get(id);
     if (!task || task.status !== 'static') return undefined;
     return this.apply({ op: 'pause', id });
   }
 
   resume(id: number): TuiTask | undefined {
+    this.sync();
     const task = this.tasks.get(id);
     if (!task || task.status !== 'paused') return undefined;
     return this.apply({ op: 'resume', id });
   }
 
   run(id: number): TuiTask | undefined {
+    this.sync();
     const task = this.tasks.get(id);
     if (!task || (task.status !== 'static' && task.status !== 'paused')) return undefined;
     return this.apply({ op: 'run', id });
   }
 
   complete(id: number): TuiTask | undefined {
+    this.sync();
     const task = this.tasks.get(id);
     if (!task) return undefined;
     return this.apply({ op: 'complete', id });
   }
 
   remove(id: number): TuiTask | undefined {
+    this.sync();
     const task = this.tasks.get(id);
     if (!task) return undefined;
     this.log({ op: 'remove', id });
     this.tasks.delete(id);
     return task;
+  }
+
+  /** True when some task is neither paused nor completed. */
+  hasNonPaused(): boolean {
+    return this.list().some((task) => task.status === 'static' || task.status === 'running');
   }
 
   /** Newest task; Alt+Up pops it back into the Composer when no steer is waiting. */
@@ -124,8 +138,11 @@ export class TuiTaskStore {
     this.options.io.appendLog(JSON.stringify(entry));
   }
 
-  private replay(lines: readonly string[]): void {
-    for (const line of lines) {
+  /** Rebuild from the append-only log so an agent edit is observed immediately. */
+  private sync(): void {
+    this.tasks.clear();
+    this.nextId = 1;
+    for (const line of this.options.io.readLog()) {
       const entry = parseEntry(line);
       if (!entry) continue;
       this.replayEntry(entry);
@@ -211,9 +228,14 @@ export function createInMemoryTuiTaskLog(): TuiTaskLogIo & { readonly lines: rea
   };
 }
 
+/** Absolute path of a Session's JSONL task log (also taught to the agent). */
+export function tuiTaskLogPath(directory: string, sessionId: string): string {
+  return join(directory, sessionId, TASK_LOG_NAME);
+}
+
 /** File-backed JSONL log beside the session's other TUI state. */
 export function createFileTuiTaskLog(directory: string, sessionId: string): TuiTaskLogIo {
-  const path = join(directory, sessionId, TASK_LOG_NAME);
+  const path = tuiTaskLogPath(directory, sessionId);
   return {
     readLog: () => {
       try {

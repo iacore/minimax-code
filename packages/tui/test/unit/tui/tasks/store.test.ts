@@ -76,5 +76,18 @@ describe('TuiTaskStore', () => {
     const second = new TuiTaskStore({ io: log });
     expect(second.add('next')?.id).toBe(3);
   });
+
+  it('observes log entries appended by another writer such as the agent', () => {
+    const log = createInMemoryTuiTaskLog();
+    const tui = new TuiTaskStore({ io: log });
+    const first = tui.add('first')!;
+    const agent = new TuiTaskStore({ io: log });
+    agent.pause(first.id);
+    expect(tui.list().map((task) => task.status)).toEqual(['paused']);
+    expect(tui.hasNonPaused()).toBe(false);
+    agent.resume(first.id);
+    expect(tui.hasNonPaused()).toBe(true);
+    expect(tui.add('second')?.id).toBe(2);
+  });
 });
 

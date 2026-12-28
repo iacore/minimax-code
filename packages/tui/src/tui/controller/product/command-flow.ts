@@ -801,31 +801,15 @@ export class TuiCommandFlow {
       if (optimisticRequestId) {
         this.options.controller.removeOptimisticUserMessage?.(optimisticRequestId);
       }
-      const fallbackAdmissionId = this.nextSubmissionId();
-      this.options.queueFlow.beginAdmission(
-        fallbackAdmissionId,
-        command,
-        submission.attachments.map((attachment) => attachment.fileName),
-      );
       let fallbackItemId: string | undefined;
       try {
         const draft = {
           attachments: submission.attachments,
         };
         if (prepared.atomic || submission.clientIntent || submission.reviewRequest) {
-          fallbackItemId = await this.options.queueFlow.enqueue(
-            command,
-            draft,
-            submission,
-            fallbackAdmissionId,
-          );
+          fallbackItemId = await this.options.queueFlow.enqueue(command, draft, submission);
         } else {
-          fallbackItemId = await this.options.queueFlow.enqueue(
-            command,
-            draft,
-            undefined,
-            fallbackAdmissionId,
-          );
+          fallbackItemId = await this.options.queueFlow.enqueue(command, draft, undefined);
         }
         if (fallbackItemId) {
           this.options.onMessageAdmitted?.({
@@ -835,7 +819,6 @@ export class TuiCommandFlow {
         }
         return 'consumed';
       } catch (error) {
-        this.options.queueFlow.cancelAdmission(fallbackAdmissionId);
         this.options.planModeFlow?.rejectSubmission(submission.submissionId);
         const message = queueSubmissionFailureMessage(error);
         if (prepared.atomic) {

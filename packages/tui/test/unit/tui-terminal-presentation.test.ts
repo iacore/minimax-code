@@ -190,14 +190,11 @@ describe('OSC 7501 program status', () => {
 });
 
 describe('terminal notification policy and transport', () => {
-  it('stays silent while a Remind is pending', () => {
+  it('stays silent while queued work is pending', () => {
     expect(shouldNotifyMcodeTurnComplete({ queuedCount: 0, hasActiveRun: false })).toBe(true);
     expect(
-      shouldNotifyMcodeTurnComplete({ queuedCount: 0, pendingReminders: 1, hasActiveRun: false }),
+      shouldNotifyMcodeTurnComplete({ queuedCount: 1, hasActiveRun: false }),
     ).toBe(false);
-    expect(
-      shouldNotifyMcodeTurnComplete({ queuedCount: 0, pendingReminders: 0, hasActiveRun: false }),
-    ).toBe(true);
   });
   it('preserves live focus through the production wrapper and suppresses each foreground event once', () => {
     const base = { focused: true, write: vi.fn() };
@@ -328,7 +325,6 @@ describe("TUI quiescence", () => {
     expect(isTuiQuiescent(base)).toBe(true);
     expect(isTuiQuiescent({ ...base, activeRunningTasks: 1 })).toBe(false);
     expect(isTuiQuiescent({ ...base, queuedCount: 1 })).toBe(false);
-    expect(isTuiQuiescent({ ...base, pendingReminders: 1 })).toBe(false);
     expect(isTuiQuiescent({ ...base, hasActiveRun: true })).toBe(false);
     expect(isTuiQuiescent({ ...base, interrupted: true })).toBe(false);
   });

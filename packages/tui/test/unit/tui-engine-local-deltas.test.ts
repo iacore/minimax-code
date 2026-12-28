@@ -91,7 +91,7 @@ function createMutableChatParts(surface: 'welcome' | 'conversation') {
     interaction: new MutableLines(),
     activity: new MutableLines(),
     goal: new MutableLines(),
-    followUp: new MutableLines(),
+    compact: new MutableLines(),
     tasks: new MutableLines(),
     composer: new MutableLines(),
     status: new MutableLines(),
@@ -140,7 +140,7 @@ describe('MCode Pi Engine local deltas', () => {
         transcript,
         interaction,
         activity: empty,
-        followUp: empty,
+        compact: empty,
         composer,
         status,
       });
@@ -342,7 +342,7 @@ describe('MCode Pi Engine local deltas', () => {
     ['xterm', RecordingVirtualTerminal],
     ['clear-to-scrollback host', ClearToScrollbackTerminal],
   ] as const)('%s transient layout restoration', (_name, Terminal) => {
-    const transientParts = ['welcome', 'interaction', 'composer', 'notice', 'followUp', 'goal', 'tasks', 'status'] as const;
+    const transientParts = ['welcome', 'interaction', 'composer', 'notice', 'compact', 'goal', 'tasks', 'status'] as const;
 
     it.each(transientParts)('restores the document tail after repeated %s collapses', async (part) => {
       const terminal = new Terminal(60, 16);
@@ -1140,7 +1140,7 @@ describe('MCode Pi Engine local deltas', () => {
       await terminal.flush();
       (tui as unknown as { lastUserInputAt: number }).lastUserInputAt = Number.NEGATIVE_INFINITY;
       for (let turn = 0; turn < 3; turn++) {
-        parts.followUp.lines = ['Queued follow-up'];
+        parts.compact.lines = ['Queued /compact'];
         parts.transcript.lines.push(`Answer ${turn}`);
         tui.renderNow();
         await terminal.flush();
@@ -1148,7 +1148,7 @@ describe('MCode Pi Engine local deltas', () => {
         terminal.scrollLines(-6);
         const before = terminal.getScrollPosition();
         terminal.takeWrites();
-        parts.followUp.lines = [];
+        parts.compact.lines = [];
         tui.renderNow();
         await terminal.flush();
         expect(terminal.takeWrites()).not.toContain('\x1b[3J');
@@ -1484,7 +1484,7 @@ describe('regular-mode retained document', () => {
       transcript,
       interaction: empty,
       activity: empty,
-      followUp: empty,
+      compact: empty,
       composer,
       status,
     });

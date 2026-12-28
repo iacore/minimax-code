@@ -8,7 +8,6 @@ import type {
 import type { TuiTransportAttachment } from '../../../types/invocation.js';
 import type { TuiComposerDraft, TuiComposerDraftSnapshot } from '../../features/composer/draft.js';
 import { sanitizeTerminalText } from '../../rendering/terminal-text.js';
-import type { TuiFollowUpPanel, TuiFollowUpPanelItem } from '../../shell/follow-up-panel.js';
 import type { TuiInteractionSurface } from '../../shell/interaction-surface.js';
 import { TuiQueuePanel, type TuiQueuePanelItem } from '../../features/queue/panel.js';
 import { isPendingQueueStatus, type TuiRunProjection } from '../../state/run-projection.js';
@@ -32,7 +31,6 @@ export interface TuiQueueFlowOptions {
   readonly composerDraft: TuiComposerDraft;
   readonly runProjection: TuiRunProjection;
   readonly transcript: TranscriptStore;
-  readonly followUp: TuiFollowUpPanel;
   readonly surface: TuiInteractionSurface;
   readonly enabled: boolean;
   readonly setHint: (message: string | undefined) => void;
@@ -63,7 +61,6 @@ export class TuiQueueFlow {
   private readonly queuedSubmissions = new Map<string, TuiSubmissionSnapshot>();
   private readonly queuedTransportContents = new Map<string, string>();
   private readonly protectedQueueItemIds = new Set<string>();
-  private readonly pendingAdmissions = new Map<string, TuiFollowUpPanelItem>();
 
   constructor(private readonly options: TuiQueueFlowOptions) {}
 
@@ -75,33 +72,8 @@ export class TuiQueueFlow {
     const queuedItems = items.filter(
       (item) => isPendingQueueStatus(item.status) && isUserManageableQueueItem(item),
     );
-    this.options.followUp.setQueueSummary(summary);
-    this.options.followUp.setItems([
-      ...queuedItems.map(toFollowUpPanelItem),
-      ...this.pendingAdmissions.values(),
-    ]);
     this.manager?.setItems(queuedItems.map(toQueuePanelItem));
     this.manager?.setQueueSummary(summary);
-  }
-
-  beginAdmission(admissionId: string, content: string, attachmentNames: readonly string[]): void {
-    if (!this.options.enabled || this.isStopped()) return;
-    this.pendingAdmissions.set(admissionId, {
-      itemId: admissionId,
-      status: 'queued',
-      content,
-      attachmentNames,
-    });
-    this.updatePanel();
-    this.options.onChanged();
-    this.options.requestRender();
-  }
-
-  cancelAdmission(admissionId: string): void {
-    if (!this.pendingAdmissions.delete(admissionId)) return;
-    this.updatePanel();
-    this.options.onChanged();
-    this.options.requestRender();
   }
 
   openManager(initialItemId?: string): void {
@@ -186,7 +158,6 @@ export class TuiQueueFlow {
     this.cancelPausedSend?.();
     this.refreshSequence += 1;
     this.protectedQueueItemIds.clear();
-    this.pendingAdmissions.clear();
     this.queuedSubmissions.clear();
     this.queuedTransportContents.clear();
     this.options.runProjection.reset();
@@ -331,14 +302,8 @@ export class TuiQueueFlow {
     content: string,
     draft: TuiComposerDraftSnapshot,
     submission?: TuiSubmissionSnapshot,
-    admissionId?: string,
   ): Promise<string | undefined> {
-    return this.enqueueSnapshot(
-      content,
-      draft,
-      submission ? { snapshot: submission } : undefined,
-      admissionId,
-    );
+    return this.enqueueSnapshot(content, draft, submission ? { snapshot: submission } : undefined);
   }
 
   takeOverFailedQueueItem(itemId: string): TuiSubmissionSnapshot | undefined {
@@ -374,7 +339,6 @@ export class TuiQueueFlow {
     content: string,
     draft: TuiComposerDraftSnapshot,
     transfer?: { snapshot: TuiSubmissionSnapshot },
-    admissionId?: string,
   ): Promise<string | undefined> {
     if (!this.options.enabled || this.isStopped()) return;
     const model = this.options.selectedModel?.();
@@ -451,7 +415,6 @@ export class TuiQueueFlow {
       })),
       createdAt: Date.now(),
     };
-    if (admissionId) this.pendingAdmissions.delete(admissionId);
     this.options.runProjection.recordEnqueued(item, result.position);
     this.updatePanel();
     this.options.onChanged();
@@ -757,21 +720,6 @@ function toQueuedTranscriptAttachments(
       };
     }),
   );
-}
-
-function toFollowUpPanelItem(item: TuiQueuedMessage): TuiFollowUpPanelItem {
-  return {
-    itemId: item.itemId,
-    status: item.status,
-    content: item.content ?? '',
-    attachmentNames:
-      item.attachments?.map((attachment) =>
-        sanitizeTerminalText(
-          attachment.meta?.fileName ?? attachment.local?.filePath ?? 'attachment',
-        ),
-      ) ?? [],
-    ...(item.failedReason ? { failedReason: sanitizeTerminalText(item.failedReason) } : {}),
-  };
 }
 
 function toQueuePanelItem(item: TuiQueuedMessage): TuiQueuePanelItem {

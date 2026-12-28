@@ -19,7 +19,6 @@ import type {
 } from '../../../types/runtime-events.js';
 import type { TuiRunProjection } from '../../state/run-projection.js';
 import { selectActiveSessionView } from '../../state/selectors.js';
-import { isPendingQueueStatus } from '../../state/run-projection.js';
 import type { TuiEffectRunner, TuiStateStore } from '../../state/store.js';
 import type { TranscriptStore } from '../../transcript/store.js';
 import { consumeReconciledEventStream } from './event-stream-reconciliation.js';
@@ -95,7 +94,6 @@ export interface TuiRuntimeEventFlowOptions {
   readonly pendingCompact?: Pick<TuiFeatureFlow, 'runPendingCompactIfQuiescent'>;
   /** Next-message suggestions; re-render only when the visible Session's one changes. */
   readonly promptSuggestions?: Pick<TuiPromptSuggestionStore, 'observe'>;
-  readonly updateFollowUpPanel: () => void;
   readonly onChanged: () => void;
   readonly append: AppendLocalCell;
   readonly isStopped: () => boolean;
@@ -111,6 +109,14 @@ export interface TuiRuntimeEventFlowOptions {
   readonly notify?: (kind: TuiTerminalNotificationKind, key: string) => void;
   /** True when Escape interrupted this Turn; such a Turn is not quiescence. */
   readonly isTurnInterrupted?: (sessionId: string, turnId: string) => boolean;
+  /**
+   * Sends the hidden session-tasks teaching turn when the Session reaches
+   * quiescence with non-paused tasks. Resolves true when it woke a Turn.
+   */
+  readonly wakeSessionTasks?: (input: {
+    readonly sessionId: string;
+    readonly turnId: string;
+  }) => Promise<boolean>;
 }
 
 export class TuiRuntimeEventFlow {
@@ -141,6 +147,7 @@ export class TuiRuntimeEventFlow {
     | { readonly sessionId: string; readonly turnId: string; readonly firstSeenAtMs: number }
     | undefined;
   private reportedStaleInProcessTurnId: string | undefined;
+  private readonly taskTurnAttempts = new Set<string>();
 
   constructor(private readonly options: TuiRuntimeEventFlowOptions) {}
 
@@ -409,7 +416,6 @@ export class TuiRuntimeEventFlow {
       (run) => run.status === 'running' || run.status === 'blocked',
     );
     this.options.runProjection.reconcileRuntimeTurn(activeRun?.turnId ?? activeRun?.runId);
-    this.options.updateFollowUpPanel();
     this.options.interactionFlow.replaceFromActiveSession();
     this.options.onChanged();
   }
@@ -1237,7 +1243,6 @@ export class TuiRuntimeEventFlow {
     sessionId: string,
   ): Promise<void> {
     if (
-      !this.options.notify ||
       !event.turnId ||
       this.options.isStopped() ||
       this.options.controller.snapshot().session?.sessionId !== sessionId ||
@@ -1246,7 +1251,7 @@ export class TuiRuntimeEventFlow {
       return;
     // A failed Turn still needs attention when another message remains queued.
     if (event.type === 'session.error') {
-      this.options.notify('turn-failed', `turn-failed:${sessionId}:${event.turnId}`);
+      this.options.notify?.('turn-failed', `turn-failed:${sessionId}:${event.turnId}`);
       return;
     }
     const [activeRun, queue] = await Promise.allSettled([
@@ -1271,18 +1276,10 @@ export class TuiRuntimeEventFlow {
     const queuedCount = queue.value.filter(
       (item) => item.status === 'queued' || item.status === 'running',
     ).length;
-    // A pending Remind (queued follow-up) is sent at quiescence: while one exists
-    // the session has not reached quiescence, so the turn-complete notification
-    // must stay silent. Count both the Runtime queue and the TUI's own projection.
-    const pendingReminders = new Set(
-      [...queue.value, ...this.options.runProjection.snapshot().queuedItems]
-        .filter((item) => isPendingQueueStatus(item.status))
-        .map((item) => item.itemId),
-    ).size;
     if (this.options.isTurnInterrupted?.(sessionId, event.turnId) === true) return;
     // A queued /compact runs at quiescence, independent of whether the whole
     // work is done yet.
-    if (isTuiQuiescent({ queuedCount, pendingReminders, hasActiveRun })) {
+    if (isTuiQuiescent({ queuedCount, hasActiveRun })) {
       this.options.pendingCompact?.runPendingCompactIfQuiescent();
     }
     // "Done" fires only when the whole work is finished: no active Goal, no
@@ -1302,10 +1299,29 @@ export class TuiRuntimeEventFlow {
     } catch {
       activeAgents = 0;
     }
+    // At quiescence with non-paused session tasks, a hidden system turn teaches
+    // the agent how to list, pause and resume them; no task list is included.
     if (
+      this.options.wakeSessionTasks &&
+      isTuiQuiescent({ queuedCount, hasActiveRun }) &&
+      !activeGoal &&
+      activeBackgroundTasks === 0 &&
+      activeAgents === 0
+    ) {
+      const attemptKey = `${sessionId}:${event.turnId}`;
+      if (!this.taskTurnAttempts.has(attemptKey)) {
+        this.taskTurnAttempts.add(attemptKey);
+        try {
+          if (await this.options.wakeSessionTasks({ sessionId, turnId: event.turnId })) return;
+        } catch {
+          // A failed wake never blocks the terminal notification path.
+        }
+      }
+    }
+    if (
+      !this.options.notify ||
       !shouldNotifyMcodeTurnComplete({
         queuedCount,
-        pendingReminders,
         hasActiveRun,
         activeGoal,
         activeBackgroundTasks,

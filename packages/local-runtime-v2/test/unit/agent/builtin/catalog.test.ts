@@ -1578,6 +1578,7 @@ describe('BuiltinAgentCatalog citation surfaces', () => {
         const headings = [...prompt.matchAll(/^# (.+)$/gmu)].map((match) => match[1]);
         expect(headings).toEqual([
           'Harness',
+          'Session Tasks',
           'Core Judgment',
           ...(memoryEnabled ? ['Memory'] : []),
           'Communication & Delivery',

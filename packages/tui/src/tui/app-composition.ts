@@ -30,7 +30,7 @@ import { TuiChatLayout } from './shell/chat-layout.js';
 import { TuiComposer } from './shell/composer.js';
 import { availableTuiTips } from './shell/tips.js';
 import { resolveTuiProductFeatures } from './product-features.js';
-import { TuiFollowUpPanel } from './shell/follow-up-panel.js';
+import { TuiCompactPanel } from './shell/compact-panel.js';
 import { TuiInlinePanelHost } from './shell/inline-panel.js';
 import { TuiInteractionSurface } from './shell/interaction-surface.js';
 import { TuiSurfaceHost } from './shell/surface-host.js';
@@ -383,7 +383,7 @@ export function createTuiApplicationWidgets(options: {
     },
   );
   const interaction = new TuiInlinePanelHost();
-  const followUp = new TuiFollowUpPanel({ keybindings: options.app.keybindings });
+  const compact = new TuiCompactPanel();
   const goal = new TuiGoalBanner({ requestRender: options.requestRender });
   const tasks = new TuiTaskPanel(options.app.keybindings);
   return {
@@ -393,7 +393,7 @@ export function createTuiApplicationWidgets(options: {
     activity,
     composer,
     interaction,
-    followUp,
+    compact,
     goal,
     tasks,
   };
@@ -437,7 +437,7 @@ export function createTuiApplicationSurface(options: {
   readonly switchMode: (mode: TuiMode) => boolean;
   readonly chatMode: TuiMode;
 }) {
-  const { welcome, updateNotice, status, activity, composer, interaction, followUp, goal, tasks } =
+  const { welcome, updateNotice, status, activity, composer, interaction, compact, goal, tasks } =
     options.widgets;
   const layout = new TuiChatLayout(
     options.terminal,
@@ -457,7 +457,7 @@ export function createTuiApplicationSurface(options: {
       interaction,
       goal,
       activity,
-      followUp,
+      compact,
       tasks,
       composer,
       status,

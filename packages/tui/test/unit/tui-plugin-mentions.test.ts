@@ -491,7 +491,6 @@ describe('Plugin mentions from Composer to durable text', () => {
         composerDraft: { restoreQueuedSubmission: vi.fn(), releaseQueueItem: vi.fn() } as never,
         runProjection: projection,
         transcript: { get: vi.fn(), remove: vi.fn(), upsert: vi.fn() } as never,
-        followUp: { setQueueSummary: vi.fn(), setItems: vi.fn() } as never,
         surface: {} as never,
         enabled: true,
         setHint: vi.fn(),

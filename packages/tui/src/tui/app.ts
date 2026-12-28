@@ -42,8 +42,10 @@ import {
   createFileTuiTaskLog,
   createInMemoryTuiTaskLog,
   TuiTaskStore,
+  tuiTaskLogPath,
 } from './tasks/store.js';
 import { TuiTaskManagerPanel } from './tasks/panel.js';
+import { buildTaskQuiescenceTurn } from './tasks/quiescence-turn.js';
 import type { TuiFeatureScreenHandle } from './shell/surface-host.js';
 import { TuiSessionFlow } from './controller/session-flow.js';
 import { TuiCommandFlow } from './controller/product/command-flow.js';
@@ -131,7 +133,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     editor,
     requestRender: () => (started && !stopped ? tui.requestRender() : undefined),
   });
-  const { welcome, updateNotice, status, activity, composer, interaction, followUp, goal, tasks } =
+  const { welcome, updateNotice, status, activity, composer, interaction, compact, goal, tasks } =
     widgets;
   tasks.setInflightPtcSource(() => transcript.inflightPtcCount());
   const appendLocalCell = createLocalTranscriptAppender({
@@ -423,7 +425,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
       if (started && !stopped) tui.requestRender();
     },
     setPendingCompact: (pending, instructions) => {
-      followUp.setCompactPending(pending, instructions);
+      compact.setCompactPending(pending, instructions);
       if (started && !stopped) tui.requestRender();
     },
     setHint: (message) => {
@@ -669,7 +671,6 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     composerDraft,
     runProjection,
     transcript,
-    followUp,
     surface: interactionSurface,
     enabled: productFeatures.queue,
     setHint: (message) => chromeFlow?.setHint(message),
@@ -954,7 +955,6 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     mcpAuth: featureFlow,
     pendingCompact: featureFlow,
     promptSuggestions,
-    updateFollowUpPanel: () => queueFlow.updatePanel(),
     onChanged: updateChromeAndRequestRender,
     append: appendLocalCell,
     isStopped: () => stopped,
@@ -962,6 +962,21 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     observability: options.observability,
     incidentReporter: options.incidentReporter,
     isTurnInterrupted: (sessionId, turnId) => interruptedTurnKeys.has(`${sessionId}:${turnId}`),
+    wakeSessionTasks: async ({ sessionId, turnId }) => {
+      if (stopped || controller.snapshot().session?.sessionId !== sessionId) return false;
+      if (!taskStoreForSession()?.hasNonPaused()) return false;
+      if (!options.dataDir) return false;
+      const content = buildTaskQuiescenceTurn(tuiTaskLogPath(options.dataDir, sessionId));
+      const receipt = await options.runtime.steer({
+        sessionId,
+        source: 'api',
+        message: { content, hideUserMessage: true },
+        producerId: 'mcode',
+        idempotencyKey: `session-tasks-quiescence:${sessionId}:${turnId}`,
+        ...(productFeatures.queue ? { raceFallback: 'queue' as const } : {}),
+      });
+      return receipt.mode === 'activated' || receipt.mode === 'steered';
+    },
     notify: (kind, key) => {
       terminalNotifications.notifyOnce(
         kind,

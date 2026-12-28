@@ -1044,9 +1044,7 @@ describe("createTuiApp", () => {
         await app.openSession("session-1");
         await vi.waitFor(() => expect(emitQueueChange).toBeTypeOf("function"));
         await vi.waitFor(() =>
-          expect(app.tui.render(120).join("\n")).toContain(
-            "Existing queued work",
-          ),
+          expect(runtime.getQueueSnapshot).toHaveBeenCalledWith("session-1"),
         );
         terminal.input?.("Resume safely");
         terminal.input?.("\r");
@@ -1080,7 +1078,6 @@ describe("createTuiApp", () => {
           expect(
             app.transcript.snapshot().filter((cell) => cell.kind === "error"),
           ).toEqual([]);
-          expect(app.tui.render(120).join("\n")).toContain("Queue paused");
           expect(app.tui.render(120).join("\n")).not.toContain("Keep my draft");
           await vi.waitFor(async () => {
             const recovered = await new TuiDraftRecovery({
@@ -1121,14 +1118,12 @@ describe("createTuiApp", () => {
             pausedQueueAction: "keep",
           });
           await vi.waitFor(() =>
-            expect(app.tui.render(120).join("\n")).not.toContain(
-              "Queue paused",
-            ),
+            expect(app.controller.snapshot().activeTurnId).toBeUndefined(),
           );
           expect(app.editor.getText()).toBe("");
-          expect(app.tui.render(120).join("\n")).toContain(
-            "Existing queued work",
-          );
+          expect(items).toEqual([
+            expect.objectContaining({ status: "queued", content: "Existing queued work" }),
+          ]);
         } else {
           expect(runtime.sendMessage).toHaveBeenCalledTimes(2);
           expect(
@@ -1140,14 +1135,10 @@ describe("createTuiApp", () => {
             pausedQueueAction: decision,
           });
           await vi.waitFor(() =>
-            expect(app.tui.render(120).join("\n")).not.toContain(
-              "Queue paused",
-            ),
+            expect(app.controller.snapshot().activeTurnId).toBeUndefined(),
           );
-          const rendered = app.tui.render(120).join("\n");
-          if (decision === "clear")
-            expect(rendered).not.toContain("Existing queued work");
-          else expect(rendered).toContain("Existing queued work");
+          expect(items.length).toBe(decision === "clear" ? 0 : 1);
+          expect(app.tui.render(120).join("\n")).not.toContain("Remind");
         }
       } finally {
         await app.stop();
@@ -1377,7 +1368,7 @@ describe("createTuiApp", () => {
         events.some((item) => item.event === "slash_command_menu_view"),
       ).toBe(true),
     );
-    app.editor.handleInput("\r");
+    app.editor.handleInput("\t");
 
     expect(events.filter((item) => item.event === "chat_send")).toEqual([
       {
@@ -12902,17 +12893,11 @@ describe("createTuiApp", () => {
     );
     expect(runtime.enqueueMessage).not.toHaveBeenCalled();
 
-    await vi.waitFor(() =>
-      expect(app.tui.render(80).join("\n")).toContain("Second turn"),
-    );
-    const queuedUi = app.tui.render(80).join("\n");
-    expect(queuedUi).toContain("Third turn");
-    expect(queuedUi).toContain("/queue manage");
-
     await app.submit("/queue");
     expect(app.interaction.render(80).join("\n")).toContain("Queue");
     expect(app.interaction.render(80).join("\n")).toContain("2 next");
     expect(app.interaction.render(80).join("\n")).toContain("› 2. Third turn");
+    expect(app.interaction.render(80).join("\n")).toContain("Second turn");
     terminal.input?.("d");
     expect(app.interaction.render(80).join("\n")).toContain(
       "Remove this next message?",
@@ -12925,9 +12910,9 @@ describe("createTuiApp", () => {
       ),
     );
     await vi.waitFor(() =>
-      expect(app.tui.render(80).join("\n")).not.toContain("Third turn"),
+      expect(app.interaction.render(80).join("\n")).not.toContain("Third turn"),
     );
-    expect(app.tui.render(80).join("\n")).toContain("Second turn");
+    expect(app.interaction.render(80).join("\n")).toContain("Second turn");
     terminal.input?.("\x1b");
 
     finishFirstTurn?.();
@@ -12937,7 +12922,7 @@ describe("createTuiApp", () => {
       vi.mocked(runtime.sendMessage).mock.calls.map((call) => call[0].content),
     ).toEqual(["First turn"]);
     // The CLI never drains the runtime-owned queue on its own.
-    expect(app.tui.render(80).join("\n")).toContain("Second turn");
+    expect(app.tui.render(80).join("\n")).not.toContain("Second turn");
     expect(app.tui.render(80).join("\n")).not.toContain("Sending next");
     await app.stop();
   });
@@ -13500,8 +13485,7 @@ describe("createTuiApp", () => {
     app.start();
     await app.ready;
     await app.submit("/resume session-existing");
-    expect(app.tui.render(80).join("\n")).toContain("Remind · 2 · at quiescence");
-    expect(app.tui.render(80).join("\n")).toContain("Review the attached plan");
+    expect(app.tui.render(80).join("\n")).not.toContain("Remind");
     expect(app.transcript.get("queue:queue-with-attachment")).toBeUndefined();
 
     emitQueueStatus("queue-with-attachment", "running");
@@ -13513,12 +13497,7 @@ describe("createTuiApp", () => {
       }),
     );
     expect(app.tui.render(80).join("\n")).not.toContain("SENDING");
-    expect(app.tui.render(80).join("\n")).toContain(
-      "Remind · at quiescence",
-    );
-    expect(app.tui.render(80).join("\n")).toContain(
-      "Run the failing follow-up",
-    );
+    expect(app.tui.render(80).join("\n")).not.toContain("Remind");
     expect(
       app.transcript.get("queue:queue-with-attachment")?.attachments,
     ).toEqual([

@@ -162,8 +162,6 @@ export class TuiTerminalNotifications {
 
 export interface TuiQuiescenceInput {
   readonly queuedCount: number;
-  /** Pending Remind (queued follow-up) items; a Remind runs at quiescence, so quiescence is not reached yet. */
-  readonly pendingReminders?: number;
   readonly hasActiveRun: boolean;
   /** Active running tasks; quiescence means none are running. */
   readonly activeRunningTasks?: number;
@@ -183,7 +181,6 @@ export function isTuiQuiescent(input: TuiQuiescenceInput): boolean {
     input.interrupted !== true &&
     (input.activeRunningTasks ?? 0) === 0 &&
     input.queuedCount === 0 &&
-    (input.pendingReminders ?? 0) === 0 &&
     !input.hasActiveRun
   );
 }

@@ -289,7 +289,7 @@ describe("Scrollbar interaction boundaries", () => {
       welcome: empty,
       interaction: { ...empty, isActive: () => false },
       activity: empty,
-      followUp: empty,
+      compact: empty,
       composer: { render: () => ["composer"], invalidate() {} },
       status: empty,
     });
@@ -320,7 +320,7 @@ describe("Scrollbar interaction boundaries", () => {
         welcome: empty,
         interaction: { ...empty, isActive: () => false },
         activity: { ...empty, render: () => Array(footerRows).fill("activity") },
-        followUp: empty,
+        compact: empty,
         composer: { ...empty, render: () => ["composer"] },
         status: empty,
       });
@@ -370,7 +370,7 @@ describe("Scrollbar interaction boundaries", () => {
       welcome: empty,
       interaction: { ...empty, isActive: () => false },
       activity: empty,
-      followUp: empty,
+      compact: empty,
       composer: { render: () => ["composer"], invalidate() {} },
       status: empty,
     });
