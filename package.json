@@ -27,7 +27,7 @@
     "test:byok": "bun test test/byok.test.mjs",
     "check:standalone": "bun scripts/check-standalone-boundary.mjs",
     "check:tsconfig": "bun scripts/gen-tsconfig-paths.mjs",
-    "check:lean": "bun scripts/check-lean.mjs",
+    "check:lean": "bun test test/lean-check.test.ts",
     "gen:tsconfig": "bun scripts/gen-tsconfig-paths.mjs --write",
     "typecheck": "bun scripts/typecheck.civet",
     "test:sandbox": "bun scripts/run-vitest-suite.mjs sandbox",

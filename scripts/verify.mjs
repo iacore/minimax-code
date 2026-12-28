@@ -370,7 +370,7 @@ function manifestDigest(selector = "all") {
     case "lean":
       selected = entries.filter(
         ([file]) =>
-          file === "scripts/check-lean.mjs" ||
+          file === "test/lean-check.test.ts" ||
           (file.startsWith("packages/") && file.endsWith(".lean")),
       );
       break;
