@@ -1,0 +1,64 @@
+import { Worker } from 'node:worker_threads'
+import { Effect } from 'effect'
+
+type Position = { line: number, character: number }
+
+type Diagnostic = {
+  fileName: string
+  text: string
+  code: number
+  startPosition: Position
+  sourceLines?: { line: number, text: string }[]
+}
+
+type TscResult = {
+  exitCode: number
+  stdout: string
+  stderr: string
+  diagnostics?: Diagnostic[]
+}
+
+// The checker blocks its thread, so it runs in a worker and the main thread
+// stays free while it works.
+function runTypecheckWorker(): Effect.Effect<TscResult>
+  Effect.callback(function (resume) {
+    const worker = new Worker(new URL('./typecheck-worker.ts', import.meta.url))
+    let settled = false
+    function finish(effect) {
+      if (settled) return
+      settled = true
+      void worker.terminate()
+      resume(effect)
+    }
+    worker.on('message', function (event) {
+      finish(Effect.succeed(event as TscResult))
+    })
+    worker.on('error', function (error) {
+      finish(Effect.fail(error))
+    })
+  })
+
+function formatDiagnostic(diagnostic: Diagnostic): string
+  const at = `${diagnostic.fileName}:${diagnostic.startPosition.line + 1}:${diagnostic.startPosition.character + 1}`
+  const source = diagnostic.sourceLines?.[0]?.text
+  const line = source ? '\n  ' + source : ''
+  `${at} TS${diagnostic.code}: ${diagnostic.text}${line}`
+
+function main(): Effect.Effect<void>
+  Effect.gen(function* () {
+    const result = yield* runTypecheckWorker()
+    const diagnostics = result.diagnostics ?? []
+    for (const diagnostic of diagnostics) {
+      console.error(formatDiagnostic(diagnostic))
+    }
+    if (result.stderr.trim()) {
+      console.error(result.stderr.trim())
+    }
+    if (result.exitCode !== 0 || diagnostics.length > 0) {
+      process.exitCode = 1
+    } else {
+      console.log('typecheck: ok')
+    }
+  })
+
+Effect.runPromise(main())

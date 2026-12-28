@@ -29,7 +29,7 @@
     "check:tsconfig": "bun scripts/gen-tsconfig-paths.mjs",
     "check:lean": "bun scripts/check-lean.mjs",
     "gen:tsconfig": "bun scripts/gen-tsconfig-paths.mjs --write",
-    "typecheck": "tsc -p tsconfig.standalone.json --incremental --tsBuildInfoFile .cache/verify/tsconfig.tsbuildinfo",
+    "typecheck": "bun scripts/typecheck.civet",
     "test:sandbox": "bun scripts/run-vitest-suite.mjs sandbox",
     "check:source": "bun scripts/source-inventory.mjs",
     "check:xhtml": "node scripts/check-xhtml-templates.mjs",
@@ -43,6 +43,7 @@
     "wc": "bun scripts/wc.mjs"
   },
   "devDependencies": {
+    "@tsrs/wasm": "7.1.0",
     "@types/node": "^20.19.0",
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
     "esbuild": "0.28.2",
