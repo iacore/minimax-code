@@ -682,6 +682,7 @@ function verificationFixture(t) {
     writeFileSync(process.argv[3], 'synthetic export');
     writeFileSync(process.env.VERIFY_FIXTURE_EXPORT, process.argv[3]);
   `);
+  writeFileSync(path.join(root, 'scripts/run-vitest-suite.mjs'), 'process.exit(0);\n');
   const reportDir = path.join(directory, 'reports');
   const summaryPath = path.join(directory, 'summary.md');
   function run(args = [], env = {}) {
@@ -774,7 +775,7 @@ test('documentation and archive profiles preserve their required validation gate
   const full = f.run(['--list']).stdout.trim().split('\n');
   const docs = f.run(['--profile', 'docs', '--list']);
   assert.equal(docs.status, 0, docs.stderr);
-  assert.deepEqual(docs.stdout.trim().split('\n'), ['check:source', 'check:tsconfig', 'check:lean', 'export source preview', 'test:release-tools']);
+  assert.deepEqual(docs.stdout.trim().split('\n'), ['check:source', 'check:xhtml', 'check:tsconfig', 'check:lean', 'export source preview', 'test:release-tools']);
   const archive = f.run(['--profile', 'archive', '--list']);
   assert.equal(archive.status, 0, archive.stderr);
   assert.deepEqual(archive.stdout.trim().split('\n'), full.filter(g => g !== 'export source preview'));
@@ -1001,6 +1002,7 @@ test('Windows contract profile selects focused gates', () => {
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(result.stdout.trim().split('\n'), [
       'check:source',
+      'check:xhtml',
       'check:tsconfig',
       'check:lean',
       'export source preview',
