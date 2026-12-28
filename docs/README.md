@@ -286,7 +286,7 @@ Version `0.8.5` open-sources **Bunny**, MiniMax Code's long-horizon coordinator 
 **Trying Bunny**: In public production releases, Bunny is currently gated behind account rollout policy (`prod` builds default to off until enabled by policy, and the `--bunny` CLI flag is reserved for internal distribution builds). When running a source build from this repository—or an environment where `bunny.enabled: true` is active in `config.yaml`—opt into Bunny's main conversation in the interactive TUI with:
 
 ```bash
-MCODE_TUI_DEFAULT_AGENT=bunny pnpm mcode
+MCODE_TUI_DEFAULT_AGENT=bunny pnpm start
 ```
 
 ## Architecture and source build
@@ -314,7 +314,7 @@ cd minimax-code
 node scripts/check-windows-source-location.mjs
 pnpm install --frozen-lockfile
 pnpm build
-pnpm mcode
+pnpm start
 ```
 
 The first build requires internet access to fetch public npm dependencies and the integrity-checked `mcode-tools` bundle. See the [source installation guide](docs/installation.md) for pnpm setup, system dependencies, and updates. To run your built CLI inside another project:

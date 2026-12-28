@@ -285,7 +285,7 @@ cd ../my-pocket-pet && node serve.mjs
 **如何体验 Bunny**：在公网正式发布包（`prod`）中，Bunny 目前默认受远端灰度策略门控（`--bunny` 命令行快捷参数也仅在内部发行包注册）。当你从本仓库构建源码运行，或在账号/环境允许且 `config.yaml` 已开启 `bunny.enabled: true` 时，可通过环境变量在交互式 TUI 中进入 Bunny 主对话：
 
 ```bash
-MCODE_TUI_DEFAULT_AGENT=bunny pnpm mcode
+MCODE_TUI_DEFAULT_AGENT=bunny pnpm start
 ```
 
 ## 仓库架构与从源码构建
@@ -313,7 +313,7 @@ cd minimax-code
 node scripts/check-windows-source-location.mjs
 pnpm install --frozen-lockfile
 pnpm build
-pnpm mcode
+pnpm start
 ```
 
 首次构建需要联网，依赖与经过哈希校验的 `mcode-tools` 产物均来自公共 npm。pnpm 配置、系统依赖与更新方式见[源码安装指南](docs/installation.md)。要在其他项目目录中运行本地构建出的 CLI：

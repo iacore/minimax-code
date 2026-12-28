@@ -68,15 +68,15 @@ const steps = [
   // run in every Linux/macOS profile.
   { name: "typecheck:code-sdk", script: "typecheck:code-sdk" },
   // The SDK cancels `mcode` with POSIX signals; Windows only supports a hard kill.
-  { name: "test:code-sdk", script: "test:code-sdk", platforms: ["darwin", "linux"] },
+  { name: "test:code-sdk", command: ["scripts/run-vitest-suite.mjs", "code-sdk"], platforms: ["darwin", "linux"] },
   { name: "test:windows", script: "test:windows", platforms: ["win32"], windows: true, dependsOn: ["build"] },
-  { name: "test:status-contract", script: "test:status-contract" },
+  { name: "test:status-contract", command: ["scripts/run-vitest-suite.mjs", "status-contract"] },
   { name: "test:smoke", script: "test:smoke", dependsOn: ["build"] },
   { name: "test:byok", script: "test:byok", dependsOn: ["build"] },
   // The permission facade uses POSIX process and filesystem semantics.
   {
     name: "test:policy",
-    script: "test:policy",
+    command: ["scripts/run-vitest-suite.mjs", "policy"],
     platforms: ["darwin", "linux"],
   },
   // Seatbelt sandbox backend; only macOS provides the native helper.

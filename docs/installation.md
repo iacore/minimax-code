@@ -53,8 +53,8 @@ corepack prepare pnpm@9.12.0 --activate
 node scripts/check-windows-source-location.mjs
 pnpm install --frozen-lockfile
 pnpm build
-pnpm mcode --help
-pnpm mcode
+pnpm start --help
+pnpm start
 ```
 
 If your Node.js installation does not include Corepack, install the exact pnpm version using your existing package manager. Native dependencies without matching prebuilt binaries require C/C++ build tools and Python: the C++ workload in Visual Studio Build Tools on Windows, Command Line Tools on macOS, or the system build toolchain on Linux.
@@ -71,7 +71,7 @@ On Windows, also use `node` with the appropriate local absolute path. Do not ove
 
 ## Accounts and data
 
-Run `/login` in the TUI or `pnpm mcode login`, choosing the region for your account. Token Plan requires an account and available credits. See the root README for BYOK configuration and testing.
+Run `/login` in the TUI or `pnpm start login`, choosing the region for your account. Token Plan requires an account and available credits. See the root README for BYOK configuration and testing.
 
 Source builds and the published npm CLI use the same default user data directory:
 
