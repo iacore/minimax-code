@@ -790,8 +790,12 @@ export class Editor implements Component, Focusable {
         return;
       }
 
-      if (kb.matches(data, 'tui.select.up') || kb.matches(data, 'tui.select.down')) {
-        this.autocompleteList.handleInput(data);
+      if (kb.matches(data, 'tui.select.up') || matchesKey(data, 'ctrl+p')) {
+        this.autocompleteList.selectPrevious();
+        return;
+      }
+      if (kb.matches(data, 'tui.select.down') || matchesKey(data, 'ctrl+n')) {
+        this.autocompleteList.selectNext();
         return;
       }
 
@@ -824,16 +828,17 @@ export class Editor implements Component, Focusable {
         return;
       }
 
-      // Enter always submits as if the menu were closed; only a distinct confirm
-      // key (a user override such as Ctrl+O) applies the selected completion.
-      if (kb.matches(data, 'tui.input.submit')) {
-        this.cancelAutocomplete();
-      } else if (
+      // Enter is not a completion key: it neither applies nor dismisses the menu,
+      // so the editor handles it exactly as if the menu were closed. Only a
+      // confirm key distinct from Enter and the submit key (a user override such
+      // as Ctrl+O) applies the selected completion.
+      const confirmSelection =
         kb.matches(data, 'tui.select.confirm') &&
-        this.autocompleteSuggestions?.applyOnEnter === false
-      ) {
+        !matchesKey(data, 'enter') &&
+        !kb.matches(data, 'tui.input.submit');
+      if (confirmSelection && this.autocompleteSuggestions?.applyOnEnter === false) {
         this.cancelAutocomplete();
-      } else if (kb.matches(data, 'tui.select.confirm')) {
+      } else if (confirmSelection) {
         const selected: AutocompleteItem | null = this.autocompleteList.getSelectedItem();
         if (selected && this.autocompleteProvider) {
           if (this.autocompleteSuggestions) {

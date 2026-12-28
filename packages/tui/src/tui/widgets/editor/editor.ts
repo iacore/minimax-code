@@ -155,6 +155,10 @@ export class Editor implements Component, Focusable {
     this.engine.setAutocompleteMaxVisible(maxVisible);
   }
 
+  isShowingAutocomplete(): boolean {
+    return this.engine.isShowingAutocomplete();
+  }
+
   addToHistory(text: string): void {
     const current = this.captureDraft();
     const transport =

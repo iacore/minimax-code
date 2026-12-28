@@ -409,6 +409,59 @@ describe('Editor behavior', () => {
     editor.dispose();
   });
 
+  it('navigates autocomplete with Ctrl+P and Ctrl+N', async () => {
+    const { editor } = createEditor();
+    editor.setAutocompleteProvider({
+      triggerCharacters: ['@'],
+      getSuggestions: async () => ({
+        prefix: '@',
+        items: [
+          { value: 'first', label: 'first' },
+          { value: 'second', label: 'second' },
+        ],
+      }),
+      applyCompletion: vi.fn(),
+    });
+    editor.handleInput('@');
+    await vi.waitFor(() => expect(editor.isShowingAutocomplete()).toBe(true));
+    const menu = () => stripTerminalSequences(editor.render(80).join('\n'));
+    expect(menu()).toContain('→ first');
+
+    editor.handleInput('\x0e');
+    expect(menu()).toContain('→ second');
+
+    editor.handleInput('\x10');
+    expect(menu()).toContain('→ first');
+
+    editor.handleInput('\x10');
+    expect(menu()).toContain('→ second');
+    editor.dispose();
+  });
+
+  it('keeps the autocomplete open on Enter when the editor does not submit', async () => {
+    const { editor } = createEditor();
+    editor.disableSubmit = true;
+    editor.setAutocompleteProvider({
+      triggerCharacters: ['/'],
+      getSuggestions: async () => ({
+        prefix: '/',
+        items: [{ value: 'help', label: 'help' }],
+      }),
+      applyCompletion: vi.fn(),
+    });
+    editor.handleInput('/');
+    await vi.waitFor(() =>
+      expect(stripTerminalSequences(editor.render(80).join('\n'))).toContain('help'),
+    );
+
+    editor.handleInput('\r');
+
+    expect(editor.getText()).toBe('/');
+    expect(editor.isShowingAutocomplete()).toBe(true);
+    expect(stripTerminalSequences(editor.render(80).join('\n'))).toContain('help');
+    editor.dispose();
+  });
+
   it('saves a multi-line paste to the attachments directory and inserts its @ reference', async () => {
     const { editor } = createEditor();
     editor.focused = true;

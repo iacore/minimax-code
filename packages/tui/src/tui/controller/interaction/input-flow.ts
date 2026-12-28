@@ -434,6 +434,9 @@ export class TuiInputFlow {
       return { consume: true };
     }
     if (keyAction === 'cycle-model') {
+      // While the composer's autocomplete menu is open, Ctrl+P is that menu's
+      // previous-item key and must reach the focused editor.
+      if (this.options.editor.isShowingAutocomplete()) return undefined;
       void this.options.featureFlow.cycleModel();
       return { consume: true };
     }

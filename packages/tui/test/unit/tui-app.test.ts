@@ -3198,6 +3198,46 @@ describe("createTuiApp", () => {
     }
   });
 
+  it("routes Ctrl+P and Ctrl+N to the open autocomplete instead of cycling the model", async () => {
+    const terminal = new VirtualTerminal(80, 24);
+    const modelCycle = vi.fn((): string[] => []);
+    const app = createTuiApp({
+      runtime: createRuntime(),
+      terminal,
+      version: "0.2.0",
+      workspaceDir: "/workspace",
+      modelCycle,
+    });
+    app.start();
+    try {
+      await app.ready;
+      terminal.sendInput("/");
+      await vi.waitFor(async () => {
+        app.tui.renderNow();
+        await terminal.flush();
+        expect(terminal.getViewport().join("\n")).toContain("Show available commands");
+      });
+      expect(app.editor.isShowingAutocomplete()).toBe(true);
+
+      terminal.sendInput("\x0e");
+      terminal.sendInput("\x10");
+      app.tui.renderNow();
+      await terminal.flush();
+
+      expect(app.editor.getText()).toBe("/");
+      expect(app.editor.isShowingAutocomplete()).toBe(true);
+      expect(modelCycle).not.toHaveBeenCalled();
+
+      terminal.sendInput("\x7f");
+      await vi.waitFor(() => expect(app.editor.isShowingAutocomplete()).toBe(false));
+
+      terminal.sendInput("\x10");
+      await vi.waitFor(() => expect(modelCycle).toHaveBeenCalled());
+    } finally {
+      await app.stop();
+    }
+  });
+
   it("resumes fullscreen tail following when submitting from scrolled history", async () => {
     const terminal = new FakeTerminal();
     terminal.rows = 6;

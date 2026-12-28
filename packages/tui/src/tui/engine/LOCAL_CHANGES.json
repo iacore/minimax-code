@@ -26,17 +26,18 @@
     },
     {
       "path": "components/editor.ts",
-      "currentSha256": "ce432abad79ce72ccbbb15204caf4da8974094affd284ba2efbefa96d50360b3",
+      "currentSha256": "02fa1ce055b40299b0874a4567fae28d177bfbf6f2edf50376832281da9a8dcb",
       "changeIds": [
         "L005",
         "L009",
         "L022",
         "L030",
         "L032",
-        "L044"
+        "L044",
+        "L051"
       ],
-      "reason": "Preserve product mention bindings through a generic history text decoder and draft extension state. Keep strict TypeScript fixes and add the smallest generic snapshot, paste, telemetry, programmatic submission, undo-extension and empty-placeholder hooks needed by the MCode product wrapper. 提供方通过上下文回调控制自动触发，并通过 applyOnEnter 控制 Enter 是否填入候选。 强制补全上下文失效时立即取消请求并清空菜单。 支持单帧 placeholder 覆盖，由 Editor 统一保留 padding、可见光标和 IME 定位标记。 命令参数候选标记阶段，Tab 续查参数，Enter 仅对显式声明 submitOnEnter 的命令直接提交。",
-      "behaviorImpact": "MCode Draft, attachment, product-level submission-intent and empty-input guidance semantics use the canonical Pi Editor cursor, width, padding, history, undo, paste-marker and autocomplete behavior. Shell 补全只由 Tab 打开，菜单内输入继续过滤；Enter 执行当前输入，Tab 填入选中项。其他提供方沿用默认行为。 删除 Shell 标记或命令名前缀后立即关闭候选；已取消请求的延迟结果无法恢复旧菜单。 带参数候选的命令支持连续补全，显式声明 submitOnEnter 的命令在命令阶段 Enter 直接提交，其余命令 Enter 续查参数，参数阶段 Enter 仅填入，Esc 保留草稿；无参数命令保持原行为。"
+      "reason": "Preserve product mention bindings through a generic history text decoder and draft extension state. Keep strict TypeScript fixes and add the smallest generic snapshot, paste, telemetry, programmatic submission, undo-extension and empty-placeholder hooks needed by the MCode product wrapper. 提供方通过上下文回调控制自动触发，并通过 applyOnEnter 控制 Enter 是否填入候选。 强制补全上下文失效时立即取消请求并清空菜单。 支持单帧 placeholder 覆盖，由 Editor 统一保留 padding、可见光标和 IME 定位标记。 命令参数候选标记阶段，Tab 续查参数，Enter 仅对显式声明 submitOnEnter 的命令直接提交。 补全菜单不处理 Enter，Ctrl+P/Ctrl+N 切换候选项。",
+      "behaviorImpact": "MCode Draft, attachment, product-level submission-intent and empty-input guidance semantics use the canonical Pi Editor cursor, width, padding, history, undo, paste-marker and autocomplete behavior. Shell 补全只由 Tab 打开，菜单内输入继续过滤；Enter 执行当前输入，Tab 填入选中项。其他提供方沿用默认行为。 删除 Shell 标记或命令名前缀后立即关闭候选；已取消请求的延迟结果无法恢复旧菜单。 带参数候选的命令支持连续补全，显式声明 submitOnEnter 的命令在命令阶段 Enter 直接提交，其余命令 Enter 续查参数；Esc 保留草稿，无参数命令保持原行为。 补全菜单打开时 Enter 既不填入也不关闭菜单，Ctrl+P/Ctrl+N 选择上一项/下一项。"
     },
     {
       "path": "components/input.ts",
@@ -91,12 +92,13 @@
     },
     {
       "path": "components/select-list.ts",
-      "currentSha256": "9785ec8f02553795487e836cc2cebf7c59a5e173c422ed349725c59dc021561d",
+      "currentSha256": "4c0ad2b847a52268e709cc75d6eb65bd02cd019bfe7b07ff66053a7a67864558",
       "changeIds": [
-        "L008"
+        "L008",
+        "L051"
       ],
-      "reason": "Add grouped Provider headings to replace the superseded MCode SelectList copy while retaining Pi filtering and single-line descriptions.",
-      "behaviorImpact": "MCode decision and picker lists retain Provider grouping while using Pi selection and single-line description behavior."
+      "reason": "Add grouped Provider headings to replace the superseded MCode SelectList copy while retaining Pi filtering and single-line descriptions. Expose explicit previous/next selection methods so the editor can map Ctrl+P/Ctrl+N onto the completion menu.",
+      "behaviorImpact": "MCode decision and picker lists retain Provider grouping while using Pi selection and single-line description behavior. The completion menu can select its previous or next item through Ctrl+P/Ctrl+N."
     },
     {
       "path": "components/text.ts",

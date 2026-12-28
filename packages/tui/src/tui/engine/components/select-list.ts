@@ -122,17 +122,27 @@ export class SelectList implements Component {
 		return lines;
 	}
 
+	/** Select the previous item, wrapping to the last item from the first. */
+	selectPrevious(): void {
+		this.selectedIndex = this.selectedIndex === 0 ? this.filteredItems.length - 1 : this.selectedIndex - 1;
+		this.notifySelectionChange();
+	}
+
+	/** Select the next item, wrapping to the first item from the last. */
+	selectNext(): void {
+		this.selectedIndex = this.selectedIndex === this.filteredItems.length - 1 ? 0 : this.selectedIndex + 1;
+		this.notifySelectionChange();
+	}
+
 	handleInput(keyData: string): void {
 		const kb = getKeybindings();
 		// Up arrow - wrap to bottom when at top
 		if (kb.matches(keyData, "tui.select.up")) {
-			this.selectedIndex = this.selectedIndex === 0 ? this.filteredItems.length - 1 : this.selectedIndex - 1;
-			this.notifySelectionChange();
+			this.selectPrevious();
 		}
 		// Down arrow - wrap to top when at bottom
 		else if (kb.matches(keyData, "tui.select.down")) {
-			this.selectedIndex = this.selectedIndex === this.filteredItems.length - 1 ? 0 : this.selectedIndex + 1;
-			this.notifySelectionChange();
+			this.selectNext();
 		}
 		// Enter
 		else if (kb.matches(keyData, "tui.select.confirm")) {
