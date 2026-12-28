@@ -73,6 +73,15 @@ theorem steer_delivered_while_active :
     ∧ (handle { turnActive := true, turnsStarted := 1 } { type := .steer, id := "s1", text := "x" }).state.turnsStarted = 1 :=
   by decide
 
+/-- A steer starts an assistant turn even while a PTC program is still running,
+model-independent: sync-PTC fallbacks must not delay it behind running code. -/
+theorem steer_starts_turn_with_running_ptc :
+    (handle { turnActive := false, turnsStarted := 1, runningPtc := ["p1"] }
+      { type := .steer, id := "s1", text := "go" }).state.turnActive = true
+    ∧ (handle { turnActive := false, turnsStarted := 1, runningPtc := ["p1"] }
+      { type := .steer, id := "s1", text := "go" }).state.turnsStarted = 2 :=
+  by decide
+
 theorem ptc_invocation_cuts_turn_short :
     (handle { turnActive := true, turnsStarted := 1 } { type := .ptcInvocation, id := "p1", text := "prog" }).state.turnActive = false
     ∧ (handle { turnActive := true, turnsStarted := 1 } { type := .ptcInvocation, id := "p1", text := "prog" }).state.runningPtc = ["p1"] :=
