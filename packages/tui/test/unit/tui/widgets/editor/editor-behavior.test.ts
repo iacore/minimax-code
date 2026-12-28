@@ -367,6 +367,8 @@ describe('Editor behavior', () => {
       applyCompletion: (_lines) => ({ lines: ['/help '], cursorLine: 0, cursorCol: 6 }),
     });
 
+    const submitted: string[] = [];
+    editor.onSubmit = (value) => submitted.push(value);
     editor.handleInput('/');
     await vi.waitFor(() => expect(onAutocompleteView).toHaveBeenCalledOnce());
     editor.handleInput('h');
@@ -374,10 +376,37 @@ describe('Editor behavior', () => {
     expect(onAutocompleteView).toHaveBeenCalledOnce();
 
     editor.handleInput('\r');
-    expect(onAutocompleteSelect).toHaveBeenCalledWith(
-      { prefix: '/', items: [{ value: 'help', label: 'help' }] },
-      { value: 'help', label: 'help' },
+    expect(submitted).toEqual(['/h']);
+    expect(onAutocompleteSelect).not.toHaveBeenCalled();
+  });
+
+  it('submits on Enter without applying an autocomplete item that waits for more input', async () => {
+    const { editor } = createEditor();
+    const selected = vi.fn();
+    const applied = vi.fn();
+    const submitted: string[] = [];
+    editor.onAutocompleteSelect = selected;
+    editor.onSubmit = (value) => submitted.push(value);
+    editor.setAutocompleteProvider({
+      triggerCharacters: ['/'],
+      getSuggestions: async () => ({
+        prefix: '/',
+        items: [{ value: 'model', label: 'model', continueCompletion: true }],
+      }),
+      applyCompletion: applied,
+    });
+    editor.handleInput('/');
+    await vi.waitFor(() =>
+      expect(stripTerminalSequences(editor.render(80).join('\n'))).toContain('model'),
     );
+    editor.handleInput('mo');
+
+    editor.handleInput('\r');
+
+    expect(submitted).toEqual(['/mo']);
+    expect(selected).not.toHaveBeenCalled();
+    expect(applied).not.toHaveBeenCalled();
+    editor.dispose();
   });
 
   it('saves a multi-line paste to the attachments directory and inserts its @ reference', async () => {

@@ -824,7 +824,11 @@ export class Editor implements Component, Focusable {
         return;
       }
 
-      if (
+      // Enter always submits as if the menu were closed; only a distinct confirm
+      // key (a user override such as Ctrl+O) applies the selected completion.
+      if (kb.matches(data, 'tui.input.submit')) {
+        this.cancelAutocomplete();
+      } else if (
         kb.matches(data, 'tui.select.confirm') &&
         this.autocompleteSuggestions?.applyOnEnter === false
       ) {
