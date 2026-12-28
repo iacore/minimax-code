@@ -27,6 +27,7 @@ import type { TuiRunProjection } from '../../state/run-projection.js';
 import type { TuiActiveRunFlow } from '../run/active-run-flow.js';
 import type { TuiChatController } from '../chat-controller.js';
 import type { TuiFeatureFlow } from './feature-flow.js';
+import type { TuiReloadFlow } from './reload-flow.js';
 import type { FeedbackFlow } from './feedback-flow.js';
 import type { TuiSessionMutationFlow } from './session-mutation-flow.js';
 import type { TuiInteractionFlow } from '../interaction/interaction-flow.js';
@@ -142,7 +143,8 @@ export interface TuiCommandFlowOptions {
   readonly saveTuiKeybindingOverrides?: (
     overrides: Readonly<Record<string, TuiKeybindingOverride>>,
   ) => Promise<void> | void;
-  readonly reloadTui?: () => Promise<void>;
+  /** Runs `/reload`: immediate when idle, latched to the next interruption point while a Turn is live. */
+  readonly reloadFlow?: Pick<TuiReloadFlow, 'request'>;
   readonly notifyAuthContextChanged?: (
     authState: 'authenticated' | 'logged_out',
   ) => void | Promise<void>;
@@ -1329,36 +1331,11 @@ export class TuiCommandFlow {
       theme: () => this.options.showTheme?.(),
       hotkeys: () => this.showHotkeysPicker(),
       reload: async () => {
-        if (!this.options.reloadTui) {
+        if (!this.options.reloadFlow) {
           this.options.append('TUI reload is unavailable in this host.', 'warning');
           return 'retained';
         }
-        if (this.options.interactionFlow.hasPending()) {
-          this.options.setHint('Resolve the pending Agent interaction before reloading TUI.');
-          this.options.interactionFlow.showPending();
-          this.options.onChanged();
-          return 'retained';
-        }
-        if (this.options.runProjection.snapshot().queuedCount > 0) {
-          this.options.setHint('Clear the Queue before reloading TUI.');
-          this.options.onChanged();
-          return 'retained';
-        }
-        this.options.setHint('Reloading TUI configuration…');
-        this.options.onChanged();
-        try {
-          await this.options.reloadTui();
-          this.options.setHint('TUI configuration reloaded.');
-        } catch (error) {
-          this.options.append(
-            formatTuiActionFailure(error, {
-              summary: "Couldn't reload TUI configuration.",
-              nextStep: 'Resolve the reported configuration or plugin refresh error, then retry /reload.',
-            }),
-            'warning',
-          );
-        }
-        this.options.onChanged();
+        return (await this.options.reloadFlow.request()) === 'refused' ? 'retained' : undefined;
       },
       model: async ({ args }) => this.options.featureFlow.showModelPicker(args),
       advisor: async ({ args }) => this.options.featureFlow.showAdvisorPicker(args),
@@ -1768,7 +1745,9 @@ export class TuiCommandFlow {
       this.options.advisorAvailable !== false ? this.options.advisorSetting : undefined;
     if (advisor) {
       const project = (enabled: boolean | undefined) =>
-        enabled === undefined ? undefined : { enabled };
+        enabled === undefined
+          ? undefined
+          : { enabled, note: 'Applies to the next Turn; a running Turn keeps its tools.' };
       switches.push({
         id: 'advisor',
         label: 'Advisor',

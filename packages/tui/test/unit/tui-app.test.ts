@@ -3238,6 +3238,56 @@ describe("createTuiApp", () => {
     }
   });
 
+  it("latches /reload while a Turn is live and commits it at the next interruption point", async () => {
+    const runtime = createRuntime();
+    let finishTurn!: () => void;
+    vi.mocked(runtime.sendMessage).mockImplementation(async function* () {
+      yield { type: "delta", content: "Working" };
+      await new Promise<void>((resolve) => {
+        finishTurn = resolve;
+      });
+      yield { type: "done", turnId: "turn-active" };
+    });
+    vi.mocked(runtime.getActiveRun).mockImplementation(async (sessionId) => ({
+      schemaVersion: 1,
+      sessionId,
+      state: "running",
+      turnId: "turn-active",
+      actions: { steer: true },
+    }));
+    vi.mocked(runtime.steer).mockResolvedValue({ turnId: "turn-active", mode: "steered" });
+    const reloadTui = vi.fn(async () => undefined);
+    const terminal = new FakeTerminal();
+    const app = createTuiApp({
+      runtime,
+      terminal,
+      version: "0.2.0",
+      workspaceDir: "/workspace",
+      reloadTui,
+    });
+    app.start();
+    try {
+      await app.ready;
+      terminal.input?.("Long task");
+      terminal.input?.("\r");
+      await vi.waitFor(() => expect(app.controller.snapshot().status).toBe("running"));
+
+      await app.submit("/reload");
+      expect(reloadTui).not.toHaveBeenCalled();
+      expect(app.tui.render(100).join("\n")).toContain(
+        "TUI reload queued; it applies at the next interruption point.",
+      );
+
+      terminal.input?.("focus on the failing test");
+      terminal.input?.("\r");
+      await vi.waitFor(() => expect(runtime.steer).toHaveBeenCalled());
+      await vi.waitFor(() => expect(reloadTui).toHaveBeenCalledOnce());
+    } finally {
+      finishTurn?.();
+      await app.stop();
+    }
+  });
+
   it("resumes fullscreen tail following when submitting from scrolled history", async () => {
     const terminal = new FakeTerminal();
     terminal.rows = 6;

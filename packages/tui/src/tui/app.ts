@@ -36,6 +36,7 @@ import { TuiActiveRunFlow } from './controller/run/active-run-flow.js';
 import { TuiRuntimeStateCoordinator } from './controller/runtime/runtime-state-coordinator.js';
 import { TuiInteractionFlow } from './controller/interaction/interaction-flow.js';
 import { TuiFeatureFlow } from './controller/product/feature-flow.js';
+import { TuiReloadFlow } from './controller/product/reload-flow.js';
 import { TuiRuntimeEventFlow } from './controller/runtime/runtime-event-flow.js';
 import { TuiQueueFlow } from './controller/run/queue-flow.js';
 import {
@@ -214,10 +215,14 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     if (started) tui.requestRender();
   });
   let commitQuiescentModelSwitch = (): void => undefined;
+  let commitQuiescentReload = (): void => undefined;
   const updateChromeAndRequestRender = (): void => {
     updateChrome(controller.snapshot());
     if (started && !stopped) tui.requestRender();
-    if (!hasLiveRun()) commitQuiescentModelSwitch();
+    if (!hasLiveRun()) {
+      commitQuiescentModelSwitch();
+      commitQuiescentReload();
+    }
   };
   const runProjection = new TuiRunProjection();
   const { latestRuntimeTurnId, liveRunId } = createTuiRunIdentity(controller, runProjection);
@@ -435,6 +440,19 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     ...(options.modelCycle ? { modelCycle: options.modelCycle } : {}),
   });
   commitQuiescentModelSwitch = () => featureFlow.commitLatchedModelSelection();
+  const reloadFlow = new TuiReloadFlow({
+    reloadTui: options.reloadTui,
+    refreshSkills: () => featureFlow.refreshSkillCommands(),
+    hasLiveRun,
+    hasPendingInteraction: () => interactionFlow.hasPending(),
+    showPendingInteraction: () => interactionFlow.showPending(),
+    queuedCount: () => runProjection.snapshot().queuedCount,
+    isStopped: () => stopped,
+    append: appendLocalCell,
+    setHint: (message) => chromeFlow?.setHint(message),
+    onChanged: updateChromeAndRequestRender,
+  });
+  commitQuiescentReload = () => reloadFlow.commitIfPending();
   const businessEventTracker = createTuiBusinessEventTracker({
     telemetry: options.businessTelemetry,
     controller,
@@ -501,7 +519,10 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     refreshQueue: (sessionId) => queueFlow.refresh(sessionId),
     keybindings: options.keybindings,
     isStopped: () => stopped,
-    onInterruptionPoint: () => featureFlow.commitLatchedModelSelection(),
+    onInterruptionPoint: () => {
+      featureFlow.commitLatchedModelSelection();
+      reloadFlow.commitIfPending();
+    },
   });
   // Turns whose prompt was already returned to the composer by the abort
   // restore; keys are runtime turn ids, unique for the app's lifetime.
@@ -531,6 +552,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     onTurnInterrupted: ({ turnId, sessionId }) => {
       interruptedTurnKeys.add(`${sessionId ?? controller.snapshot().session?.sessionId ?? ''}:${turnId}`);
       featureFlow.commitLatchedModelSelection();
+      reloadFlow.commitIfPending();
     },
     onLiveTurnAborted: ({ turnId }) => {
       // Return the aborted prompt to the composer only when the turn produced
@@ -889,7 +911,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     keybindings: options.keybindings,
     getTuiKeybindingOverrides: options.getTuiKeybindingOverrides,
     saveTuiKeybindingOverrides: options.saveTuiKeybindingOverrides,
-    reloadTui: options.reloadTui,
+    reloadFlow,
     queueEnabled: productFeatures.queue,
     advisorAvailable: productFeatures.advisor,
     liveRunId,

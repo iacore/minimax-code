@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { TuiCommandFlow } from "../../../../../src/tui/controller/product/command-flow.js";
+import { TuiReloadFlow } from "../../../../../src/tui/controller/product/reload-flow.js";
 import {
   MINIMAX_CODE_TUI_LOGIN_REQUIRED_MESSAGE,
   TuiLoginRequiredError,
@@ -36,12 +37,14 @@ function createReadinessCommandFlow(options: {
   };
   persistTuiMode?: (mode: "regular" | "fullscreen") => void;
   reloadTui?: () => Promise<void>;
+  reloadFlow?: Pick<TuiReloadFlow, "request">;
   append?: (text: string, kind?: "info" | "warning" | "error") => void;
   controller?: unknown;
   refreshAutocomplete?: () => void;
   queuedCount?: number;
   liveRunId?: () => string | undefined;
 }) {
+  const interactionHasPending = vi.fn(() => false);
   return new TuiCommandFlow({
     workspaceDir: "/workspace",
     controller: {
@@ -68,7 +71,8 @@ function createReadinessCommandFlow(options: {
     updateFlow: {} as never,
     interactionFlow: {
       handleCommand: vi.fn(async () => false),
-      hasPending: vi.fn(() => false),
+      hasPending: interactionHasPending,
+      showPending: vi.fn(),
     } as never,
     sessionFlow: {} as never,
     queueFlow: {} as never,
@@ -83,7 +87,20 @@ function createReadinessCommandFlow(options: {
     ...(options.showTasks ? { showTasks: options.showTasks } : {}),
     persistTuiMode: options.persistTuiMode,
     showStatusLine: options.showStatusLine,
-    reloadTui: options.reloadTui,
+    reloadFlow:
+      options.reloadFlow ??
+      (options.reloadTui
+        ? new TuiReloadFlow({
+            reloadTui: options.reloadTui,
+            hasLiveRun: () => Boolean((options.liveRunId ?? (() => undefined))()),
+            hasPendingInteraction: interactionHasPending,
+            showPendingInteraction: vi.fn(),
+            queuedCount: () => options.queuedCount ?? 0,
+            append: options.append ?? vi.fn(),
+            setHint: options.setHint ?? vi.fn(),
+            onChanged: vi.fn(),
+          })
+        : undefined),
     queueEnabled: true,
     liveRunId: options.liveRunId ?? (() => undefined),
     runtimeStopping: () => false,
@@ -461,7 +478,7 @@ describe("TuiCommandFlow", () => {
     expect(surface.close).toHaveBeenCalledWith(picker);
   });
 
-  it("reloads TUI configuration only while the product is idle", async () => {
+  it("reloads TUI configuration immediately while the product is idle", async () => {
     const reloadTui = vi.fn(async () => undefined);
     const setHint = vi.fn();
     const flow = createReadinessCommandFlow({
@@ -487,6 +504,44 @@ describe("TuiCommandFlow", () => {
     expect(append).toHaveBeenCalledWith(expect.stringContaining(message), 'warning');
     expect(append).toHaveBeenCalledWith(expect.stringContaining('configuration or plugin refresh error'), 'warning');
     expect(JSON.stringify(append.mock.calls)).not.toContain('Fix keybindings.json');
+  });
+
+  it("latches /reload while a Turn is live and commits it at the next interruption point", async () => {
+    const reloadTui = vi.fn(async () => undefined);
+    const refreshSkills = vi.fn(async () => undefined);
+    const setHint = vi.fn();
+    const reloadFlow = new TuiReloadFlow({
+      reloadTui,
+      refreshSkills,
+      hasLiveRun: () => true,
+      hasPendingInteraction: () => false,
+      showPendingInteraction: vi.fn(),
+      queuedCount: () => 0,
+      append: vi.fn(),
+      setHint,
+      onChanged: vi.fn(),
+    });
+    const flow = createReadinessCommandFlow({
+      whenReady: vi.fn(async () => undefined),
+      reloadFlow,
+      setHint,
+    });
+
+    await expect(flow.submit("/reload")).resolves.toBe("consumed");
+
+    expect(reloadTui).not.toHaveBeenCalled();
+    expect(reloadFlow.pending()).toBe(true);
+    expect(setHint).toHaveBeenCalledWith(
+      "TUI reload queued; it applies at the next interruption point.",
+    );
+
+    reloadFlow.commitIfPending();
+    await vi.waitFor(() => expect(reloadTui).toHaveBeenCalledOnce());
+    expect(refreshSkills).toHaveBeenCalledOnce();
+    expect(reloadFlow.pending()).toBe(false);
+    await vi.waitFor(() =>
+      expect(setHint).toHaveBeenLastCalledWith("TUI configuration reloaded."),
+    );
   });
 
   it("retains /reload while queued work is present", async () => {

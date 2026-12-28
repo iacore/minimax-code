@@ -425,10 +425,8 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
   },
   {
     name: 'reload',
-    description: 'Reload TUI configuration and Plugins',
+    description: 'Reload TUI configuration, Plugins, MCP, hooks, and Skills',
     category: 'Application',
-    runAvailability: 'idle',
-    unavailableReason: 'Stop the active Turn before reloading TUI configuration.',
   },
   {
     ...TUI_COMMAND_DESCRIPTORS.model,

@@ -306,6 +306,7 @@
       "packages/tui/test/unit/tui/controller/product/empty-prompt-continue.test.ts",
       "packages/tui/test/unit/tui/controller/product/feature-flow.test.ts",
       "packages/tui/test/unit/tui/controller/product/model-state.test.ts",
+      "packages/tui/test/unit/tui/controller/product/reload-flow.test.ts",
       "packages/tui/test/unit/tui/controller/projection/turn-output-rate.test.ts",
       "packages/tui/test/unit/tui/controller/projection/visible-presentation.test.ts",
       "packages/tui/test/unit/tui/controller/run/turn-submission-retainer.test.ts",
