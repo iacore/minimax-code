@@ -1,0 +1,103 @@
+// Run Bun-test files with per-file dependency caching. Each test file's
+// dependency set is generated programmatically from its import graph
+// (scripts/lib/test-deps.mjs), plus any globs the test declares as
+// `export const testDeps = [...]` for files it reads at runtime. A test
+// whose dependencies are unchanged since its last pass is skipped; the rest
+// are handed to `bun test --parallel`, which schedules them across cores.
+//
+// usage: bun scripts/run-bun-tests.civet [--all] <test files...>
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import {
+  buildImportGraph,
+  collectRepoFiles,
+  dependencyClosure,
+  dependencyDigest,
+  expandGlob,
+} from './lib/test-deps.mjs'
+
+interface CacheEntry
+  digest: string
+  at: number
+
+interface Cache
+  schemaVersion: number
+  bun: string
+  files: Record<string, CacheEntry>
+
+const root = path.resolve(import.meta.dir, '..')
+const cacheFile = path.join(root, '.cache', 'verify', 'bun-test-cache.json')
+const configFiles = ['package.json', 'bunfig.toml', 'tsconfig.json']
+
+const args = Bun.argv.slice(2)
+const runAll = args.includes('--all')
+const testFiles = args.filter((arg) => !arg.startsWith('--'))
+if (testFiles.length === 0) {
+  console.error('usage: bun scripts/run-bun-tests.civet [--all] <test files...>')
+  process.exit(2)
+}
+
+const files = collectRepoFiles(root)
+const graph = buildImportGraph(root, files)
+
+function parseDeclaredDeps(text: string): string[] {
+  const out: string[] = []
+  const match = /export\s+const\s+testDeps\s*=\s*\[([^\]]*)\]/u.exec(text)
+  if (!match) return out
+  for (const found of match[1].matchAll(/["']([^"']+)["']/gu)) out.push(found[1])
+  return out
+}
+
+function loadCache(): Cache {
+  try {
+    const parsed = JSON.parse(readFileSync(cacheFile, 'utf8'))
+    if (parsed?.schemaVersion === 1 && parsed?.bun === Bun.version && parsed.files) {
+      return parsed as Cache
+    }
+  } catch {}
+  return { schemaVersion: 1, bun: Bun.version, files: {} }
+}
+
+function depsOf(testFile: string): Set<string> {
+  const deps = dependencyClosure(graph, testFile)
+  for (const config of configFiles) deps.add(config)
+  let text = ''
+  try {
+    text = readFileSync(path.join(root, testFile), 'utf8')
+  } catch {}
+  for (const pattern of parseDeclaredDeps(text)) {
+    for (const file of expandGlob(pattern, files)) deps.add(file)
+  }
+  return deps
+}
+
+const cache = loadCache()
+const stale: string[] = []
+const digests = new Map<string, string>()
+for (const testFile of testFiles) {
+  const digest = dependencyDigest(root, depsOf(testFile))
+  digests.set(testFile, digest)
+  if (runAll || cache.files[testFile]?.digest !== digest) stale.push(testFile)
+}
+
+if (stale.length === 0) {
+  console.log(`bun test: ${testFiles.length} test file(s) up to date`)
+  process.exit(0)
+}
+
+const child = Bun.spawn(
+  ['bun', 'test', '--parallel', '--timeout', '30000', ...stale],
+  { cwd: root, stdin: 'inherit', stdout: 'inherit', stderr: 'inherit' },
+)
+const code = await child.exited
+if (code === 0) {
+  const at = Date.now()
+  for (const testFile of stale) {
+    cache.files[testFile] = { digest: digests.get(testFile)!, at }
+  }
+  cache.bun = Bun.version
+  mkdirSync(path.dirname(cacheFile), { recursive: true })
+  writeFileSync(cacheFile, JSON.stringify(cache, null, 2) + '\n')
+  console.log(`bun test: ${stale.length} ran, ${testFiles.length - stale.length} cached`)
+}
+process.exit(code)

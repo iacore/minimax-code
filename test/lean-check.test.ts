@@ -12,6 +12,9 @@ import path from 'node:path';
 const root = path.resolve(import.meta.dir, '..');
 const leanBin = process.env.MCODE_LEAN_BIN ?? 'lean';
 
+/** Runtime-read inputs: scripts/run-bun-tests.civet adds these to the test's dependency set. */
+export const testDeps = ['packages/**/*.lean'];
+
 function collectLeanFiles(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir)) {
