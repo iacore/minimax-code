@@ -2,9 +2,9 @@
  * `ask_user` 工具开关与提问策略。默认开启，调用方可传入宿主默认值；
  * 用户通过 `config.yaml` 中的 `askUser.*` 显式覆盖。
  *
- * 三个策略设置互相独立（AskUser 二期同步/异步方案）：
- * - `defaultPolicy`：不在 Goal / Plan 中时生效，也是 Goal / Plan 选 `follow` 时的取值；
- * - `goalPolicy` / `planPolicy`：只在对应场景生效，默认分别为 `skip`、`block`。
+ * 两个策略设置互相独立（AskUser 二期同步/异步方案）：
+ * - `defaultPolicy`：不在 Plan 中时生效，也是 Plan 选 `follow` 时的取值；
+ * - `planPolicy`：只在计划模式生效，默认 `block`。
  *   `follow`（跟随默认）不再是任何场景的默认值，但仍是合法取值。
  */
 export interface AskUserConfig {
@@ -12,8 +12,6 @@ export interface AskUserConfig {
   enabled: boolean;
   /** 默认提问策略：`auto` 按模型传的 `async`，`block` 一律同步，`skip` 一律异步。 */
   defaultPolicy: AskUserPolicy;
-  /** Goal 期间的提问策略；`follow` 取 `defaultPolicy`。 */
-  goalPolicy: AskUserContextPolicy;
   /** Plan 期间的提问策略；`follow` 取 `defaultPolicy`。 */
   planPolicy: AskUserContextPolicy;
 }
@@ -21,14 +19,11 @@ export interface AskUserConfig {
 /** 生效策略。`block` = 全部阻塞，`skip` = 全部跳过，`auto` = 由模型的 `async` 决定。 */
 export type AskUserPolicy = 'auto' | 'block' | 'skip';
 
-/** Goal / Plan 设置项的取值，比生效策略多一个 `follow`（跟随默认）。 */
+/** Plan 设置项的取值，比生效策略多一个 `follow`（跟随默认）。 */
 export type AskUserContextPolicy = 'follow' | AskUserPolicy;
 
-/**
- * ask_user 调用所处的场景。Goal 与 Plan 按产品约定互斥，调用方只传一个；
- * 两者都不在时为 `ordinary`。
- */
-export type AskUserPolicyContext = 'ordinary' | 'goal' | 'plan';
+/** ask_user 调用所处的场景。 */
+export type AskUserPolicyContext = 'ordinary' | 'plan';
 
 /** 一次 ask_user 调用实际执行的模式：`sync` 在工具内等回答，`async` 立即返回。 */
 export type AskUserResponseMode = 'sync' | 'async';
@@ -36,10 +31,6 @@ export type AskUserResponseMode = 'sync' | 'async';
 export const ASK_USER_CONFIG_DEFAULTS: AskUserConfig = {
   enabled: true,
   defaultPolicy: 'auto',
-  // Goal 是无人值守的自主执行，同步提问会让整个 Goal 停下等用户回来，所以目标模式默认不等回答：
-  // 问题留在对话里，Agent 按推荐项继续，答案之后作为新消息送达。需要等待的用户可在设置页把
-  // 目标模式改为「阻塞」或「自动」；已在 config.yaml 写了 `goalPolicy` 的保持原值。
-  goalPolicy: 'skip',
   // 计划模式下的提问是在和用户讨论、锁定方案，下一步依赖回答，所以默认等回答；
   // 不想等的用户可在设置页把计划模式改为「跳过」或「自动」。
   planPolicy: 'block',
@@ -61,14 +52,13 @@ export function parseAskUserConfig(
   return {
     enabled: typeof obj.enabled === 'boolean' ? obj.enabled : defaults.enabled,
     defaultPolicy: readPolicy(obj, 'defaultPolicy', isAskUserPolicy, defaults.defaultPolicy),
-    goalPolicy: readPolicy(obj, 'goalPolicy', isAskUserContextPolicy, defaults.goalPolicy),
     planPolicy: readPolicy(obj, 'planPolicy', isAskUserContextPolicy, defaults.planPolicy),
   };
 }
 
 function readPolicy<T extends string>(
   obj: Record<string, unknown>,
-  key: 'defaultPolicy' | 'goalPolicy' | 'planPolicy',
+  key: 'defaultPolicy' | 'planPolicy',
   isValid: (value: unknown) => value is T,
   fallback: T,
 ): T {
@@ -105,8 +95,8 @@ export function isAskUserContextPolicy(value: unknown): value is AskUserContextP
 }
 
 /**
- * 按场景取生效策略：plan 取 `planPolicy`，goal 取 `goalPolicy`；选 `follow`
- * 或场景为 ordinary 时取 `defaultPolicy`。
+ * 按场景取生效策略：plan 取 `planPolicy`；选 `follow` 或场景为 ordinary 时取
+ * `defaultPolicy`。
  *
  * 入参可能来自未经 `parseAskUserConfig` 归一化的对象（例如宿主直接透传的
  * raw 配置），所以这里对非法值再兜底一次：场景值非法按 `follow` 处理，
@@ -116,8 +106,7 @@ export function resolveEffectiveAskUserPolicy(
   config: AskUserConfig,
   context: AskUserPolicyContext,
 ): AskUserPolicy {
-  const contextual =
-    context === 'plan' ? config.planPolicy : context === 'goal' ? config.goalPolicy : 'follow';
+  const contextual = context === 'plan' ? config.planPolicy : 'follow';
   if (isAskUserPolicy(contextual)) return contextual;
   return isAskUserPolicy(config.defaultPolicy)
     ? config.defaultPolicy
@@ -139,15 +128,11 @@ export function resolveAskUserResponseMode(
 }
 
 /**
- * Turn 开始（SR）和工具调用（问卷）两处都用这一个函数把 Plan / Goal 事实归成
- * 场景，避免两处优先级不一致。Goal 与 Plan 按产品约定互斥；万一同时为真，
- * 以 Plan 为准，因为 Plan 期间的 ask_user 本来就只服务于计划讨论。
+ * Turn 开始（SR）和工具调用（问卷）两处都用这一个函数把 Plan 事实归成场景，
+ * 避免两处优先级不一致。
  */
 export function resolveAskUserPolicyContext(input: {
   readonly planActive: boolean;
-  readonly goalActive: boolean;
 }): AskUserPolicyContext {
-  if (input.planActive) return 'plan';
-  if (input.goalActive) return 'goal';
-  return 'ordinary';
+  return input.planActive ? 'plan' : 'ordinary';
 }

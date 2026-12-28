@@ -8,7 +8,6 @@
     "packages/agent-modules/context-manager",
     "packages/agent-modules/conversation-contract",
     "packages/agent-modules/cron",
-    "packages/agent-modules/goal",
     "packages/agent-modules/mcp",
     "packages/agent-modules/permission",
     "packages/agent-modules/plugin-hooks",

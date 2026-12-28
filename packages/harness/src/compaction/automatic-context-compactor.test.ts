@@ -6,7 +6,8 @@ import {
   type Model,
 } from '@earendil-works/pi-ai';
 import { resolveCompactionTokenBudget } from '@mavis/context-manager';
-import { wrapInternalContext } from '@mavis/goal';
+const wrapInternalContext = (source: string, body: string): string =>
+  `<archon_internal_context source="${source}">\n${body}\n</archon_internal_context>`;
 import type { PromptReadSnapshot } from '@mavis/agent-runtime';
 import { describe, expect, it, vi } from 'vitest';
 

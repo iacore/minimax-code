@@ -56,13 +56,6 @@ interface UserStopAbortResult {
 export interface UserStopCascadeDependencies {
   readonly host: BackgroundTaskHost;
   /**
-   * Pause the Session's active Thread Goal. Runs from `accept`, i.e. only once the
-   * stop is known to be accepted, and always BEFORE tasks are stopped: a task
-   * reaching terminal wakes the Session queue, and an unpaused Goal would sail
-   * through its "background work" gate and start a fresh Turn immediately.
-   */
-  readonly pauseActiveGoal?: (sessionId: string) => Promise<void>;
-  /**
    * Reads the user-stop switches from config.yaml. Called once per stop, in
    * `begin`. Defaults to `readConversationStopConfig`: the file at
    * `getConfigPath()`, read afresh and never cached. Tests inject their own so a
@@ -175,9 +168,8 @@ async function settleScope(
  * duplicated stop can never pin the Session's deliveries as `busy`.
  *
  * A handle without a window belongs to a stop whose switches are both off: it
- * cascades nothing, and its only side effect is the Goal pause in `accept`. One
- * handle type for both keeps `accept` / `cancel` (idempotent, never after a
- * rejected stop) identical for every stop.
+ * cascades nothing. One handle type for both keeps `accept` / `cancel`
+ * (idempotent, never after a rejected stop) identical for every stop.
  */
 function createCascadeHandle(
   deps: UserStopCascadeDependencies,
@@ -210,7 +202,7 @@ function createCascadeHandle(
   return {
     accept: (how) => {
       if (cancelled) {
-        // The stop was rejected or failed; it must not change the Goal.
+        // The stop was rejected or failed; it must not change anything.
         log('user_stop_cascade_accept_after_cancel', { sessionId, how });
         return Promise.resolve();
       }
@@ -219,10 +211,7 @@ function createCascadeHandle(
         return acceptance;
       }
       log('user_stop_cascade_accepted', { sessionId, how });
-      // `pauseGoal` swallows and logs its own failure, so this never rejects.
-      acceptance = (async () => {
-        if ((await scope) === 'root') await pauseGoal(deps, sessionId);
-      })();
+      acceptance = scope.then(() => undefined);
       return acceptance;
     },
     markBoundary: (source) => {
@@ -365,17 +354,6 @@ async function completeScopedCascade(input: {
     return;
   }
   await completeCascade(input);
-}
-
-async function pauseGoal(deps: UserStopCascadeDependencies, sessionId: string): Promise<void> {
-  if (!deps.pauseActiveGoal) return;
-  try {
-    await deps.pauseActiveGoal(sessionId);
-    log('user_stop_cascade_goal_paused', { sessionId });
-  } catch (error) {
-    // The Turn abort is authoritative; Goal pause stays a best-effort side effect.
-    log('user_stop_cascade_goal_pause_failed', { sessionId, error: errorMessage(error) });
-  }
 }
 
 async function completeCascade(input: {

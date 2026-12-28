@@ -236,7 +236,6 @@ async function freezeCapturedCapabilities(
   const inventoryToolNames = [
     ...ready.sources.nativeTools,
     ...ready.sources.mcpEntries.map(({ tool }) => tool),
-    ...ready.sources.threadGoalTools,
     ...(ready.desktopCapabilities?.runtimeTools ?? []),
   ].map((tool) => tool.def.name);
   return freezeSelectorCapabilities(
@@ -914,7 +913,6 @@ function frozenToolNames(
     ...filtered.mcpEntries
       .map(({ tool }) => tool.def.name)
       .filter((name) => all || !isAgentSelectorMcpToolName(name)),
-    ...filtered.threadGoalTools.map((tool) => tool.def.name),
     ...(all ? (filtered.desktopCapabilities?.runtimeTools.map((tool) => tool.def.name) ?? []) : []),
   ]);
   if (!all) return admitted;

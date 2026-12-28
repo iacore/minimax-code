@@ -61,13 +61,6 @@ import type {
   GlobalEventInput,
 } from "@mavis/shared/global-events";
 import { isOrdinaryQuestionnaireResponseOrigin } from "@mavis/shared/questionnaire";
-import { createGoalBudgetSummaryExtension } from "./application/agent/goal-budget-summary-reminder.js";
-import { createGoalFinalReply } from "./application/agent/goal-final-reply.js";
-import {
-  combineLocalTurnToolPolicyGuards,
-  createGoalBudgetToolPolicyGuard,
-} from "./application/agent/goal-budget-tool-policy.js";
-import { createGoalVerificationTranscriptReader } from "./application/agent/goal-verification-transcript.js";
 import { createRuntimeSourceReferenceExtension } from "./application/agent/source-reference-extension.js";
 import {
   createQueryCollapseKeyResolver,
@@ -83,8 +76,6 @@ import {
   createRuntimePluginHookAuthNotifier,
   createRuntimePluginHookConfig,
   createAgentSessionPorts,
-  createGoalEvaluatorVerifier,
-  createGoalSubagentVerifierRuntime,
   createRuntimeAgentApplication,
   createRuntimeBrowserUseComposition,
   createRuntimePluginSessionLifecycle,
@@ -95,7 +86,6 @@ import {
   ModelProviderApplication,
   ownsElectronRuntimeCapabilities,
   type ForkWorktreePort,
-  type GoalSubagentVerifierRuntime,
   type RuntimeApplications,
   type RuntimeSkillApplication,
 } from "./application/index.js";
@@ -247,7 +237,6 @@ import {
   combineAgentEventObservers,
   composeTurnAdmissionPolicies,
   composeTurnSubmissionPreparations,
-  createGoalTurnSubmissionPreparation,
   createLocalAgentHost,
   createSessionLLMRetryEventObserver,
   contextResetSessions,
@@ -764,7 +753,6 @@ export async function createRuntimeServices(
       sessionSystem,
       owners,
       application,
-      goalPort: options.compatibility.sessionV2.goals,
       nowMs,
     }),
     plugin: owners.plugin.plugin,
@@ -923,14 +911,6 @@ async function initializeRuntimeServiceOwners(
       modes: input.sessionSystem.sessions.interactionMode,
       lifecycleFence: plan.lifecycleFence,
     });
-    const subagentVerification = createGoalSubagentVerifierRuntime({
-      createExecution: (registry) =>
-        input.options.compatibility.sessionV2.goals.createSubagentExecution?.(
-          registry,
-        ),
-      config: input.product.preparation.configBuilder.config,
-      nowMs: input.nowMs,
-    });
     turnSystem = await initializeRuntimeTurnSystem(input, {
       pluginHooks: pluginHooks.harness,
       plan,
@@ -945,8 +925,6 @@ async function initializeRuntimeServiceOwners(
         return resumeSessionDeletion(sessionId);
       },
       disposeMcpSession: (sessionId) => mcpRuntime.disposeSession(sessionId),
-      goalVerifierExtension: subagentVerification.extension,
-      goalVerifierOutputTokenCap: subagentVerification.outputTokenCap,
     });
     const sessionApplications = await initializeSessionApplications(
       input,
@@ -962,33 +940,10 @@ async function initializeRuntimeServiceOwners(
           sessionApplications.sessionApplications.session.lifecycle,
         )
       : undefined;
-    input.options.compatibility.sessionV2.goals.bindAutomationOwnerConflictReader?.(
-      (sessionId) =>
-        cron ? hasActiveCronSessionOwner(cron.service, sessionId) : false,
-    );
     resumeSessionDeletion = (sessionId) =>
       sessionApplications.applications.session.lifecycle.deleteSessionById(
         sessionId,
       );
-    const evaluatorVerifier = createGoalEvaluatorVerifier({
-      tuiProductPolicy: input.options.runtimeOwnerKind === "tui",
-      sessions: input.sessionSystem.sessions.execution,
-      agents: input.product.agents,
-      preparation: input.preparation,
-      config: input.product.preparation.configBuilder.config,
-      nowMs: input.nowMs,
-    });
-    input.options.compatibility.sessionV2.goals.bindVerifier?.(
-      {
-        dispatch: (attempt, signal) =>
-          attempt.backend === "subagent"
-            ? subagentVerification.verifier.dispatch(attempt, signal)
-            : evaluatorVerifier.dispatch(attempt, signal),
-      },
-      createGoalVerificationTranscriptReader(
-        input.sessionSystem.canonicalHistory,
-      ),
-    );
     return {
       plan,
       turnSystem,
@@ -1039,8 +994,6 @@ async function initializePromptBoundRuntimeServiceOwners(
     const queryCollapseKeys = createQueryCollapseKeyResolver({
       state: input.sessionSystem.queryCollapse.state,
       messages: input.sessionSystem.messages.repository,
-      getGoalBySession:
-        input.options.compatibility.sessionV2.goals.getBySession,
     });
     const messageDelivery = createRuntimeMessageDelivery(
       input.sessionSystem,
@@ -1052,10 +1005,6 @@ async function initializePromptBoundRuntimeServiceOwners(
       publish: input.writeGlobalEvent,
       terminalMemory: input.product.terminalMemory,
       captureAfterTurn: async () => undefined,
-      goals: {
-        goalIdForTurn: () => undefined,
-        takeDetachedTurn: () => false,
-      },
       terminals: [input.bunnyTurnSilence],
     });
     const owners = await initializeRuntimeServiceOwners({
@@ -1108,9 +1057,6 @@ interface RuntimeTurnSystemInitializationDeps {
   readonly normalExtensions: readonly AgentExtension[];
   readonly resumeSessionDeletion: (sessionId: string) => Promise<void>;
   readonly disposeMcpSession: (sessionId: string) => Promise<void>;
-  readonly goalVerifierExtension: GoalSubagentVerifierRuntime["extension"];
-  /** Host-clamped attempt cap the verifier child's provider requests must obey. */
-  readonly goalVerifierOutputTokenCap: GoalSubagentVerifierRuntime["outputTokenCap"];
 }
 
 function withCoordinatorCapabilities(
@@ -1197,8 +1143,6 @@ async function initializeRuntimeTurnSystem(
     planEntryEnabled,
     normalExtensions,
     resumeSessionDeletion,
-    goalVerifierExtension,
-    goalVerifierOutputTokenCap,
   } = dependencies;
   const llmRetryObserver = createSessionLLMRetryEventObserver(
     input.writeGlobalEvent,
@@ -1257,7 +1201,6 @@ async function initializeRuntimeTurnSystem(
     receiverIsCoordinator: (sessionId) =>
       sessionIsCoordinator(input.sessionSystem, sessionId),
     createHost: async (capabilities) => {
-      const goalFinalReply = createGoalFinalReply();
       const consumeSteering = createConsumedSteeringHandler(
         input.messageDelivery,
         input.sessionSystem,
@@ -1291,12 +1234,7 @@ async function initializeRuntimeTurnSystem(
           input.bunnyTurnTiming?.steeringConsumed?.(steer);
           await consumeSteering(steer);
         },
-        toolPolicyGuard: combineLocalTurnToolPolicyGuards(
-          goalFinalReply.toolPolicyGuard,
-          plan.toolGuard,
-          createGoalBudgetToolPolicyGuard(),
-        ),
-        outputTokenCap: goalVerifierOutputTokenCap,
+        toolPolicyGuard: plan.toolGuard,
         resolveLlmRetry: () => ({
           observer: llmRetryObserver,
           ...(recoverPartialStream ? { recoverPartialStream: true } : {}),
@@ -1312,9 +1250,6 @@ async function initializeRuntimeTurnSystem(
                 ),
               ]),
           plan.extension,
-          goalVerifierExtension,
-          createGoalBudgetSummaryExtension(),
-          goalFinalReply.extension,
           ...normalExtensions,
         ],
         eventObserver: combineAgentEventObservers(
@@ -1370,16 +1305,6 @@ async function initializeRuntimeTurnSystem(
     ),
     submissionPreparation: composeTurnSubmissionPreparations(
       createPlanEntrySubmissionPreparation(plan),
-      createGoalTurnSubmissionPreparation({
-        prepare:
-          input.options.compatibility.sessionV2.goals.prepareTurnAdmission,
-        hasPendingPlan: (sessionId) =>
-          plan.lifecycleFence.blocks({ sessionId }),
-        hasPriorityMailboxWork: async (sessionId) =>
-          hasPriorityUserQueueItem(
-            await input.sessionSystem.queue.committed.list(sessionId),
-          ),
-      }),
     ),
     forkProjections: {
       forkPrefix: async (request) => {
@@ -1415,7 +1340,6 @@ async function initializeRuntimeTurnSystem(
       ),
     ...createRuntimeQueueSelection({
       questionnaires: input.options.compatibility.peripherals.questionnaires,
-      goals: input.options.compatibility.sessionV2.goals,
       queue: input.sessionSystem.queue.committed,
       lifecycleFence: plan.lifecycleFence,
       entryEnabled: planEntryEnabled,

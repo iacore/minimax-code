@@ -259,7 +259,6 @@ function toTuiQuestionnaireRequest(
 ): TuiQuestionnaireRequest | undefined {
   return normalizeTuiQuestionnaireRequest({
     ...request,
-    ...(request.expiresAt !== undefined ? { expiresAt: Number(request.expiresAt) } : {}),
     ...(request.createdAt !== undefined ? { createdAt: Number(request.createdAt) } : {}),
   });
 }

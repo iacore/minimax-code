@@ -2,10 +2,9 @@ const ASK_USER_POLICY_BODIES = {
   block: "User setting: every ask_user question in this context waits for the user's reply, and the async parameter is ignored. Each question pauses the task until the user responds, so ask only when you cannot proceed without the answer.",
   skip: "User setting: ask_user never waits for a reply in this context, and the async parameter is ignored. Each call returns immediately; if the user answers, the answer arrives later as a new message.",
   auto: "User setting: ask_user follows the async parameter again. Earlier ask-user-policy notes in this conversation no longer apply.",
-  'goal-skip': "User setting: in Goal mode each ask_user question waits up to 60 seconds for the user's reply, and the async parameter is ignored. If the user does not answer in time, the recommended option of each question (or its first option) is selected automatically and returned to you, marked as not confirmed by the user.",
 }
 
-const ASK_USER_POLICIES = ['block', 'skip', 'auto', 'goal-skip']
+const ASK_USER_POLICIES = ['block', 'skip', 'auto']
 
 /** Render the `<ask-user-policy>` declaration for one effective policy. */
 export function buildAskUserPolicyBlock(policy)

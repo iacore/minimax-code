@@ -34,7 +34,7 @@ export interface SessionContext {
   readonly runLocation?: SessionContextRunLocation;
   readonly appMode?: 'coding' | 'work';
   readonly toolCallMode?: 'native' | 'ptc';
-  readonly interactionMode?: 'plan' | 'goal';
+  readonly interactionMode?: 'plan';
   readonly memoryPolicy?: SessionContextMemoryPolicy;
   /** Read by Turn preparation to bind the advisor for that Turn. */
   readonly advisor?: SessionContextAdvisorSelection | null;

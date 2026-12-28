@@ -20,7 +20,6 @@ import {
   roleClass,
   searchFiles,
   SUBAGENT_TELEMETRY_EVENT,
-  ThreadGoalContractError,
   updateLocalConfigFile,
   withAgentNameConflictMigrationScope,
   type CreateConversationCompatibilityHostOptions,
@@ -32,10 +31,7 @@ import {
   type LocalRuntimeProductHostOptions as V1LocalRuntimeProductHostOptions,
 } from "@mavis/local-runtime";
 import type { AgentReferenceResolver } from "@mavis/shared";
-import type {
-  GlobalEventInput,
-  GlobalThreadGoal,
-} from "@mavis/shared/global-events";
+import type { GlobalEventInput } from "@mavis/shared/global-events";
 import type {
   InitializeMcpServiceOptions,
   McpRuntimeCapability,
@@ -658,7 +654,6 @@ export function createV1RuntimeCompatibility(
         backgroundTasks: buildBackgroundTaskCompatibility(api, notifications),
         conversation: {
           bind: async (service) => {
-            await api.recoverThreadGoalKickoffs(service);
             conversation.bind(service);
           },
           fail: (error) => conversation.fail(error),
@@ -752,7 +747,6 @@ export async function cleanupFailedV1Startup(
 }
 
 type PeripheralCapabilityKey =
-  | "goals"
   | "questionnaires"
   | "workspace"
   | "permissions"
@@ -790,9 +784,6 @@ function createPeripheralApplication(
     host.apiHost.questionnaireServiceDeps(),
   );
   return {
-    goals: createThreadGoalApplication(host.apiHost.threadGoal, (sessionId) =>
-      host.apiHost.isReadOnlyLegacySession(sessionId),
-    ),
     questionnaires: {
       getPending: async (input) =>
         (await questionnaires.getPending(input))?.request ?? undefined,
@@ -907,176 +898,6 @@ function createPeripheralApplication(
       },
     },
   };
-}
-
-type ThreadGoalIntegration = CreatedLocalRuntimeHost["apiHost"]["threadGoal"];
-type ThreadGoalState = NonNullable<
-  Awaited<ReturnType<ThreadGoalIntegration["store"]["getBySession"]>>
->;
-type GoalApplication = NonNullable<LocalRuntimeApplication["goals"]>;
-type GoalApplicationPatch = Parameters<GoalApplication["patch"]>[1];
-
-/** Process-local facade over the authoritative v1 Thread Goal integration. */
-function createThreadGoalApplication(
-  integration: ThreadGoalIntegration,
-  isReadOnlyLegacySession: (sessionId: string) => Promise<boolean>,
-): GoalApplication {
-  const requireEnabled = () => {
-    if (!integration.isEnabled()) throw new Error("Thread Goal is disabled.");
-  };
-  const assertMutable = async (sessionId: string) => {
-    if (await isReadOnlyLegacySession(sessionId)) {
-      throw new Error(
-        "Legacy opencode sessions are read-only in clean local-runtime mode.",
-      );
-    }
-  };
-  return {
-    isEnabled: () => integration.isEnabled(),
-    get: async (sessionId) => {
-      requireEnabled();
-      const state = await integration.getGoalForResponse(
-        requireGoalSessionId(sessionId),
-      );
-      return state ? toGlobalThreadGoal(state) : undefined;
-    },
-    create: async ({
-      sessionId,
-      objective: rawObjective,
-      tokenBudget,
-      kickoffAttachments,
-    }) => {
-      requireEnabled();
-      const normalizedSessionId = requireGoalSessionId(sessionId);
-      await assertMutable(normalizedSessionId);
-      const objective = requireGoalObjective(rawObjective);
-      const input = {
-        sessionId: normalizedSessionId,
-        objective,
-        ...(tokenBudget !== undefined ? { tokenBudget } : {}),
-        ...(kickoffAttachments?.length ? { kickoffAttachments } : {}),
-      };
-      const created = kickoffAttachments?.length
-        ? await integration.createGoal(input, { requireKickoffAdmission: true })
-        : await integration.createGoal(input);
-      return toGlobalThreadGoal(created);
-    },
-    patch: async (sessionId, patch) => {
-      requireEnabled();
-      const normalizedSessionId = requireGoalSessionId(sessionId);
-      await assertMutable(normalizedSessionId);
-      // Same intent split as the HTTP route: a bare `paused` is the user
-      // leaving the Goal and must take the atomic lifecycle transition, not
-      // the generic field patch.
-      const updated = isBareUserPause(patch)
-        ? await integration.pauseGoalByUser(normalizedSessionId)
-        : await integration.patchGoal(
-            normalizedSessionId,
-            normalizeProcessLocalGoalPatch(patch),
-          );
-      if (!updated) throw goalNotFound(normalizedSessionId);
-      return toGlobalThreadGoal(updated);
-    },
-    clear: async (sessionId) => {
-      requireEnabled();
-      const normalizedSessionId = requireGoalSessionId(sessionId);
-      await assertMutable(normalizedSessionId);
-      if (!(await integration.deleteGoal(normalizedSessionId))) {
-        throw goalNotFound(normalizedSessionId);
-      }
-      return true;
-    },
-  };
-}
-
-function goalNotFound(sessionId: string): ThreadGoalContractError {
-  return new ThreadGoalContractError(
-    404,
-    `Goal not found for session: ${sessionId}`,
-    "GOAL_NOT_FOUND",
-  );
-}
-
-function normalizeGoalObjectivePatch(
-  objective: string | undefined,
-): string | undefined {
-  return objective === undefined ? undefined : requireGoalObjective(objective);
-}
-
-/**
- * A bare `status: 'paused'` carries the user's intent to leave the Goal.
- * Anything paired with an objective or budget edit stays a field patch.
- */
-function isBareUserPause(patch: GoalApplicationPatch): boolean {
-  return (
-    patch.status === "paused" &&
-    patch.objective === undefined &&
-    patch.tokenBudget === undefined
-  );
-}
-
-function normalizeProcessLocalGoalPatch(
-  patch: GoalApplicationPatch,
-): Parameters<ThreadGoalIntegration["patchGoal"]>[1] {
-  const objective = normalizeGoalObjectivePatch(patch.objective);
-  if (
-    patch.status === undefined &&
-    objective === undefined &&
-    patch.tokenBudget === undefined
-  ) {
-    throw new Error(
-      "Goal patch must include status, objective, or tokenBudget.",
-    );
-  }
-  return {
-    ...(patch.status ? { status: patch.status } : {}),
-    ...(objective !== undefined ? { objective } : {}),
-    ...(patch.tokenBudget !== undefined
-      ? { tokenBudget: patch.tokenBudget }
-      : {}),
-  };
-}
-
-function toGlobalThreadGoal(state: ThreadGoalState): GlobalThreadGoal {
-  return {
-    goalId: state.goalId,
-    sessionId: state.sessionId,
-    objective: state.objective,
-    status: state.status,
-    createdAt: state.createdAt,
-    updatedAt: state.updatedAt,
-    tokensUsed: state.tokensUsed,
-    turnsUsed: state.turnsUsed,
-    timeUsedSeconds: state.timeUsedSeconds,
-    tokenBudget: state.tokenBudget,
-    statusReason: state.statusReason,
-    executionWait: state.executionWait,
-    ...(state.lastVerification !== undefined
-      ? {
-          lastVerification: {
-            backend: state.lastVerification.backend,
-            verdict: state.lastVerification.verdict,
-            reason: state.lastVerification.reason,
-            missing: [...state.lastVerification.missing],
-            notMetStreak: state.lastVerification.notMetStreak,
-            at: state.lastVerification.at,
-          },
-        }
-      : {}),
-    hasKickoffAttachments: state.kickoffAttachments.length > 0,
-  };
-}
-
-function requireGoalSessionId(value: string): string {
-  const sessionId = value.trim();
-  if (!sessionId) throw new Error("sessionId is required.");
-  return sessionId;
-}
-
-function requireGoalObjective(value: string): string {
-  const objective = value.trim();
-  if (!objective) throw new Error("goal objective must not be empty");
-  return objective;
 }
 
 /** Only forwards old consumers to the V2 instance; has no settings, pool or registry. */

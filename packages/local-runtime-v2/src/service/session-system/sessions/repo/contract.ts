@@ -50,7 +50,7 @@ export type AppMode = 'coding' | 'work';
  * directly. Absent (Sessions created before the field existed) reads as `native`.
  */
 export type SessionToolCallMode = 'native' | 'ptc';
-export type SessionInteractionMode = 'plan' | 'goal';
+export type SessionInteractionMode = 'plan';
 
 export interface SessionRunLocation {
   readonly mode: SessionRunLocationMode;

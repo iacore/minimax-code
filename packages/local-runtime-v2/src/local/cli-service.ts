@@ -78,7 +78,6 @@ import type {
 } from "@mavis/protocol/local";
 import {
   PermissionReply,
-  QuestionnairePurpose,
   QuestionnaireSelectionMode,
   QuestionnaireStatus,
 } from "@mavis/protocol/local";
@@ -584,35 +583,6 @@ export class CliService {
 
   watchSessionUsageCommits(signal?: AbortSignal): AsyncGenerator<string> {
     return this.requireCapability("usage", "Usage").watchCommits(signal);
-  }
-
-  isGoalEnabled(): boolean {
-    return this.requireCapability("goals", "Goal").isEnabled();
-  }
-
-  getGoal(sessionId: string) {
-    return this.requireCapability("goals", "Goal").get(sessionId);
-  }
-
-  createGoal(
-    input: Parameters<
-      NonNullable<LocalRuntimeApplication["goals"]>["create"]
-    >[0],
-  ) {
-    return this.requireCapability("goals", "Goal").create(input);
-  }
-
-  patchGoal(
-    sessionId: string,
-    patch: Parameters<
-      NonNullable<LocalRuntimeApplication["goals"]>["patch"]
-    >[1],
-  ) {
-    return this.requireCapability("goals", "Goal").patch(sessionId, patch);
-  }
-
-  clearGoal(sessionId: string) {
-    return this.requireCapability("goals", "Goal").clear(sessionId);
   }
 
   getWorkspaceGitMetadata(workspaceDir: string) {
@@ -1181,12 +1151,6 @@ function toQuestionnaireRequestView(
     ...(request.requester ? { requester: { ...request.requester } } : {}),
     presentation: { ...request.presentation },
     steps: request.steps.map(toQuestionnaireStepView),
-    ...(request.expiresAt !== undefined
-      ? { expiresAt: request.expiresAt }
-      : {}),
-    ...(request.purpose === "goal"
-      ? { purpose: QuestionnairePurpose.Goal }
-      : {}),
     ...(request.status
       ? { status: toQuestionnaireStatus(request.status) }
       : {}),

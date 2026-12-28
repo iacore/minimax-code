@@ -30,15 +30,6 @@ export {
   createRuntimeBrowserUseComposition,
   ownsElectronRuntimeCapabilities,
 } from "./agent/runtime-browser-use-composition.js";
-export {
-  createGoalEvaluatorVerifier,
-  type GoalEvaluatorVerifierOptions,
-} from "./agent/goal-evaluator-verifier.js";
-export {
-  createGoalSubagentVerifierRuntime,
-  type GoalSubagentVerifierOptions,
-  type GoalSubagentVerifierRuntime,
-} from "./agent/goal-subagent-verifier.js";
 export type { ApplicationMetricsClient } from "./session/metrics.js";
 export { AppError, NotImplementedError } from "./errors.js";
 export {

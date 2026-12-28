@@ -77,7 +77,6 @@ import type { SessionTurnStreamFrameInput } from "../sessions/turn-stream.js";
 import type { LiveSessionWriter } from "../sessions/writer/index.js";
 import type { LocalSkillHubStore } from "../skills/hub-api.js";
 import type { LocalSkillEnabledStatePort } from "../skills/registry.js";
-import type { ThreadGoalRuntimeEventSink } from "../thread-goal/events.js";
 import type { LocalApiAgentRoutes } from "./routes/agents.js";
 import { sequentialId } from '@mavis/shared/sequential-id';
 
@@ -120,8 +119,6 @@ export interface LocalRuntimeApiHostOptions {
   telemetry?: LocalRuntimeTelemetrySink;
   /** Existing Session Clio reporter used for non-message runtime observations. */
   evalReporterFactory?: LocalEvalReporterFactoryLike;
-  /** Complete host-owned Goal event projection; when present it also owns Clio mirroring. */
-  threadGoalRuntimeEventSink?: ThreadGoalRuntimeEventSink;
   matrixLogger?: MatrixToolLogger;
   metricsReporter?: ModuleMetricsReporter;
   /**
@@ -371,7 +368,6 @@ export function buildLegacyDaemonProxyPath(
   decodedApiPath: string,
   search: string,
   root:
-    | "goal"
     | "team"
     | "browser"
     | "channel-bridge"

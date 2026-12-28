@@ -15,7 +15,6 @@ import type {
   BeginPendingWithPolicyResult,
   QuestionnaireRequestRecord,
   QuestionnaireRequestStore,
-  ReplacePendingForActiveGoalResult,
 } from './store.js';
 import {
   deleteUnresolvedQuestionnairesForRewind,
@@ -126,55 +125,6 @@ export class SqliteQuestionnaireRequestStore implements QuestionnaireRequestStor
     );
   }
 
-  async replacePendingForActiveGoal(
-    record: QuestionnaireRequestRecord,
-    goalId: string,
-  ): Promise<ReplacePendingForActiveGoalResult> {
-    return this.withDb((db) =>
-      runInImmediateTransaction(db, () => {
-        const activeGoal = db
-          .prepare(
-            `
-            SELECT 1
-            FROM local_runtime_thread_goals
-            WHERE session_id = ?
-              AND goal_id = ?
-              AND status = 'active'
-            LIMIT 1
-          `,
-          )
-          .get(record.sessionId, goalId);
-        if (!activeGoal) return { inserted: false, supersededRequestIds: [] };
-
-        this.writeRecord(db, record);
-        const rows = db
-          .prepare(
-            `
-            SELECT request_id
-            FROM questionnaire_requests
-            WHERE session_id = ?
-              AND status = 'pending'
-              AND request_id != ?
-          `,
-          )
-          .all(record.sessionId, record.requestId) as Array<{ request_id?: string }>;
-        db.prepare(
-          `
-          UPDATE questionnaire_requests
-          SET status = 'superseded'
-          WHERE session_id = ?
-            AND status = 'pending'
-            AND request_id != ?
-        `,
-        ).run(record.sessionId, record.requestId);
-        return {
-          inserted: true,
-          supersededRequestIds: rows.flatMap((row) => (row.request_id ? [row.request_id] : [])),
-        };
-      }),
-    );
-  }
-
   async get(requestId: string): Promise<QuestionnaireRequestRecord | null> {
     return this.queries.get(requestId);
   }
@@ -250,54 +200,6 @@ export class SqliteQuestionnaireRequestStore implements QuestionnaireRequestStor
         .run(answeredAt, JSON.stringify(replyPayload), requestId) as {
         changes?: number;
       };
-      return Number(result.changes ?? 0) > 0;
-    });
-  }
-
-  async markAnsweredForActiveGoal(
-    requestId: string,
-    sessionId: string,
-    goalId: string,
-    answeredAt: number,
-    replyPayload?: AskQuestionnaireReplyPayload,
-  ): Promise<boolean> {
-    return this.withDb((db) => {
-      const result = db
-        .prepare(
-          `
-          UPDATE questionnaire_requests
-          SET status = 'answered',
-              answered_at = ?,
-              reply_payload = COALESCE(?, reply_payload)
-          WHERE request_id = ?
-            AND session_id = ?
-            AND status = 'pending'
-            AND request_id = (
-              SELECT latest.request_id
-              FROM questionnaire_requests latest
-              WHERE latest.session_id = ?
-                AND latest.status = 'pending'
-              ORDER BY latest.created_at DESC, latest.rowid DESC
-              LIMIT 1
-            )
-            AND EXISTS (
-              SELECT 1
-              FROM local_runtime_thread_goals goal
-              WHERE goal.session_id = ?
-                AND goal.goal_id = ?
-                AND goal.status = 'active'
-            )
-        `,
-        )
-        .run(
-          answeredAt,
-          replyPayload ? JSON.stringify(replyPayload) : null,
-          requestId,
-          sessionId,
-          sessionId,
-          sessionId,
-          goalId,
-        ) as { changes?: number };
       return Number(result.changes ?? 0) > 0;
     });
   }
@@ -405,11 +307,6 @@ export class SqliteQuestionnaireRequestStore implements QuestionnaireRequestStor
           SET status = 'expired'
           WHERE status = 'pending'
             AND created_at < ?
-            AND CASE
-              WHEN json_valid(request_json)
-                THEN COALESCE(json_extract(request_json, '$.purpose'), '') != 'goal'
-              ELSE 1
-            END
         `,
         )
         .run(cutoff) as { changes?: number };

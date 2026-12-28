@@ -1,4 +1,10 @@
-import type { Api, AssistantMessage, Model, SimpleStreamOptions } from '@earendil-works/pi-ai';
+import {
+  isContextOverflow,
+  type Api,
+  type AssistantMessage,
+  type Model,
+  type SimpleStreamOptions,
+} from '@earendil-works/pi-ai';
 import {
   composeStreamFn,
   parseContentReviewError,
@@ -15,6 +21,7 @@ import {
 import type { LocalRuntimeToolContext } from '@mavis/agent-tools/desktop';
 import { createDefaultTokenEstimator } from '@mavis/context-manager';
 import { ADVISOR_CALL_TIMEOUT_MS, isAdvisorAnsweredOutcome } from '@mavis/shared/advisor-call';
+import { isLLMContextOverflowMessage } from '@mavis/shared/llm-error-classifier';
 import { Type } from '@sinclair/typebox';
 
 import {
@@ -24,10 +31,6 @@ import {
   type ResolvedAdvisorModel,
 } from '../../service/model-system/index.js';
 import { ADVISOR_TOOL_NAME } from '../../service/turn-system/index.js';
-import {
-  isExplicitInputTooLargeError,
-  isFinalContextOverflow,
-} from '../agent/goal-evaluator-verifier.js';
 import type { AdvisorCallMaterial, AdvisorCaptureStore } from './advisor-capture.js';
 import {
   markTranscriptCachePrefix,
@@ -630,4 +633,28 @@ function errorText(error: unknown): string {
 
 function count(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+/** True when a completed advisor response overflowed the model context window. */
+function isFinalContextOverflow(final: AssistantMessage, contextWindow: number): boolean {
+  if (final.stopReason === 'error' && isLLMContextOverflowMessage(final.errorMessage)) return true;
+  const usage = Reflect.get(final, 'usage');
+  if (usage && typeof usage === 'object') return isContextOverflow(final, contextWindow);
+  return final.stopReason === 'error' && isExplicitInputTooLargeError(final.errorMessage);
+}
+
+/** True when a failed request reported that its input exceeded the model context window. */
+function isExplicitInputTooLargeError(error: unknown): boolean {
+  const pattern = /context window|context length|input too large|request too large|prompt is too long/iu;
+  if (typeof error === 'string') return pattern.test(error);
+  if (!error || typeof error !== 'object') return false;
+  const code = Reflect.get(error, 'code');
+  if (
+    typeof code === 'string' &&
+    /(?:context|input|request).*(?:large|length|window)/iu.test(code)
+  ) {
+    return true;
+  }
+  const message = error instanceof Error ? error.message : '';
+  return pattern.test(message);
 }

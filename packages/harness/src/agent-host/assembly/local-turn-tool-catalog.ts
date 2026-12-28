@@ -63,7 +63,6 @@ export const ADVISOR_TOOL_NAME = 'advisor';
 export interface LocalTurnRawToolSources {
   readonly nativeTools: readonly RuntimeTool[];
   readonly mcpEntries: readonly McpToolEntry[];
-  readonly threadGoalTools: readonly RuntimeTool[];
   readonly cuRuntimeAvailable: boolean;
   /**
    * Present when this Turn may ask the user. `withUserQuestionTools` turns it
@@ -297,7 +296,6 @@ export interface FilteredLocalTurnCapabilityInventory {
   readonly selector: LocalAgentCapabilitySelector;
   readonly nativeTools: readonly RuntimeTool[];
   readonly mcpEntries: readonly McpToolEntry[];
-  readonly threadGoalTools: readonly RuntimeTool[];
   readonly desktopCapabilities?: AgentHostTurnCapabilityView;
   /** Present only when the Agent declares a `tools` allowlist; counts only. */
   readonly selectorSummary?: LocalAgentToolSelectorSummary;
@@ -384,10 +382,6 @@ export function filterLocalTurnCapabilityInventory(input: {
   const mcpEntries = input.sources.mcpEntries.filter(({ tool, source, serverName }) =>
     keep(tool, source, serverName ? { serverName } : {}),
   );
-  const threadGoalTools = resolveThreadGoalTools(
-    profile,
-    input.sources.threadGoalTools.filter((tool) => keep(tool, 'builtin')),
-  );
   const desktopCapabilities = input.desktopCapabilities
     ? filterDesktopCapabilities(input.desktopCapabilities, keep)
     : undefined;
@@ -395,7 +389,6 @@ export function filterLocalTurnCapabilityInventory(input: {
     selector,
     nativeTools,
     mcpEntries,
-    threadGoalTools,
     ...(desktopCapabilities ? { desktopCapabilities } : {}),
     ...selectorSummaryFor({
       profile,
@@ -548,13 +541,11 @@ export function buildLocalTurnToolCatalog(
     withoutUnboundAdvisor(enabledNativeTools, input.advisorBound === true),
     managedSkillToolsDeps({ ...input, coordinator, disabledSkillNames }, ptc),
   );
-  const { threadGoalTools } = inventory;
   const model = input.llmModel;
   const tools = [
     ...nativeTools,
     ...mcpEntries.map(({ tool }) => tool),
     ...createInlineHostGateway(input),
-    ...threadGoalTools,
   ];
 
   if (excludedNames.size > 0) {
@@ -910,7 +901,7 @@ function isProfileToolAllowed(
  *   must belong to a server named by `mcpServers` when the Agent has one.
  * - A Plugin App tool (a Plugin tool without an `mcp__` name) is not limited
  *   by `tools`: Plugin tools are outside the native allowlist.
- * - Any other tool (native, Matrix such as `web_search`, thread goal) must be
+ * - Any other tool (native, Matrix such as `web_search`) must be
  *   named by `tools` when the Agent has one.
  * - A `tools` list that names an `mcp__*` tool limits every tool, MCP and
  *   Plugin tools included (`resolveToolsAllowlistScope`).
@@ -1044,16 +1035,6 @@ function isBuiltinSubagentTaskChild(profile: LocalTurnAgentProfileFacts): boolea
   );
 }
 
-/** Thread goal tools are withheld from task children and canonical builtin turns. */
-function resolveThreadGoalTools(
-  profile: LocalTurnAgentProfileFacts | undefined,
-  threadGoalTools: readonly RuntimeTool[],
-): readonly RuntimeTool[] {
-  if (profile?.surface === 'task-child') return [];
-  if (isCanonicalBuiltinTurn(profile?.canonicalRole, profile?.trustedBuiltin)) return [];
-  return threadGoalTools;
-}
-
 const TASK_CHILD_BLOCKED_TOOL_NAMES = new Set([...DELEGATION_TOOL_NAMES, 'todowrite', 'ask_user']);
 /**
  * A task child gets these only when its own Agent definition names them in `tools`; an Agent
@@ -1120,7 +1101,6 @@ export function isLocalTurnBuiltinToolAllowed(
       sources: {
         nativeTools: [probe],
         mcpEntries: [],
-        threadGoalTools: [],
         cuRuntimeAvailable: false,
       },
       ...(agentProfile ? { agentProfile } : {}),

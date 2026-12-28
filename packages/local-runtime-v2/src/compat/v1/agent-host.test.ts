@@ -3,7 +3,6 @@ import {
   RuntimeEventStatus,
   RuntimeEventType,
 } from "@mavis/agent-core/protocol";
-import type { ThreadGoalBudgetCheckResult } from "@mavis/goal";
 
 import {
   createV1AttachmentRegistration,
@@ -87,8 +86,6 @@ describe("createV1AgentHostProductCapabilities", () => {
       fileChanges: { begin: vi.fn(), finalize: vi.fn(), markFailed: vi.fn() },
       turnLifecycle: {
         started: vi.fn(),
-        checkBudget: vi.fn(async () => ({ decision: "allow" as const })),
-        classifyFailure: vi.fn(() => "unknown" as const),
         settled: vi.fn(),
       },
       terminalMemory: { record: vi.fn() },
@@ -160,7 +157,6 @@ describe("createV1AgentHostProductCapabilities", () => {
     expect(product).not.toHaveProperty("agents");
     expect(product.normalExtensions?.map((extension) => extension.id)).toEqual([
       "local-v1-website-deploy-projection",
-      "local-v1-goal-budget-guard",
       "local-builtin-tool-hooks",
       "local-code-review",
     ]);
@@ -250,90 +246,8 @@ describe("createV1AgentHostProductCapabilities website projection", () => {
   });
 });
 
-describe("createV1AgentHostProductCapabilities Goal budget guard", () => {
-  it("allows unbound tools and injects the tool-free budget steering only once", async () => {
-    const checkBudget = vi
-      .fn<() => Promise<ThreadGoalBudgetCheckResult>>(async () => ({
-        decision: "steer" as const,
-        message:
-          "GOAL_BUDGET_EXHAUSTED(token): The Goal budget is exhausted. Do not call another tool; respond now with a concise final summary.",
-      }))
-      .mockResolvedValueOnce({ decision: "allow" as const })
-      .mockResolvedValueOnce({
-        decision: "steer" as const,
-        message:
-          "GOAL_BUDGET_EXHAUSTED(token): The Goal budget is exhausted. Do not call another tool; respond now with a concise final summary.",
-      })
-      .mockResolvedValueOnce({
-        decision: "stop" as const,
-        message:
-          "GOAL_BUDGET_EXHAUSTED(token): Tool execution remains disabled for this Goal turn.",
-      });
-    const hosted = buildHostedCapabilities({});
-    hosted.turnLifecycle.checkBudget = checkBudget;
-    const product = createHostProduct(hosted);
-    const handlers = new Map<string, (...args: never[]) => unknown>();
-    const extension = product.normalExtensions?.find(
-      (candidate) => candidate.id === "local-v1-goal-budget-guard",
-    );
-    if (!extension) throw new Error("expected Goal budget guard extension");
-    extension.init({
-      params: {},
-      on: (event: string, handler: (...args: never[]) => unknown) => {
-        handlers.set(event, handler);
-      },
-    } as never);
-    const turn = { sessionId: "session-1", turnId: "turn-budget" };
-    await commitAssistantMessage(
-      product,
-      { ...turn, turnSequence: 1 },
-      {
-        usage: { input: 7, output: 2, reasoning: 1 },
-        operation: { id: "append-budget", kind: "history-append" },
-      },
-    );
-
-    await expect(
-      handlers.get("before_tool_call")?.(
-        {} as never,
-        undefined as never,
-        turn as never,
-      ),
-    ).resolves.toBeUndefined();
-    await expect(
-      handlers.get("before_tool_call")?.(
-        {} as never,
-        undefined as never,
-        turn as never,
-      ),
-    ).resolves.toMatchObject({
-      block: true,
-      reason: expect.stringContaining(
-        "respond now with a concise final summary",
-      ),
-    });
-    await expect(
-      handlers.get("before_tool_call")?.(
-        {} as never,
-        undefined as never,
-        turn as never,
-      ),
-    ).resolves.toMatchObject({
-      block: true,
-      reason: expect.stringContaining("remains disabled"),
-    });
-    expect(checkBudget).toHaveBeenCalledTimes(3);
-    expect(checkBudget).toHaveBeenLastCalledWith({
-      sessionId: turn.sessionId,
-      turnId: turn.turnId,
-      observedTokens: 10,
-    });
-    expect(handlers.has("turn_end")).toBe(false);
-  });
-});
-
 describe("createV1AgentHostProductCapabilities lifecycle", () => {
-  it("collects v2 Turn facts in the observer and settles Goal lifecycle through a required port", async () => {
+  it("starts hosted Turn timing on runtime status and settles through the hosted lifecycle", async () => {
     const hosted = buildHostedCapabilities({});
     const product = createHostProduct(hosted);
     const observer = product.eventObserver;
@@ -343,12 +257,8 @@ describe("createV1AgentHostProductCapabilities lifecycle", () => {
       turnId: "turn-1",
       turnSequence: 1,
       provenance: {
-        source: "thread-goal" as const,
-        routingFingerprint: "goal:continuation",
-      },
-      executionModel: {
-        provider: "custom_provider:work",
-        model_id: "worker-large",
+        source: "api" as const,
+        routingFingerprint: "api:turn-1",
       },
     };
 
@@ -359,36 +269,12 @@ describe("createV1AgentHostProductCapabilities lifecycle", () => {
         payload: { status: RuntimeEventStatus.RUNNING },
       } as never,
     });
-    await commitAssistantMessage(product, context, {
-      content: [{ type: "text", text: "durable final answer" }],
-      usage: { input: 7, output: 3 },
-      operation: { id: "append-1", kind: "history-append" },
-    });
-    await observer.observeHistoryCommitted?.({
-      context,
-      change: {
-        reason: "replaceMessages",
-        messages: [],
-        operation: {
-          id: "retract-1",
-          kind: "output-recall",
-          variant: "content",
-        },
-      } as never,
-    });
-    await observer.observeRuntimeEvent?.({
-      context,
-      event: {
-        type: RuntimeEventType.TURN_TERMINAL,
-        payload: { status: RuntimeEventStatus.COMPLETED },
-      } as never,
-    });
 
     expect(hosted.turnLifecycle.started).toHaveBeenCalledOnce();
     expect(hosted.turnLifecycle.started).toHaveBeenCalledWith({
       sessionId: "session-1",
       turnId: "turn-1",
-      source: "thread-goal",
+      source: "api",
     });
     expect(hosted.turnLifecycle.settled).not.toHaveBeenCalled();
     await product.turnSettlement?.settle({
@@ -400,125 +286,11 @@ describe("createV1AgentHostProductCapabilities lifecycle", () => {
       sessionId: "session-1",
       turnId: "turn-1",
       status: "completed",
-      tokens: 10,
-      retracted: true,
-      finalAssistantText: "durable final answer",
-      workerModelKey: "custom_provider:work/worker-large",
-      // Observed history with no tool call is a trustworthy zero for the Goal
-      // no-tool breaker; it is only reported because a commit was seen.
-      workSignals: { toolCalls: 0 },
-    });
-  });
-
-  it("clears an earlier text when the last durable assistant message is tool-only", async () => {
-    const hosted = buildHostedCapabilities({});
-    const product = createHostProduct(hosted);
-    const context = {
-      sessionId: "session-1",
-      turnId: "turn-tool-only",
-      turnSequence: 1,
-    };
-
-    await commitAssistantMessage(product, context, {
-      content: [{ type: "text", text: "superseded answer" }],
-      operation: { id: "append-text", kind: "append" },
-    });
-    await commitAssistantMessage(product, context, {
-      content: [
-        { type: "toolCall", id: "call-1", name: "read", arguments: {} },
-      ],
-      operation: { id: "append-tool", kind: "append" },
-    });
-    await product.turnSettlement?.settle({
-      sessionId: context.sessionId,
-      turnId: context.turnId,
-      status: "completed",
-    });
-
-    expect(hosted.turnLifecycle.settled).toHaveBeenCalledWith({
-      sessionId: context.sessionId,
-      turnId: context.turnId,
-      status: "completed",
       tokens: 0,
       retracted: false,
-      usageIncomplete: true,
-      // Both commits are counted: the durable `toolCall` block is the only
-      // trustworthy tool-call signal for this Turn.
-      workSignals: { toolCalls: 1 },
     });
   });
-});
 
-/**
- * GOAL-11 no-tool breaker input: the Goal owner may only count a tool-less Turn
- * when this observer actually saw the committed history.
- */
-describe("createV1AgentHostProductCapabilities tool-call observation", () => {
-  it("never reports work signals for a Turn whose history was never observed", async () => {
-    const hosted = buildHostedCapabilities({});
-    const product = createHostProduct(hosted);
-    const context = {
-      sessionId: "session-1",
-      turnId: "turn-unobserved",
-      turnSequence: 1,
-    };
-
-    await product.eventObserver?.observeRuntimeEvent?.({
-      context,
-      event: {
-        type: RuntimeEventType.TURN_TERMINAL,
-        payload: { status: RuntimeEventStatus.COMPLETED },
-      } as never,
-    });
-    await product.turnSettlement?.settle({
-      sessionId: context.sessionId,
-      turnId: context.turnId,
-      status: "completed",
-    });
-
-    // A fabricated `{ toolCalls: 0 }` here would let the Goal no-tool breaker
-    // count an observation gap as a tool-less Turn.
-    const settled = hosted.turnLifecycle.settled.mock.calls[0]?.[0] as Record<
-      string,
-      unknown
-    >;
-    expect(settled).toBeDefined();
-    expect(settled).not.toHaveProperty("workSignals");
-  });
-
-  it("counts every committed tool call across multiple assistant commits", async () => {
-    const hosted = buildHostedCapabilities({});
-    const product = createHostProduct(hosted);
-    const context = {
-      sessionId: "session-1",
-      turnId: "turn-multi-tool",
-      turnSequence: 1,
-    };
-
-    await commitAssistantMessage(product, context, {
-      content: [
-        { type: "toolCall", id: "call-1", name: "read", arguments: {} },
-        { type: "toolCall", id: "call-2", name: "grep", arguments: {} },
-      ],
-      operation: { id: "append-tools", kind: "append" },
-    });
-    await commitAssistantMessage(product, context, {
-      content: [{ type: "text", text: "done" }],
-      operation: { id: "append-text", kind: "append" },
-    });
-    await product.turnSettlement?.settle({
-      sessionId: context.sessionId,
-      turnId: context.turnId,
-      status: "completed",
-    });
-
-    expect(hosted.turnLifecycle.settled).toHaveBeenCalledWith(
-      expect.objectContaining({ workSignals: { toolCalls: 2 } }),
-    );
-  });
-});
-
-describe("createV1AgentHostProductCapabilities lifecycle release", () => {
   it("releases the Turn when TurnSystem gives up settling it", async () => {
     const hosted = buildHostedCapabilities({});
     const product = createHostProduct(hosted);
@@ -528,10 +300,12 @@ describe("createV1AgentHostProductCapabilities lifecycle release", () => {
       turnSequence: 1,
     };
 
-    await commitAssistantMessage(product, context, {
-      content: [{ type: "text", text: "never settled" }],
-      usage: { input: 4, output: 1 },
-      operation: { id: "append-1", kind: "append" },
+    await product.eventObserver?.observeRuntimeEvent?.({
+      context,
+      event: {
+        type: RuntimeEventType.SESSION_STATUS,
+        payload: { status: RuntimeEventStatus.RUNNING },
+      } as never,
     });
     await product.turnSettlement?.abandon?.({
       sessionId: context.sessionId,
@@ -543,67 +317,7 @@ describe("createV1AgentHostProductCapabilities lifecycle release", () => {
       turnId: context.turnId,
     });
     expect(hosted.turnLifecycle.settled).not.toHaveBeenCalled();
-
-    // The observation is gone with it: a later settle for the same Turn starts
-    // from zero rather than replaying the abandoned Turn's usage.
-    await product.turnSettlement?.settle({
-      sessionId: context.sessionId,
-      turnId: context.turnId,
-      status: "failed",
-    });
-    expect(hosted.turnLifecycle.settled).toHaveBeenCalledWith({
-      sessionId: context.sessionId,
-      turnId: context.turnId,
-      status: "failed",
-      tokens: 0,
-      retracted: false,
-      failureClass: "unknown",
-    });
   });
-
-  it.each([
-    ["provider quota", 50_110, "credits exhausted", "provider_quota"],
-    ["rate limit", 50_111, "rate limited", "rate_limit"],
-    ["retryable infra", 50_113, "upstream unavailable", "infra_retryable"],
-    ["safety rejection", 50_201, "sensitive content", "safety"],
-    ["unknown failure", 41, "unclassified", "unknown"],
-  ] as const)(
-    "classifies %s from the terminal event before settlement",
-    async (_label, code, message, failureClass) => {
-      const hosted = buildHostedCapabilities({});
-      const product = createHostProduct(hosted);
-      const context = {
-        sessionId: "session-1",
-        turnId: `turn-${code}`,
-        turnSequence: 1,
-      };
-
-      await product.eventObserver?.observeRuntimeEvent?.({
-        context,
-        event: {
-          type: RuntimeEventType.TURN_TERMINAL,
-          payload: {
-            status: RuntimeEventStatus.FAILED,
-            error: { code, message },
-          },
-        } as never,
-      });
-      await product.turnSettlement?.settle({
-        sessionId: context.sessionId,
-        turnId: context.turnId,
-        status: "failed",
-      });
-
-      expect(hosted.turnLifecycle.settled).toHaveBeenCalledWith({
-        sessionId: context.sessionId,
-        turnId: context.turnId,
-        status: "failed",
-        tokens: 0,
-        retracted: false,
-        failureClass,
-      });
-    },
-  );
 });
 
 describe("createV1ChannelProductCapabilities", () => {
@@ -770,25 +484,6 @@ function buildHostedCapabilities(review: Record<string, unknown>) {
     fileChanges: { begin: vi.fn(), finalize: vi.fn(), markFailed: vi.fn() },
     turnLifecycle: {
       started: vi.fn(),
-      checkBudget: vi.fn<() => Promise<ThreadGoalBudgetCheckResult>>(
-        async () => ({
-          decision: "allow",
-        }),
-      ),
-      classifyFailure: vi.fn(({ code }: { code?: number | string }) => {
-        const classes = new Map<number, string>([
-          [50_110, "provider_quota"],
-          [50_111, "rate_limit"],
-          [50_113, "infra_retryable"],
-          [50_201, "safety"],
-        ]);
-        return (classes.get(Number(code)) ?? "unknown") as
-          | "provider_quota"
-          | "rate_limit"
-          | "infra_retryable"
-          | "safety"
-          | "unknown";
-      }),
       settled: vi.fn(),
       abandoned: vi.fn(),
     },

@@ -355,10 +355,6 @@
       "types": "./src/project-bound-miniapp.d.ts",
       "import": "./dist/project-bound-miniapp.js"
     },
-    "./goal-verifier-purpose": {
-      "types": "./src/goal-verifier-purpose.d.ts",
-      "import": "./dist/goal-verifier-purpose.js"
-    },
     "./effect-environment": {
       "types": "./src/effect-environment.ts",
       "import": "./dist/effect-environment.js"

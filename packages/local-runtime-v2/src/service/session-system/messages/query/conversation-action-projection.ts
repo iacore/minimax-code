@@ -232,7 +232,6 @@ function shouldProjectRewind(message: DisplayMessageRecord): boolean {
 const MACHINE_INSERTION_SOURCES: ReadonlySet<string> = new Set([
   'background-task',
   'cron',
-  'thread-goal',
   'communication',
   'system',
   'team-engine',

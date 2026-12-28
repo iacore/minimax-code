@@ -156,9 +156,6 @@ export interface AskQuestionnairePresentation {
 /** Shared expiry window for pending Questionnaire requests and Plan lifecycle fences. */
 export const QUESTIONNAIRE_TTL_MS = 24 * 60 * 60 * 1000;
 
-/** Machine-owned context identifying a questionnaire created while a Goal is active. */
-export type AskQuestionnairePurpose = 'goal';
-
 export interface QuestionnairePlanReview {
   markdown: string;
   path: string;
@@ -276,23 +273,11 @@ export function isOrdinaryQuestionnaireResponseOrigin(
 export interface AskQuestionnaireRequest {
   schemaVersion: 2;
   id: string;
-  /** Machine-owned flow classification; tool input cannot set this field. */
-  purpose?: AskQuestionnairePurpose;
-  /** Runtime-owned identity used to prevent an old questionnaire from driving a replacement Goal. */
-  goalId?: string;
   title?: string;
   tool?: AskQuestionnaireToolCall;
   requester?: AskQuestionnaireRequester;
   presentation: AskQuestionnairePresentation;
   steps: AskQuestionStep[];
-  /**
-   * Unix ms: the runtime answers with the recommended options at this time.
-   * Legacy Goal questionnaires auto-adopt them. A v2 questionnaire sets it only
-   * for Goal + `skip`, as the deadline of its waiting ask_user call; every
-   * other v2 questionnaire has no backend deadline (`countdownSeconds` is the
-   * client's panel timer, not a deadline).
-   */
-  expiresAt?: number;
   status?: AskQuestionnaireStatus;
   /** Unix ms; set by the daemon when the request is created. */
   createdAt?: number;

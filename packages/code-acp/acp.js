@@ -72,13 +72,6 @@ export const BASE_EXTENSION_METHODS = [
   'mcode/session/delegation/transcript',
 ];
 
-export const GOAL_EXTENSION_METHODS = [
-  'mcode/session/goal/get',
-  'mcode/session/goal/create',
-  'mcode/session/goal/patch',
-  'mcode/session/goal/clear',
-];
-
 export const BASE_EXTENSION_NOTIFICATIONS = [
   'mcode/session/current_session_update',
   'mcode/session/queue_update',
@@ -734,20 +727,6 @@ async function bootstrapMcodeIntoCache(signal) {
   }
 }
 
-export function readThreadGoalEnabledFromConfig(
-  dataDir = process.env.MINIMAX_DATA_DIR?.trim() || join(os.homedir(), '.minimax'),
-) {
-  // `threadGoal` has defaultVisibility 'online' in @mavis/config, so it is enabled unless
-  // `config.yaml` explicitly sets `threadGoal: false`.
-  try {
-    const raw = readFileSync(join(dataDir, 'config.yaml'), 'utf8');
-    if (/^\s*threadGoal\s*:\s*false\s*(?:#.*)?$/mu.test(raw)) return false;
-    return true;
-  } catch {
-    return true;
-  }
-}
-
 const BOOTSTRAP_PROFILE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 const BOOTSTRAP_WINDOWS_RESERVED_DEVICE_PATTERN =
   /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/iu;
@@ -866,8 +845,6 @@ export function buildBootstrapInitializeResponse(id, params, options = {}) {
               : null,
         }
       : resolveBootstrapProfileSelection();
-  const dataDir = options.dataDir ?? resolveBootstrapDataDir();
-  const goalEnabled = options.goalEnabled ?? readThreadGoalEnabledFromConfig(dataDir);
   const profileLabel = selection.normalizedProfile ?? 'default';
   const clientCapabilities = params?.clientCapabilities ?? {};
   const supportsTerminalAuth =
@@ -880,21 +857,8 @@ export function buildBootstrapInitializeResponse(id, params, options = {}) {
           : method,
       )
     : BOOTSTRAP_AUTH_METHODS;
-  const methods = goalEnabled
-    ? [
-        ...BASE_EXTENSION_METHODS.slice(0, 9),
-        ...GOAL_EXTENSION_METHODS,
-        ...BASE_EXTENSION_METHODS.slice(9),
-      ]
-    : BASE_EXTENSION_METHODS;
-  const notifications = goalEnabled
-    ? [
-        BASE_EXTENSION_NOTIFICATIONS[0],
-        BASE_EXTENSION_NOTIFICATIONS[1],
-        'mcode/session/goal_update',
-        BASE_EXTENSION_NOTIFICATIONS[2],
-      ]
-    : BASE_EXTENSION_NOTIFICATIONS;
+  const methods = BASE_EXTENSION_METHODS;
+  const notifications = BASE_EXTENSION_NOTIFICATIONS;
 
   return {
     jsonrpc: '2.0',

@@ -1,4 +1,3 @@
-import { isGoalVerifierTaskPurpose } from '@mavis/shared/goal-verifier-purpose';
 import type { LocalSessionRecord } from '../../../infra/conversation/session-record.js';
 
 const LOCAL_DIRECT_TASK_PURPOSE_PREFIXES = ['local-task:', 'local-background-task:'] as const;
@@ -40,7 +39,7 @@ export function isSubagentExecutionChild(
     'sessionType' | 'parentSessionId' | 'visibility' | 'sessionKind' | 'purpose'
   >,
 ): boolean {
-  return isLocalChildWorkerSession(session) && !isGoalVerifierTaskPurpose(session.purpose);
+  return isLocalChildWorkerSession(session);
 }
 
 /**

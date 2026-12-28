@@ -304,7 +304,6 @@ export async function buildLocalTurnToolSources(
     return {
       nativeTools: [],
       mcpEntries: [],
-      threadGoalTools: [],
       cuRuntimeAvailable: false,
     };
   }
@@ -401,11 +400,9 @@ export async function buildLocalTurnToolSources(
         );
   const mcpEntries = selectedBuiltinMcpEntries;
   // Goal is retired; no model-facing Goal tools are exposed.
-  const threadGoalTools: RuntimeTool[] = [];
   return {
     nativeTools: gatedNativeTools as RuntimeTool[],
     mcpEntries,
-    threadGoalTools,
     cuRuntimeAvailable,
   };
 }

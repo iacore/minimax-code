@@ -1306,7 +1306,7 @@ describe('session stop cascade switches: subagents only', () => {
 
 describe('session stop cascade switches: both off', () => {
   it(
-    'G3: with both switches off leaves all background work running and never pauses the Goal',
+    'G3: with both switches off leaves all background work running',
     async () => {
       dataDir = await mkdtemp(join(tmpdir(), 'stop-cascade-g3-'));
       await mkdir(join(dataDir, 'workspace'), { recursive: true });
@@ -1348,14 +1348,10 @@ describe('session stop cascade switches: both off', () => {
       const subagentId = await subagentTaskId.promise;
       const childSignal = await childRunning.promise;
       const pid = await vi.waitFor(() => readPidFile(pidFile), { timeout: 60_000, interval: 100 });
-      const goalPause = vi.spyOn(liveHost.apiHost.threadGoal, 'pauseActiveGoalForAbort');
-
       await writeStopConfig(dataDir, { stopSubAgent: false, stopAsyncBash: false });
       await conversation.ingress.abort(owner.sessionId, 'user_stop');
 
-      // A stop never pauses the Goal: only `/goal pause` or the model can.
       await new Promise((resolve) => setTimeout(resolve, 2_000));
-      expect(goalPause).not.toHaveBeenCalled();
       await expect(liveHost.apiHost.backgroundTaskService.get(bashId)).resolves.toMatchObject({
         status: 'running',
       });

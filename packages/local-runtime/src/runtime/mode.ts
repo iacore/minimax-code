@@ -7,7 +7,6 @@ export interface LocalRuntimeCapabilities {
   permission: boolean;
   queue: boolean;
   eventBus: boolean;
-  goal: boolean;
   team: boolean;
   asr: boolean;
   skill: boolean;
@@ -61,7 +60,6 @@ export type LocalRuntimeSurfaceKey =
   | 'eventBus'
   | 'external.llmProviderDiscovery'
   | 'file'
-  | 'goal'
   | 'hooks'
   | 'legacy.import'
   | 'legacy.runtime'
@@ -108,7 +106,6 @@ export function buildLocalRuntimeCapabilities(
     permission: true,
     queue: true,
     eventBus: true,
-    goal: true,
     team: true,
     asr: false,
     skill: true,
@@ -189,7 +186,6 @@ export function buildLocalRuntimeSurfaceCapabilities(
     eventBus: { status: 'native' },
     'external.llmProviderDiscovery': { status: 'native' },
     file: { status: 'native' },
-    goal: { status: 'native' },
     hooks: {
       status: 'retired',
       reason: 'Standalone user hooks are no longer supported. Custom hooks belong to Plugins.',
@@ -259,7 +255,6 @@ export function resolveLocalRuntimeSurfaceForPath(
     return verb === 'GET' ? 'external.llmProviderDiscovery' : undefined;
   }
   if (path === '/api/permission' || path.startsWith('/api/permission/')) return 'permission';
-  if (path === '/api/goal' || path.startsWith('/api/goal/')) return 'goal';
   if (path === '/api/hooks' || path.startsWith('/api/hooks/')) return 'hooks';
   if (path === '/api/mcp' || path.startsWith('/api/mcp/')) return 'mcp';
   if (path === '/api/team' || path.startsWith('/api/team/')) return 'team';

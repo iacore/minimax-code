@@ -7,7 +7,8 @@ import {
   type AssistantMessageEventStream,
   type Model,
 } from '@earendil-works/pi-ai';
-import { wrapInternalContext } from '@mavis/goal';
+const wrapInternalContext = (source: string, body: string): string =>
+  `<archon_internal_context source="${source}">\n${body}\n</archon_internal_context>`;
 import type { ManualContextCompactionInput } from './host-contracts.js';
 import {
   createSideChatModeMessage,

@@ -38,9 +38,8 @@ import { serializeQuestionnaireResponseMessage } from './serializer.js';
 import { recoverQuestionnairesOnStartup } from './startup-recovery.js';
 import { isQuestionnaireAgentAllowed, QuestionnaireRequestLifecycle } from './request-lifecycle.js';
 import type { QuestionnaireRequestRecord } from './store.js';
-import { GoalQuestionnaireService } from './goal-questionnaire-service.js';
+import { QuestionnaireServiceSupport } from './service-support.js';
 
-export { GOAL_QUESTIONNAIRE_AUTO_REPLY_MS } from './contracts.js';
 export { QUESTIONNAIRE_TTL_MS };
 export { LocalQuestionnaireError };
 export type {
@@ -60,7 +59,7 @@ export type {
   ReplyQuestionnaireResult,
 } from './contracts.js';
 
-export class LocalQuestionnaireService extends GoalQuestionnaireService {
+export class LocalQuestionnaireService extends QuestionnaireServiceSupport {
   private readonly genericReplyLifecycle: QuestionnaireGenericReplyLifecycle;
   private readonly ownedActionLifecycle: QuestionnaireOwnedActionLifecycle;
   private readonly requestLifecycle: QuestionnaireRequestLifecycle;
@@ -89,104 +88,7 @@ export class LocalQuestionnaireService extends GoalQuestionnaireService {
   }
 
   async reply(input: ReplyQuestionnaireInput): Promise<ReplyQuestionnaireResult> {
-    const candidate = await this.deps.store.get(input.requestId);
-    if (candidate?.request.purpose === 'goal') return this.replyGoal(input);
     return this.genericReplyLifecycle.reply(input);
-  }
-
-  private async replyGoal(input: ReplyQuestionnaireInput): Promise<ReplyQuestionnaireResult> {
-    const record = await this.requireMutableRecord(input.requestId, input.agentName, 'reply');
-    const session = await this.deps.getSessionById(record.sessionId);
-    if (!session) {
-      await this.deps.store.delete(record.requestId);
-      throw new LocalQuestionnaireError(404, 'SESSION_NOT_FOUND', record.sessionId);
-    }
-    const currentGoal = await this.deps.resolveGoal?.(record.sessionId);
-    if (
-      !record.request.goalId ||
-      !currentGoal ||
-      currentGoal.goalId !== record.request.goalId ||
-      currentGoal.status === 'complete'
-    ) {
-      await this.supersedeStaleGoalRequest(record, currentGoal?.goalId);
-      throw new LocalQuestionnaireError(
-        410,
-        'QUESTIONNAIRE_GOAL_NO_LONGER_CURRENT',
-        'Questionnaire request no longer belongs to the current Goal',
-      );
-    }
-
-    let reply: AskQuestionnaireReplyPayload;
-    try {
-      validateQuestionnaireReply(record.request, input.reply);
-      reply = {
-        schemaVersion: 2,
-        requestId: input.reply.requestId,
-        answers: sanitizeReplyAnswers(input.reply),
-        submittedAt: input.reply.submittedAt,
-        source: input.source === 'auto' ? 'automatic_timeout' : 'user',
-      };
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      const code =
-        err instanceof QuestionnaireValidationError
-          ? 'QUESTIONNAIRE_INVALID_REPLY'
-          : 'VALIDATION_ERROR';
-      throw new LocalQuestionnaireError(400, code, message);
-    }
-
-    const releaseInjection = this.tryAcquireReplyInjection(record.requestId);
-    if (!releaseInjection) {
-      throw new LocalQuestionnaireError(
-        409,
-        'QUESTIONNAIRE_REPLY_IN_FLIGHT',
-        'Questionnaire reply injection is already in progress',
-      );
-    }
-    try {
-      const answeredAt = reply.submittedAt;
-      if (input.source === 'auto' && !this.canStartAutoReply(record.sessionId)) {
-        throw new LocalQuestionnaireError(
-          410,
-          'QUESTIONNAIRE_AUTO_REPLY_CANCELLED',
-          'Questionnaire auto reply was cancelled by the runtime lifecycle',
-        );
-      }
-      const won =
-        input.source === 'auto'
-          ? await this.deps.store.markAnsweredForActiveGoal(
-              record.requestId,
-              record.sessionId,
-              record.request.goalId,
-              answeredAt,
-              reply,
-            )
-          : await this.deps.store.markAnswered(record.requestId, answeredAt, reply);
-      if (!won) await this.throwCurrentTerminalState(record.requestId);
-      if (input.source !== 'auto') this.deps.autoReplyScheduler?.cancel(record.requestId);
-      const injected = await this.injectPersistedReply(
-        record,
-        reply,
-        'questionnaire.inject_failed',
-        input.source === 'auto',
-      );
-      this.publishQuestionnaireEvent('questionnaire.dismiss', {
-        requestId: record.requestId,
-        sessionId: record.sessionId,
-        agentName: record.agentName,
-        status: 'answered',
-      });
-      return {
-        ok: true,
-        requestId: record.requestId,
-        sessionId: record.sessionId,
-        ...(record.agentName ? { agentName: record.agentName } : {}),
-        answeredAt,
-        injected,
-      };
-    } finally {
-      releaseInjection();
-    }
   }
 
   async dismiss(input: DismissQuestionnaireInput): Promise<DismissQuestionnaireResult> {
@@ -204,9 +106,6 @@ export class LocalQuestionnaireService extends GoalQuestionnaireService {
         'QUESTIONNAIRE_NOT_PENDING',
         `Questionnaire request is ${record.status}`,
       );
-    }
-    if (record.request.purpose === 'goal') {
-      this.deps.autoReplyScheduler?.cancel(record.requestId);
     }
     if (isOwnedQuestionnaireRequest(record.request)) {
       try {
@@ -343,21 +242,15 @@ export class LocalQuestionnaireService extends GoalQuestionnaireService {
     return this.requestLifecycle.getLatestPlanReview(input);
   }
 
-  override async recoverOnStartup(
+  async recoverOnStartup(
     options: { ttlMs?: number } = {},
   ): Promise<QuestionnaireRecoveryStats> {
-    const goalStats = await super.recoverOnStartup(options);
-    const genericStats = await recoverQuestionnairesOnStartup({
+    return recoverQuestionnairesOnStartup({
       deps: this.deps,
       injectReply: (record, reply) => this.injectReply(record, reply),
       wakeQueueAfterDuplicateResume: (record) => this.wakeQueueAfterDuplicateResume(record),
       ...(options.ttlMs !== undefined ? { ttlMs: options.ttlMs } : {}),
     });
-    return {
-      expired: genericStats.expired,
-      reinjected: goalStats.reinjected + genericStats.reinjected,
-      reemitted: genericStats.reemitted,
-    };
   }
 
   async reconcileOwnedActions(dispatch: boolean): Promise<number> {
@@ -381,7 +274,7 @@ export class LocalQuestionnaireService extends GoalQuestionnaireService {
         this.deps.resolveLocale?.(),
       ),
       attachments: [],
-      ...(record.request.mode === 'questionnaire' && record.request.purpose !== 'goal'
+      ...(record.request.mode === 'questionnaire'
         ? {
             origin: {
               kind: 'questionnaire-response',

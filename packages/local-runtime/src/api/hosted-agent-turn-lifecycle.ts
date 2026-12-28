@@ -1,5 +1,3 @@
-import type { ThreadGoalBudgetCheckResult, ThreadGoalFailureClass } from '@mavis/goal';
-
 export interface HostedTurnLifecycleInput {
   readonly sessionId: string;
   readonly turnId: string;
@@ -10,7 +8,10 @@ export interface HostedTurnBudgetCheckInput extends HostedTurnLifecycleInput {
   readonly observedTokens: number;
 }
 
-export type HostedTurnBudgetCheckResult = ThreadGoalBudgetCheckResult;
+export interface HostedTurnBudgetCheckResult {
+  readonly decision: 'allow' | 'block';
+  readonly message?: string;
+}
 
 export interface HostedTurnSettlementInput extends HostedTurnLifecycleInput {
   readonly status: 'completed' | 'failed' | 'aborted';
@@ -18,7 +19,7 @@ export interface HostedTurnSettlementInput extends HostedTurnLifecycleInput {
   readonly retracted: boolean;
   /** At least one committed assistant response omitted provider usage. */
   readonly usageIncomplete?: boolean;
-  readonly failureClass?: ThreadGoalFailureClass;
+  readonly failureClass?: string;
   /** Last durable assistant text produced by this Turn, if it produced one. */
   readonly finalAssistantText?: string;
   /** Secret-free provider/model identity captured from the exact resolved worker Turn. */

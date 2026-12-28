@@ -45,17 +45,6 @@ const TASK_PAGE_LIMIT = 100;
  * notification among them cannot be ruled out.
  */
 const TASK_PAGE_FULL_REF = 'page_full';
-/**
- * Thread Goal states that still schedule continuation Turns. `budget_limited` is terminal:
- * the budget wraps up inside the Goal Turn that hit it and no summary Turn follows.
- */
-export const CONTINUING_GOAL_STATUSES: Record<string, true> = { active: true };
-
-interface SessionActivityGoal {
-  readonly goalId: string;
-  readonly status: string;
-}
-
 interface SessionActivityCronEntry {
   readonly cronId: string;
   /** `run`: a Run is admitted but not yet delivered. `schedule`: a future trigger exists. */
@@ -116,9 +105,6 @@ export interface SessionActivityApplicationOptions {
   readonly permissions?: {
     listPending(): Promise<readonly { readonly requestId: string; readonly sessionId: string }[]>;
   };
-  readonly goals?: {
-    getBySession(sessionId: string): Promise<SessionActivityGoal | undefined>;
-  };
   readonly cron?: {
     listDefinitions?: unknown;
     listSessionWakes?(sessionId: string): readonly SessionActivityCronEntry[];
@@ -146,7 +132,6 @@ interface RuntimeSessionActivityOwners {
     LocalRuntimeApplication,
     'backgroundTasks' | 'questionnaires' | 'permissions'
   >;
-  readonly goalPort?: SessionActivityApplicationOptions['goals'];
   readonly nowMs: () => number;
 }
 
@@ -171,7 +156,6 @@ export function sessionActivityFor(input: RuntimeSessionActivityOwners): Session
       ...(backgroundTasks ? { backgroundTasks } : {}),
       ...(questionnaires ? { questionnaires } : {}),
       ...(permissions ? { permissions } : {}),
-      ...(input.goalPort ? { goals: input.goalPort } : {}),
       ...(cron ? { cron } : {}),
       nowMs: input.nowMs,
     }),
@@ -296,7 +280,7 @@ export class SessionActivityApplication {
     // drain, Cron delivery) that lands between the reads then shows up as the new Turn
     // instead of vanishing from both sides.
     const cronWakes = this.options.cron?.listSessionWakes?.(sessionId) ?? [];
-    const [queue, tasks, notifications, goal, questionnaire] = await Promise.all([
+    const [queue, tasks, notifications, questionnaire] = await Promise.all([
       this.options.queue.snapshot(sessionId),
       this.listTasks(sessionId, ACTIVE_TASK_STATUSES, false),
       // Child workers (subagent, verifier) never get a delivery Turn (the
@@ -305,7 +289,6 @@ export class SessionActivityApplication {
       isTaskSession(session)
         ? []
         : this.listTasks(sessionId, TERMINAL_TASK_STATUSES, true),
-      this.options.goals?.getBySession(sessionId),
       this.options.questionnaires?.getPending({ agentName: session.agentName, sessionId }),
     ]);
     const turn = await this.options.turns.activeTurn(sessionId);
@@ -318,7 +301,6 @@ export class SessionActivityApplication {
       queue,
       tasks,
       notifications,
-      goal,
       cronWakes,
       questionnaire,
       permissions: pendingPermissions.filter((request) => request.sessionId === sessionId),
@@ -373,7 +355,6 @@ interface SessionFacts {
   readonly queue: Parameters<typeof queueItems>[1];
   readonly tasks: readonly LocalRuntimeBackgroundTaskView[];
   readonly notifications: readonly LocalRuntimeBackgroundTaskView[];
-  readonly goal: SessionActivityGoal | undefined;
   readonly cronWakes: readonly SessionActivityCronEntry[];
   readonly questionnaire: { readonly id: string; readonly mode?: string } | undefined;
   readonly permissions: readonly { readonly requestId: string }[];
@@ -391,14 +372,6 @@ function sessionItems(sessionId: string, facts: SessionFacts): SessionActivityIt
   }
   items.push(...queueItems(sessionId, facts.queue));
   items.push(...taskItems(sessionId, facts.tasks, facts.notifications));
-  if (facts.goal && CONTINUING_GOAL_STATUSES[facts.goal.status]) {
-    items.push({
-      kind: SessionActivityKind.ThreadGoal,
-      sessionId,
-      refId: facts.goal.goalId,
-      status: facts.goal.status,
-    });
-  }
   items.push(...cronItems(sessionId, facts.cronWakes));
   if (facts.questionnaire) {
     items.push({
@@ -595,7 +568,6 @@ function activityState(
     if (
       blockedSessions.has(item.sessionId) &&
       (item.kind === SessionActivityKind.Turn ||
-        item.kind === SessionActivityKind.ThreadGoal ||
         item.kind === SessionActivityKind.QueuedMessages)
     ) {
       return true;

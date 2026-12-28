@@ -101,11 +101,6 @@ export interface SessionTurnLifecycleEventObserverOptions {
   readonly reconcileMiniAppCreation?: (sessionId: string) => Promise<void>;
   /** A product's additions to Turn terminal events; failures are ignored. */
   readonly terminal?: TurnTerminalExtension;
-  /** The Goal owner's answer to "which Goal is this Turn bound to" (see `goalTurnIdentity`). */
-  readonly goals: {
-    goalIdForTurn(sessionId: string, turnId: string): string | undefined;
-    takeDetachedTurn(sessionId: string, turnId: string): boolean;
-  };
 }
 
 export function createSessionTurnLifecycleEvents(
@@ -128,7 +123,6 @@ interface StartedTurnIdentity {
   readonly agentName: string;
   readonly resourceAgentName: string;
   readonly memoryWriteEnabled: boolean;
-  readonly goal: { readonly goalId?: string };
   /** The Session's `purpose`; only a Mini App authoring Session settles a creation. */
   readonly purpose?: string;
 }
@@ -224,10 +218,6 @@ export class SessionTurnLifecycleEventObserver implements AgentEventBestEffortOb
     const key = turnKey(context);
     const startedAgent = this.startedTurns.get(key);
     if (startedAgent) return startedAgent;
-    // Read before the first await: settling the Turn drops its Goal binding,
-    // so the terminal event reuses this answer instead of asking again, unless
-    // the user's deletion of the Goal detached the Turn in the meantime.
-    const goal = goalTurnIdentity(context, this.options.goals);
     const session = await this.options.sessions.get(context.sessionId);
     if (!session) {
       throw new Error(`Session lifecycle event Session not found: ${context.sessionId}`);
@@ -243,14 +233,12 @@ export class SessionTurnLifecycleEventObserver implements AgentEventBestEffortOb
         turnSequence: context.turnSequence,
         ...(backgroundTask ??
           (queueItemIds ? { source: 'queued-drain' as const, queueItemIds } : {})),
-        ...goal,
       },
     });
     const identity = {
       agentName: session.agentName,
       resourceAgentName: context.resourceAgentName ?? session.agentName,
       memoryWriteEnabled: session.memoryPolicy?.writeEnabled !== false,
-      goal,
       ...(session.purpose ? { purpose: session.purpose } : {}),
     };
     this.startedTurns.set(key, identity);
@@ -311,11 +299,6 @@ export class SessionTurnLifecycleEventObserver implements AgentEventBestEffortOb
       turnSequence: context.turnSequence,
       ...(cronRunIdentity(context) ?? {}),
       ...(backgroundTaskDeliveryIdentity(context) ?? {}),
-      // A Turn whose Goal the user deleted ended as an ordinary Turn: clients
-      // notify its end like any other Turn's.
-      ...(this.options.goals.takeDetachedTurn(context.sessionId, context.turnId)
-        ? {}
-        : identity.goal),
     };
   }
 
@@ -457,21 +440,4 @@ function backgroundTaskDeliveryIdentity(
       typeof candidate === 'string' && candidate.trim().length > 0,
   );
   return taskId ? { source: 'background-task-delivery', taskId } : undefined;
-}
-
-/**
- * The Goal a Goal Turn works for. Clients use it to tell a Goal Turn's
- * lifecycle apart from an ordinary Turn in the same Session: a Goal Turn
- * ending is not a notification of its own (spec §12).
- *
- * A Turn is a Goal Turn when admission bound it to the Goal, whatever source
- * queued it: a reply to the Goal's questionnaire is one, an ordinary reply or
- * a steering Turn is not.
- */
-function goalTurnIdentity(
-  context: AgentEventContext,
-  goals: SessionTurnLifecycleEventObserverOptions['goals'],
-): { readonly goalId?: string } {
-  const goalId = goals.goalIdForTurn(context.sessionId, context.turnId);
-  return goalId ? { goalId } : {};
 }

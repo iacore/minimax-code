@@ -10,7 +10,6 @@ import type {
   BeginQuestionnaireResult,
   LocalQuestionnaireServiceDeps,
 } from './contracts.js';
-import { GOAL_QUESTIONNAIRE_AUTO_REPLY_MS } from './contracts.js';
 import { LocalQuestionnaireError } from './errors.js';
 import { emitQuestionnaireAsk } from './ask-delivery.js';
 import {
@@ -90,10 +89,6 @@ export class QuestionnaireRequestLifecycle {
     // intentionally ignored so a questionnaire cannot be stored under the
     // canonical execution target instead of the real session owner.
     const agentName = session.agentName || this.deps.primaryAgentName;
-    const resolvedGoal =
-      mode === 'questionnaire' ? await this.deps.resolveGoal?.(session.sessionId) : undefined;
-    const activeGoal = resolvedGoal?.status === 'active' ? resolvedGoal : undefined;
-    const allowsRecommendedAutoReply = input.toolInput.requiresExplicitResponse !== true;
     let request: AskQuestionnaireRequest;
     try {
       request = normalizeAskUserInput(input.toolInput, {
@@ -104,15 +99,6 @@ export class QuestionnaireRequestLifecycle {
         toolMessageId: input.messageId,
         toolCallId: input.callId,
         runId: input.runId,
-        ...(activeGoal
-          ? {
-              purpose: 'goal' as const,
-              goalId: activeGoal.goalId,
-              ...(allowsRecommendedAutoReply
-                ? { expiresAt: createdAt + GOAL_QUESTIONNAIRE_AUTO_REPLY_MS }
-                : {}),
-            }
-          : {}),
       });
       request.mode = mode;
       if (modePayload !== undefined) request.modePayload = structuredClone(modePayload);
@@ -144,38 +130,27 @@ export class QuestionnaireRequestLifecycle {
       status: 'pending',
       createdAt,
     };
-    const beginResult = activeGoal
-      ? await this.deps.store
-          .replacePendingForActiveGoal(record, activeGoal.goalId)
-          .then((result) =>
-            result.inserted
-              ? ({ status: 'created', supersededRequestIds: result.supersededRequestIds } as const)
-              : ({ status: 'pending-conflict' } as const),
-          )
-      : this.deps.store.beginPendingWithPolicy
-        ? await this.deps.store.beginPendingWithPolicy({
-            record,
-            policy: isOwnedQuestionnaireRequest({ mode }) ? 'exclusive' : 'concurrent',
-            createdAtCutoff: createdAt - QUESTIONNAIRE_TTL_MS,
-          })
-        : await this.deps.store.upsert(record).then(async () => ({
-            status: 'created' as const,
-            supersededRequestIds: await this.deps.store.supersedePendingBySession(
-              record.sessionId,
-              record.requestId,
-            ),
-          }));
+    const beginResult = this.deps.store.beginPendingWithPolicy
+      ? await this.deps.store.beginPendingWithPolicy({
+          record,
+          policy: isOwnedQuestionnaireRequest({ mode }) ? 'exclusive' : 'concurrent',
+          createdAtCutoff: createdAt - QUESTIONNAIRE_TTL_MS,
+        })
+      : await this.deps.store.upsert(record).then(async () => ({
+          status: 'created' as const,
+          supersededRequestIds: await this.deps.store.supersedePendingBySession(
+            record.sessionId,
+            record.requestId,
+          ),
+        }));
     if (beginResult.status === 'pending-conflict') {
       throw new LocalQuestionnaireError(
         409,
-        activeGoal ? 'QUESTIONNAIRE_GOAL_NO_LONGER_CURRENT' : 'QUESTIONNAIRE_PENDING_CONFLICT',
-        activeGoal
-          ? 'Questionnaire request no longer belongs to the active Goal'
-          : 'An exclusive or newer Questionnaire request is already pending',
+        'QUESTIONNAIRE_PENDING_CONFLICT',
+        'An exclusive or newer Questionnaire request is already pending',
       );
     }
     for (const requestId of beginResult.supersededRequestIds) {
-      this.deps.autoReplyScheduler?.cancel(requestId);
       this.deps.publishGlobalEvent?.({
         type: 'questionnaire.superseded',
         payload: {
@@ -186,9 +161,6 @@ export class QuestionnaireRequestLifecycle {
           supersededAt: createdAt,
         },
       });
-    }
-    if (request.purpose === 'goal' && request.expiresAt !== undefined) {
-      this.deps.autoReplyScheduler?.schedule(record);
     }
     emitQuestionnaireAsk(this.deps, record);
     return { requestId: request.id, schemaVersion: 2, stepCount: request.steps.length, record };

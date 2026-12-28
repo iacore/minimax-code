@@ -137,11 +137,4 @@ export interface LocalRuntimeConfig {
       }
     >;
   };
-  /**
-   * Not a setting: the fallbacks `@mavis/config` recorded while parsing the
-   * `goal` tree. Out-of-range values clamp to a safe default instead of
-   * failing config load, so this is the only trace a mistyped `goal` key
-   * leaves. Empty when the tree parsed clean.
-   */
-  goalWarnings?: readonly string[];
 }

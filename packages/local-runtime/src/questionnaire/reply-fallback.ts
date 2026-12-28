@@ -9,8 +9,8 @@ import type { QuestionnaireRequestRecord } from './store.js';
 
 /**
  * Only ordinary ask_user replies degrade when the Turn resumed without
- * consuming the questionnaire (post-steer race). Goal, plan and consent modes
- * keep their loud failure semantics and owner-driven recovery.
+ * consuming the questionnaire (post-steer race). Plan and consent modes keep
+ * their loud failure semantics and owner-driven recovery.
  */
 export function canQueueReplyBehindActiveTurn(
   record: QuestionnaireRequestRecord,
@@ -19,8 +19,7 @@ export function canQueueReplyBehindActiveTurn(
   return (
     err instanceof ConversationTurnRejectedError &&
     err.reason === 'active-turn' &&
-    record.request.mode === 'questionnaire' &&
-    record.request.purpose !== 'goal'
+    record.request.mode === 'questionnaire'
   );
 }
 
@@ -58,14 +57,13 @@ export async function queueReplyBehindActiveTurn(
 /**
  * An answered ordinary questionnaire whose reply never reached the Turn keeps
  * the unresolved-questionnaire admission gates raised. Dismiss is the manual
- * escape hatch that finalizes such a stranded row; goal and owned rows stay
- * excluded because their answered state is completed by their own recovery.
+ * escape hatch that finalizes such a stranded row; owned rows stay excluded
+ * because their answered state is completed by their own recovery.
  */
 export function isStrandedAnsweredReply(record: QuestionnaireRequestRecord): boolean {
   return (
     record.status === 'answered' &&
     !record.injectedAt &&
-    record.request.purpose !== 'goal' &&
     !isOwnedQuestionnaireRequest(record.request)
   );
 }

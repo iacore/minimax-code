@@ -28,7 +28,6 @@ export interface SessionDeletionServiceOptions {
      */
     deleteAssignment(sessionId: string): Promise<void>;
     deletePermissions(sessionId: string): Promise<void>;
-    deleteGoal(sessionId: string): Promise<void>;
     deleteQueryCollapse(sessionId: string): Promise<void>;
     removePin(sessionId: string): Promise<void>;
     markLegacyMigrationDeleted(sessionId: string): Promise<void>;
@@ -68,7 +67,6 @@ export class SessionDeletionService {
     await this.options.cleanup.deleteQuestionnaires(sessionId);
     await this.deleteAssignmentBestEffort(sessionId);
     await this.options.cleanup.deletePermissions(sessionId);
-    await this.options.cleanup.deleteGoal(sessionId);
     await this.options.cleanup.deleteQueryCollapse(sessionId);
     await this.options.cleanup.removePin(sessionId);
     await this.options.sessions.reparentChildren(sessionId, current.parentSessionId ?? null);

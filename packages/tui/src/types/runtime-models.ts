@@ -83,10 +83,8 @@ export interface TuiQuestionnaireRequest {
     allowBackNavigation: boolean;
   };
   steps: TuiQuestionnaireStep[];
-  expiresAt?: number;
   status?: number | string;
   createdAt?: number;
-  purpose?: 'general' | 'goal';
   mode?: string;
   modePayload?: {
     featureKey?: string;

@@ -111,7 +111,6 @@ export class TuiBusinessEventTracker {
     if (normalized === 'new' || normalized === 'clear') return 'new_chat';
     if (normalized === 'compact') return 'summarize';
     if (normalized === 'plan') return 'plan_mode';
-    if (normalized === 'goal') return 'goal_mode';
     return 'other';
   }
 

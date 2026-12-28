@@ -36,7 +36,6 @@ const REPORTED_SOURCES: ReadonlySet<string> = new Set([
   'task',
   'background-task',
   'team',
-  'thread-goal',
   'questionnaire',
   'communication',
   'code_review',

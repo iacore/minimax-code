@@ -383,7 +383,6 @@ async function createTaskOutputPollingHost(input: PollingHostInput) {
         resolve: vi.fn(async () => ({
           nativeTools: [input.taskOutput],
           mcpEntries: [],
-          threadGoalTools: [],
           cuRuntimeAvailable: false,
         })),
       },

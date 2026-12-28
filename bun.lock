@@ -118,20 +118,6 @@
         "vitest": "^2",
       },
     },
-    "packages/agent-modules/goal": {
-      "name": "@mavis/goal",
-      "version": "0.2.1",
-      "dependencies": {
-        "@earendil-works/pi-agent-core": "workspace:*",
-        "@mavis/agent-core": "workspace:^",
-        "@sinclair/typebox": "^0.34.0",
-      },
-      "devDependencies": {
-        "@types/node": "^20",
-        "typescript": "^5",
-        "vitest": "^2",
-      },
-    },
     "packages/agent-modules/mcp": {
       "name": "@mavis/mcp",
       "version": "0.2.1",
@@ -322,7 +308,6 @@
         "@sinclair/typebox": "^0.34.0",
       },
       "devDependencies": {
-        "@mavis/goal": "workspace:^",
         "@mavis/permission": "workspace:^",
         "@types/node": "^20.19.0",
         "typescript": "5.9.3",
@@ -342,7 +327,6 @@
         "@mavis/context-manager": "workspace:^",
         "@mavis/conversation-contract": "workspace:^",
         "@mavis/cron": "workspace:^",
-        "@mavis/goal": "workspace:^",
         "@mavis/mcp": "workspace:^",
         "@mavis/permission": "workspace:^",
         "@mavis/protocol": "workspace:*",
@@ -389,7 +373,6 @@
         "@mavis/config": "workspace:*",
         "@mavis/context-manager": "workspace:^",
         "@mavis/conversation-contract": "workspace:*",
-        "@mavis/goal": "workspace:^",
         "@mavis/harness": "workspace:*",
         "@mavis/local-runtime": "workspace:*",
         "@mavis/mcp": "workspace:^",
@@ -910,8 +893,6 @@
     "@mavis/cron": ["@mavis/cron@workspace:packages/agent-modules/cron"],
 
     "@mavis/execution-model": ["@mavis/execution-model@workspace:packages/execution-model"],
-
-    "@mavis/goal": ["@mavis/goal@workspace:packages/agent-modules/goal"],
 
     "@mavis/harness": ["@mavis/harness@workspace:packages/harness"],
 

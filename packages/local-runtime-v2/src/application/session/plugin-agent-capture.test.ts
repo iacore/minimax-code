@@ -340,7 +340,6 @@ describe('Plugin Agent Task snapshot scope', () => {
           mcpEntries: [
             { tool: tool('mcp__docs__search'), source: 'configured', serverName: 'docs' },
           ],
-          threadGoalTools: [],
           cuRuntimeAvailable: false,
         },
         agentProfile: {
@@ -398,7 +397,6 @@ function createFixture(
         sources: {
           nativeTools: [tool('read'), tool('write')],
           mcpEntries: input.mcpEntries ?? [],
-          threadGoalTools: [],
           cuRuntimeAvailable: false,
         },
         skills: [{ name: 'global-skill', sourceType: 2 }],

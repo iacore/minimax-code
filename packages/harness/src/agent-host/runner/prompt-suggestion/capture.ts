@@ -135,8 +135,6 @@ export function withPromptSuggestionHooks(
 function isAutomaticOrPlannedTurn(input: LocalTurnExecutionInput): boolean {
   return Boolean(
     input.assemblyContext.plan?.active ||
-    input.assemblyContext.turnIntent?.kind.startsWith('goal-') ||
-    input.request.provenance.source === 'thread-goal' ||
     !isUserDrivenTurn(input),
   );
 }

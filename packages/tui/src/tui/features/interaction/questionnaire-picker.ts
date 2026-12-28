@@ -20,14 +20,9 @@ export interface TuiQuestionnairePickerOptions {
   onDismiss?: () => void;
   /** Force a redraw when a confirmation-only state changes without changing focus. */
   requestRender?: (force?: boolean) => void;
-  /** Injectable clock for deterministic countdown rendering. */
-  now?: () => number;
 }
 
 type QuestionnairePickerMode = 'answer' | 'text';
-
-const GOAL_AUTO_REPLY_COUNTDOWN_TICK_MS = 1_000;
-const SECONDS_PER_MINUTE = 60;
 
 export class TuiQuestionnairePicker implements Component, Focusable {
   private stepIndex: number;
@@ -45,8 +40,6 @@ export class TuiQuestionnairePicker implements Component, Focusable {
   private readonly onSubmit?: () => void;
   private readonly onDismiss?: () => void;
   private readonly requestRender?: (force?: boolean) => void;
-  private readonly now: () => number;
-  private countdownTimer: ReturnType<typeof setInterval> | undefined;
 
   get focused(): boolean {
     return this._focused;
@@ -66,11 +59,9 @@ export class TuiQuestionnairePicker implements Component, Focusable {
     this.onSubmit = options.onSubmit;
     this.onDismiss = options.onDismiss;
     this.requestRender = options.requestRender;
-    this.now = options.now ?? Date.now;
     this.stepIndex = resolveInitialQuestionIndex(state);
     this.mode = 'answer';
     this.configureStep();
-    this.startCountdown();
     this.input.onSubmit = (value) => {
       if (this.mode !== 'text') return;
       const answer = value.trim();
@@ -220,7 +211,6 @@ export class TuiQuestionnairePicker implements Component, Focusable {
     if (this.dismissing) return false;
     this.confirmDismiss = false;
     this.dismissing = true;
-    this.stopCountdown();
     this.syncInputFocus();
     this.invalidate();
     this.requestRender?.(true);
@@ -229,7 +219,6 @@ export class TuiQuestionnairePicker implements Component, Focusable {
 
   beginSubmitting(): void {
     this.submitting = true;
-    this.stopCountdown();
     this.syncInputFocus();
     this.invalidate();
     this.requestRender?.(true);
@@ -306,7 +295,6 @@ export class TuiQuestionnairePicker implements Component, Focusable {
     const heading = this.step.header ?? this.state.request.title;
     const answered = this.state.answers.get(this.step.id);
     const progress = renderQuestionnaireProgress(this.state, this.stepIndex, contentWidth);
-    const autoReplyRemainingSeconds = this.goalAutoReplyRemainingSeconds();
     const showHeading = Boolean(heading) && progress.length === 0;
     const lines = [
       ...(showHeading && heading
@@ -325,9 +313,6 @@ export class TuiQuestionnairePicker implements Component, Focusable {
             0,
             0,
           ).render(contentWidth)
-        : []),
-      ...(autoReplyRemainingSeconds !== undefined
-        ? renderGoalAutoReplyCountdown(autoReplyRemainingSeconds, contentWidth)
         : []),
       ...(answered
         ? [
@@ -426,9 +411,7 @@ export class TuiQuestionnairePicker implements Component, Focusable {
     }
   }
 
-  dispose(): void {
-    this.stopCountdown();
-  }
+  dispose(): void {}
 
   private renderSingleOptions(
     options: readonly NonNullable<
@@ -551,9 +534,7 @@ export class TuiQuestionnairePicker implements Component, Focusable {
   private optionLabel(
     option: NonNullable<ActiveTuiQuestionnaire['request']['steps'][number]['options']>[number],
   ): string {
-    return this.goalAutoReplyRemainingSeconds() !== undefined && option.recommended === true
-      ? `${option.label} (Recommended)`
-      : option.label;
+    return option.label;
   }
 
   private configureStep(): void {
@@ -653,57 +634,6 @@ export class TuiQuestionnairePicker implements Component, Focusable {
     if (this.multiSelected.has(index)) this.multiSelected.delete(index);
     else this.multiSelected.add(index);
   }
-
-  private goalAutoReplyDeadline(): number | undefined {
-    const expiresAt = this.state.request.expiresAt;
-    return this.state.request.purpose === 'goal' &&
-      typeof expiresAt === 'number' &&
-      Number.isFinite(expiresAt)
-      ? expiresAt
-      : undefined;
-  }
-
-  private goalAutoReplyRemainingSeconds(): number | undefined {
-    const deadline = this.goalAutoReplyDeadline();
-    if (deadline === undefined) return undefined;
-    return Math.max(0, Math.ceil((deadline - this.now()) / GOAL_AUTO_REPLY_COUNTDOWN_TICK_MS));
-  }
-
-  private startCountdown(): void {
-    const deadline = this.goalAutoReplyDeadline();
-    if (deadline === undefined || deadline <= this.now() || !this.requestRender) return;
-    this.countdownTimer = setInterval(() => {
-      this.requestRender?.();
-      if (deadline <= this.now()) this.stopCountdown();
-    }, GOAL_AUTO_REPLY_COUNTDOWN_TICK_MS);
-    this.countdownTimer.unref();
-  }
-
-  private stopCountdown(): void {
-    if (!this.countdownTimer) return;
-    clearInterval(this.countdownTimer);
-    this.countdownTimer = undefined;
-  }
-}
-
-function renderGoalAutoReplyCountdown(remainingSeconds: number, width: number): string[] {
-  const message =
-    remainingSeconds === 0
-      ? `${chalk.hex(colors.orbit)('◷')} ${chalk.hex(colors.muted)(
-          'Time is up · applying the recommended option…',
-        )}`
-      : `${chalk.hex(colors.orbit)('◷')} ${chalk.hex(colors.muted)(
-          'Auto-continue in ',
-        )}${chalk.bold.hex(colors.text)(formatCountdown(remainingSeconds))}${chalk.hex(
-          colors.muted,
-        )(' with the recommended option')}`;
-  return new Text(message, 0, 0).render(width);
-}
-
-function formatCountdown(seconds: number): string {
-  const minutes = Math.floor(seconds / SECONDS_PER_MINUTE);
-  const remainingSeconds = seconds % SECONDS_PER_MINUTE;
-  return `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`;
 }
 
 function renderQuestionnaireProgressMeta(

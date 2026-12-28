@@ -3,7 +3,6 @@ import { getConfig, isManagedRuntime } from "@mavis/config";
 import { LocalRuntimeApiHost } from "../api/host.js";
 import { copyV2LayoutMigrationReceipt } from "../persistence/migration/v2-migration.js";
 import type { LocalRuntimeConfig } from "../config/types.js";
-import { logger } from "../common/logger.js";
 import type { MetricsClient } from "../common/metrics.js";
 import { LocalEvalReporterFactory } from "../eval/reporter.js";
 import {
@@ -18,7 +17,6 @@ import {
   createLocalRuntimeTelemetrySink,
   createMatrixToolLogger,
   createObservabilityEventSink,
-  createThreadGoalObservabilityEventSink,
   JsonlFileObservabilitySink,
   type ObservabilityLogger,
 } from "../observability/index.js";
@@ -112,14 +110,6 @@ export function createLocalRuntimeHost(
   const metricsReporter = createLocalRuntimeMetricsReporter(metricsClient);
   const configGetter =
     options.configGetter ?? (() => getConfig() as LocalRuntimeConfig);
-  // Read the warnings off the config this host actually runs on, not off the
-  // global `getConfig()`. Both product entries derive their getter from
-  // `getConfig()`, so a clamped `goal` key still surfaces here; tests that
-  // inject a hand-built config carry no warnings and stay silent without this
-  // needing to know whether the getter was injected.
-  for (const warning of configGetter().goalWarnings ?? []) {
-    logger.warn({ warning }, "Goal config fell back to a safe default");
-  }
   // Agent state is owned by the composed Agent service. This compatibility
   // factory only constructs Session/queue and other local runtime stores.
   const messageStore = new SqliteLocalMessageStore(dataDir);
@@ -214,10 +204,6 @@ export function createLocalRuntimeHost(
     skillHubStore,
     telemetry,
     ...(evalReporterFactory ? { evalReporterFactory } : {}),
-    threadGoalRuntimeEventSink: createThreadGoalObservabilityEventSink(
-      observability,
-      evalReporterFactory,
-    ),
     matrixLogger: createMatrixToolLogger(observability),
     nowMs,
     metricsReporter,

@@ -2,7 +2,6 @@
 export type MessageSource =
   | 'api'
   | 'cron'
-  | 'thread-goal'
   | 'im'
   | `channel:${string}`
   | 'team'

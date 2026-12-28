@@ -1,8 +1,4 @@
-import type {
-  GlobalEvent,
-  GlobalThreadGoal,
-} from "@mavis/shared/global-events";
-import type { ThreadGoalAttachment, ThreadGoalPatchInput } from "@mavis/goal";
+import type { GlobalEvent } from "@mavis/shared/global-events";
 import type {
   AskQuestionnaireReplyAnswer,
   AskQuestionnaireRequest,
@@ -159,21 +155,6 @@ export interface LocalRuntimeApplication {
       readonly pluginId: string;
       readonly signal?: AbortSignal;
     }): Promise<void>;
-  };
-  readonly goals?: {
-    isEnabled(): boolean;
-    get(sessionId: string): Promise<GlobalThreadGoal | undefined>;
-    create(input: {
-      sessionId: string;
-      objective: string;
-      tokenBudget?: number | null;
-      kickoffAttachments?: readonly ThreadGoalAttachment[];
-    }): Promise<GlobalThreadGoal>;
-    patch(
-      sessionId: string,
-      patch: Pick<ThreadGoalPatchInput, "status" | "objective" | "tokenBudget">,
-    ): Promise<GlobalThreadGoal>;
-    clear(sessionId: string): Promise<boolean>;
   };
   readonly pluginHookSessions?: {
     markNextSessionStart(sessionId: string, source: "clear" | "fork"): void;

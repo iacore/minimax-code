@@ -125,7 +125,6 @@ describe('observePtcAdmission', () => {
     ['a cron Turn of a cron Session', { source: 'cron', sessionKind: 'cron' }],
     ['a Task child Turn', { source: 'task', sessionKind: 'task' }],
     ['a background completion', { source: 'background-task', sessionKind: 'conversation' }],
-    ['a Goal continuation', { source: 'thread-goal', sessionKind: 'conversation' }],
     ['a code review', { source: 'code_review', sessionKind: 'task' }],
     ['an IM message', { source: 'channel:feishu', sessionKind: 'channel' }],
     ['a Peek question', { source: 'api', sessionKind: 'peek' }],
@@ -263,7 +262,6 @@ describe('PTC prefix change warning', () => {
     for (const [index, source] of [
       'cron',
       'background-task',
-      'thread-goal',
       'code_review',
     ].entries()) {
       expect(observe(sessionId, `turn-${index + 2}`, PTC_PREFIX, source)).toEqual([]);
@@ -400,7 +398,6 @@ const TURN_TOTAL_LABEL_VALUES: Readonly<Record<string, readonly string[]>> = {
     'task',
     'background-task',
     'team',
-    'thread-goal',
     'questionnaire',
     'communication',
     'code_review',

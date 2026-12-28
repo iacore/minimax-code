@@ -834,21 +834,6 @@ vi.mock("./service/turn-system/index.js", async (importOriginal) => ({
   resolveAgentPromptSurface,
   composeTurnSubmissionPreparations: (...candidates: unknown[]) =>
     candidates.find((candidate) => candidate !== undefined),
-  createGoalTurnSubmissionPreparation: (input: {
-    prepare?: (candidate: Record<string, unknown>) => unknown;
-    hasPendingPlan: (sessionId: string) => unknown;
-    hasPriorityMailboxWork: (sessionId: string) => unknown;
-  }) =>
-    input.prepare
-      ? {
-          prepare: (candidate: Record<string, unknown>) =>
-            input.prepare?.({
-              ...candidate,
-              hasPendingPlan: input.hasPendingPlan,
-              hasPriorityMailboxWork: input.hasPriorityMailboxWork,
-            }),
-        }
-      : undefined,
   hasPriorityUserQueueItem: (items: readonly { readonly source: string }[]) =>
     items.some(
       ({ source }) =>
@@ -1301,111 +1286,12 @@ async function assertMiniAppStartupFailureCleanup(): Promise<void> {
   ]);
 }
 
-async function assertGoalQueueReadsPlanFence(): Promise<void> {
-  const compatibility = defaultCompatibility();
-  const getPending = vi.fn(async () => undefined as never);
-  const classifyGoalItem = vi.mocked(
-    compatibility.sessionV2.goals.classifyQueuedItem,
-  );
-  const planFenceReads: string[] = [];
-  const services = await createRuntimeServices({
-    db: {
-      get: () => undefined,
-    } as unknown as AppDb,
-    dataDir: "/data",
-    scheduler: {} as SchedulerClient,
-    eventBus: new EventBus<GlobalEvent>(),
-    compatibility: {
-      ...compatibility,
-      peripherals: { questionnaires: { getPending } } as never,
-    },
-    agentService: localAgentService,
-  });
-  const classifier = mocked.turnOptions?.classifyQueuedItem;
-  if (!classifier)
-    throw new Error("Turn System queue classifier was not composed");
-  const item = {
-    itemId: "goal-queue-1",
-    sessionId: "session-1",
-    agentName: "mavis",
-    source: "thread-goal" as const,
-    status: "queued" as const,
-    clientRequestId: "thread-goal-followup:turn-1",
-    message: { content: "continue goal", attachments: [] },
-    createdAt: 1,
-  };
-  classifyGoalItem.mockImplementation(async (_item, hasPendingPlan) => {
-    if (hasPendingPlan)
-      planFenceReads.push(await hasPendingPlan("session-1").then(String));
-    return "ready" as const;
-  });
-
-  await expect(classifier(item)).resolves.toBe("ready");
-
-  // The Plan fence reader is handed to Goal selection so a Plan-blocked Goal can
-  // name `plan` as its wait reason. It is an addition, not a replacement: the
-  // shared questionnaire precheck and the outer Plan fence both still run for
-  // Goal items, so nothing (budget-limit continuations included) can be admitted
-  // by skipping them.
-  expect(getPending).toHaveBeenCalledWith({
-    agentName: "mavis",
-    sessionId: "session-1",
-  });
-  expect(classifyGoalItem).toHaveBeenCalledWith(item, expect.any(Function));
-  expect(planFenceReads).toEqual(["false"]);
-  await services.close();
-}
-
-async function assertGoalQueueYieldsToUserWork(): Promise<void> {
-  const services = await createRuntimeServices({
-    db: {} as AppDb,
-    dataDir: "/data",
-    scheduler: {} as SchedulerClient,
-    eventBus: new EventBus<GlobalEvent>(),
-    compatibility: defaultCompatibility(),
-    agentService: localAgentService,
-  });
-  const yields = mocked.turnOptions?.shouldYieldFifoPosition;
-  if (!yields) throw new Error("Queue FIFO yield policy was not composed");
-  const list = vi.mocked(mocked.sessionSystem.queue.committed.list);
-  const queueItem = (source: string) => ({
-    itemId: `item-${source}`,
-    sessionId: "session-1",
-    agentName: "mavis",
-    source,
-    status: "queued" as const,
-    message: { content: "queued", attachments: [] },
-    createdAt: 1,
-  });
-  const goalItem = queueItem("thread-goal");
-  const userItem = queueItem("api");
-
-  list.mockResolvedValueOnce([queueItem("api")] as never);
-  await expect(yields(goalItem as never)).resolves.toBe(true);
-  // A queued questionnaire reply is user work too: it is what unblocks the very
-  // gate the Goal is waiting on.
-  list.mockResolvedValueOnce([queueItem("questionnaire")] as never);
-  await expect(yields(goalItem as never)).resolves.toBe(true);
-  // Autonomous work behind an autonomous head never preempts it.
-  list.mockResolvedValueOnce([queueItem("thread-goal")] as never);
-  await expect(yields(goalItem as never)).resolves.toBe(false);
-  // Only the Goal source yields: an ordinary user item that a gate defers keeps
-  // blocking the queue, so nothing bypasses the questionnaire gate.
-  list.mockResolvedValueOnce([queueItem("api")] as never);
-  await expect(yields(userItem as never)).resolves.toBe(false);
-  expect(list).toHaveBeenCalledWith("session-1");
-  await services.close();
-}
-
 async function assertAskUserGateDefersQueueClassification(): Promise<void> {
   const compatibility = defaultCompatibility();
   const getPending = vi
     .fn()
     .mockResolvedValueOnce({ id: "question-1" } as never)
     .mockResolvedValueOnce(undefined as never);
-  const classifyGoalItem = vi.mocked(
-    compatibility.sessionV2.goals.classifyQueuedItem,
-  );
   const services = await createRuntimeServices({
     db: {
       get: () => undefined,
@@ -1438,19 +1324,14 @@ async function assertAskUserGateDefersQueueClassification(): Promise<void> {
     agentName: "mavis",
     sessionId: "session-1",
   });
-  expect(classifyGoalItem).not.toHaveBeenCalled();
 
   await expect(classifier(item)).resolves.toBe("ready");
-  expect(classifyGoalItem).toHaveBeenCalledWith(item, expect.any(Function));
   await services.close();
 }
 
 async function assertQuestionnaireReplyBypassesAskUserGates(): Promise<void> {
   const compatibility = defaultCompatibility();
   const getPending = vi.fn(async () => ({ id: "question-1" }) as never);
-  const classifyGoalItem = vi.mocked(
-    compatibility.sessionV2.goals.classifyQueuedItem,
-  );
   const services = await createRuntimeServices({
     db: {
       get: () => undefined,
@@ -1491,7 +1372,6 @@ async function assertQuestionnaireReplyBypassesAskUserGates(): Promise<void> {
   await expect(classifier(item)).resolves.toBe("ready");
 
   expect(getPending).not.toHaveBeenCalled();
-  expect(classifyGoalItem).not.toHaveBeenCalled();
   await services.close();
 }
 
@@ -1753,18 +1633,6 @@ describe("runtime services composition", () => {
   });
 });
 
-describe("runtime services Goal queue composition", () => {
-  it(
-    "hands the Plan fence reader to Goal queue classification without replacing the shared gates",
-    assertGoalQueueReadsPlanFence,
-  );
-
-  it(
-    "lets a blocked Goal item yield the FIFO head to queued user work only",
-    assertGoalQueueYieldsToUserWork,
-  );
-});
-
 async function assertRuntimeServicesComposition() {
   const db = {} as AppDb;
   const scheduler = {} as SchedulerClient;
@@ -1842,7 +1710,6 @@ async function assertRuntimeServicesComposition() {
   expect(queryCollapseMocked.keyResolverOptions).toEqual({
     state: mocked.sessionSystem.queryCollapse.state,
     messages: mocked.sessionSystem.messages.repository,
-    getGoalBySession: compatibility.sessionV2.goals.getBySession,
   });
   expect(queryCollapseMocked.deliveryOptions).toMatchObject({
     messages: mocked.sessionSystem.messages.userMessages,
@@ -1932,9 +1799,6 @@ async function assertRuntimeServicesComposition() {
   expect(mocked.conversationApplicationOptions).not.toHaveProperty("safety");
   expect(mocked.conversationApplicationOptions).toMatchObject({
     attachmentRegistration: compatibility.attachmentRegistration,
-    threadGoal: {
-      pauseActiveForAbort: compatibility.sessionV2.goals.pauseActiveForAbort,
-    },
   });
   expect(mocked.conversationApplicationOptions).not.toHaveProperty(
     "workspaceGate",
@@ -3057,107 +2921,6 @@ describe("runtime persisted-state recovery policy", () => {
   });
 });
 
-describe("Goal verifier service binding", () => {
-  it("binds both backends, immutable transcript capture, and the readonly child extension", async () => {
-    const bindVerifier =
-      vi.fn<
-        NonNullable<
-          V1ServiceCompatibility["sessionV2"]["goals"]["bindVerifier"]
-        >
-      >();
-    const compatibility = defaultCompatibility();
-    Object.assign(compatibility.sessionV2.goals, { bindVerifier });
-    const canonicalMessage = { role: "user", content: "fixed evidence" };
-    mocked.sessionSystem.canonicalHistory.inspectActive.mockResolvedValue({
-      revision: "sha256:goal-evaluator",
-      messages: [canonicalMessage],
-    });
-    const services = await createRuntimeServices({
-      db: {} as AppDb,
-      dataDir: "/data",
-      scheduler: {} as SchedulerClient,
-      eventBus: new EventBus<GlobalEvent>(),
-      compatibility,
-      agentService: localAgentService,
-    });
-
-    expect(bindVerifier).toHaveBeenCalledOnce();
-    const [verifier, reader] = bindVerifier.mock.calls[0] ?? [];
-    expect(verifier?.dispatch).toEqual(expect.any(Function));
-    expect(mocked.agentHostOptions?.["normalExtensions"]).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: "local-goal-verifier-readonly" }),
-        expect.objectContaining({ id: "local-goal-budget-summary" }),
-      ]),
-    );
-    // Without this the child's per-request cap would never reach the Turn, and
-    // only the coordinator's cumulative check would remain.
-    const outputTokenCap = mocked.agentHostOptions?.["outputTokenCap"] as
-      | { resolveOutputTokenCap: (input: unknown) => number | undefined }
-      | undefined;
-    expect(outputTokenCap?.resolveOutputTokenCap).toEqual(expect.any(Function));
-    expect(outputTokenCap?.resolveOutputTokenCap({})).toBeUndefined();
-    const captured = await reader?.capture("session-goal");
-    canonicalMessage.content = "concurrent mutation";
-    expect(captured).toEqual({
-      messages: [{ role: "user", content: "fixed evidence" }],
-      truncated: false,
-    });
-    expect(
-      mocked.sessionSystem.canonicalHistory.inspectActive,
-    ).toHaveBeenCalledWith("session-goal");
-    await services.close();
-  });
-
-  it("captures only the newest bounded Goal verifier transcript and reports truncation", async () => {
-    const bindVerifier =
-      vi.fn<
-        NonNullable<
-          V1ServiceCompatibility["sessionV2"]["goals"]["bindVerifier"]
-        >
-      >();
-    const compatibility = defaultCompatibility();
-    Object.assign(compatibility.sessionV2.goals, { bindVerifier });
-    const canonicalMessages = Array.from({ length: 201 }, (_, index) => ({
-      role: "user",
-      content: `evidence-${index}`,
-    }));
-    mocked.sessionSystem.canonicalHistory.inspectActive.mockResolvedValue({
-      revision: "sha256:goal-evaluator-bounded",
-      messages: canonicalMessages,
-    });
-    const services = await createRuntimeServices({
-      db: {} as AppDb,
-      dataDir: "/data",
-      scheduler: {} as SchedulerClient,
-      eventBus: new EventBus<GlobalEvent>(),
-      compatibility,
-      agentService: localAgentService,
-    });
-
-    const [, reader] = bindVerifier.mock.calls[0] ?? [];
-    const captured = await reader?.capture("session-goal-bounded");
-    const newestCanonicalMessage = canonicalMessages.at(-1);
-    if (!newestCanonicalMessage)
-      throw new Error("expected bounded canonical transcript");
-    newestCanonicalMessage.content = "concurrent mutation";
-    expect(captured).toMatchObject({
-      truncated: true,
-      truncationNote: expect.stringContaining("newest 200 messages"),
-    });
-    expect(captured?.messages).toHaveLength(200);
-    expect(captured?.messages[0]).toEqual({
-      role: "user",
-      content: "evidence-1",
-    });
-    expect(captured?.messages[199]).toEqual({
-      role: "user",
-      content: "evidence-200",
-    });
-    await services.close();
-  });
-});
-
 describe("runtime Browser services lifecycle", () => {
   it("treats an unspecified runtime owner as Desktop Plugin-managed Browser activation", async () => {
     const compatibility = defaultCompatibility();
@@ -3904,7 +3667,6 @@ function defaultCompatibility(
         resolve: vi.fn(async () => ({
           nativeTools: [],
           mcpEntries: [],
-          threadGoalTools: [],
           cuRuntimeAvailable: false,
         })),
       },
@@ -4004,12 +3766,6 @@ function defaultCompatibility(
       permissions: {
         copyForFork: vi.fn(async () => undefined),
         deleteSession: vi.fn(async () => undefined),
-      },
-      goals: {
-        deleteSession: vi.fn(async () => undefined),
-        getBySession: vi.fn(async () => undefined),
-        classifyQueuedItem: vi.fn(async () => "ready" as const),
-        pauseActiveForAbort: vi.fn(async () => undefined),
       },
       workspace: {
         defaultDirectory: () => "/workspace",

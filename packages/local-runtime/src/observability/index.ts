@@ -31,7 +31,6 @@ export {
 } from './diagnostic-bundle.js';
 export {
   createLocalRuntimeTelemetrySink,
-  createThreadGoalObservabilityEventSink,
   createMatrixToolLogger,
 } from './adapters.js';
 export type {

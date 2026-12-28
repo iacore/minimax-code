@@ -106,7 +106,7 @@ export function createSecretFreeTurnAssemblyContext<TAgent extends AgentExecutio
     // Turn renders no user prompt prefix that has to reach the model.
     directUserInput: isDirectUserInput(input.request),
     sendsUserMessage: input.request.executionMode !== 'continuation',
-    ...nextStepContext(input, scope.session, sideChat, turnIntent?.kind),
+    ...nextStepContext(input, scope.session, sideChat),
     ...(outputSchema !== undefined || scope.preparation.outputRevisionInstruction !== undefined
       ? {
           outputContract: {
@@ -164,34 +164,10 @@ function projectTurnIntent(
     return { kind: 'cloud-handoff', attributes: { trigger: 'slash' } };
   }
 
-  // The Goal verifier child is an ordinary `task` delegation; the run id in its
-  // origin is what lets the host attach the verification contract and this
-  // run's execution caps to that one Turn.
-  if (provenance.source === 'task') {
-    return projectGoalVerifierIntent(readRecord(provenance.sourceContext?.origin));
-  }
   if (provenance.source === 'code_review') {
     return projectCodeReviewIntent(readRecord(provenance.sourceContext?.review));
   }
   return undefined;
-}
-
-function projectGoalVerifierIntent(
-  origin: Readonly<Record<string, unknown>>,
-): TurnAssemblyCtx['turnIntent'] | undefined {
-  const verifier = readRecord(origin.goalVerifier);
-  if (
-    typeof verifier.runId !== 'string' ||
-    verifier.runId.trim().length === 0 ||
-    typeof verifier.profile !== 'string' ||
-    verifier.profile.trim().length === 0
-  ) {
-    return undefined;
-  }
-  return {
-    kind: 'goal-verifier',
-    attributes: { runId: verifier.runId, profile: verifier.profile },
-  };
 }
 
 function projectCodeReviewIntent(
@@ -356,12 +332,11 @@ function nextStepContext(
   input: AgentHostRunInput,
   session: SessionContext,
   sideChat: boolean,
-  turnIntentKind?: string,
 ) {
   const sessionEligible = isNextStepSession(session, sideChat);
   return {
     nextStepSessionEligible: sessionEligible,
-    nextStepEligible: sessionEligible && isNextStepTurn(input, turnIntentKind),
+    nextStepEligible: sessionEligible && isNextStepTurn(input),
     nextStepUnattended: UNATTENDED_CARD_SOURCES.has(input.request.provenance.source),
     nextStepReplyOnly: sideChat,
   };
@@ -383,16 +358,13 @@ function isNextStepSession(session: SessionContext, sideChat: boolean): boolean 
 
 /**
  * Turns that may show a card: a send, an edited resend, Continue, an answered question, a cron
- * run, a background-task notice or a message from another Session. IM input is left out, whatever its source, because those replies carry no clickable answer;
- * an answer that resumes a Goal's turn belongs to the Goal, which never shows a card.
+ * run, a background-task notice or a message from another Session. IM input is left out, whatever its source, because those replies carry no clickable answer.
  */
-function isNextStepTurn(input: AgentHostRunInput, turnIntentKind?: string): boolean {
+function isNextStepTurn(input: AgentHostRunInput): boolean {
   const provenance = input.request.provenance;
   return (
     (FOREGROUND_USER_SOURCES.has(provenance.source) ||
       UNATTENDED_CARD_SOURCES.has(provenance.source)) &&
-    !arrivedThroughChannel(input.request) &&
-    readRecord(provenance.sourceContext?.questionnaireOwner).kind !== 'thread-goal' &&
-    !turnIntentKind?.startsWith('goal-')
+    !arrivedThroughChannel(input.request)
   );
 }

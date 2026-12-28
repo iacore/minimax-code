@@ -111,11 +111,6 @@ import {
   type AskUserConfig,
 } from "./ask-user-config.js";
 import {
-  GOAL_CONFIG_DEFAULTS,
-  parseGoalConfig,
-  type GoalConfig,
-} from "./goal-config.js";
-import {
   TOOL_RESULT_COMPACTION_DEFAULTS,
   parseToolResultCompactionConfig,
   type ToolResultCompactionSettings,
@@ -385,7 +380,6 @@ export type * from "./asr.js";
  *   desktopPlanModeAgentEntry: false
  *   ptc: false
  *   taskHistoryProjectGrouping: false
- *   threadGoal: false
  *   mcodeTools: false
  *   codexOAuth: false
  * ```
@@ -552,13 +546,6 @@ export interface BetaConfig {
    * every channel. See runtime-flags.ts.
    */
   taskHistoryProjectGrouping: boolean;
-  /**
-   * Thread Goal UI, tools, accounting, and auto-continuation. Dev/test and
-   * internal prod builds default ON for dogfooding; external and inside prod
-   * builds default OFF but can be explicitly enabled with
-   * `beta.threadGoal: true` in config.yaml.
-   */
-  threadGoal: boolean;
   /**
    * Bundled mcode-tools CLI and Electron Device Flow integration. Packaged
    * dev/test/staging/prod builds default ON on macOS/Linux/Windows. An explicit
@@ -733,7 +720,6 @@ export const BETA_FEATURE_DEFS = {
     defaultVisibility: "online",
     configurableVisibility: "online",
   },
-  threadGoal: { defaultVisibility: "online", configurableVisibility: "online" },
   mcodeTools: {
     defaultVisibility: "none",
     defaultBuildEnvironments: ["dev", "test", "staging", "prod"],
@@ -1134,12 +1120,8 @@ export interface Config extends WorktreeConfig, PtcConfigFields, AdvisorConfigFi
   /** Fetch the selected upstream before creating a new worktree. */
   /** Automatic prompt delivery policy. */
   promptConfig: PromptConfig;
-  /** Durable Goal policy, budgets, breaker, and verifier defaults. */
-  goal: GoalConfig;
   /** Process sandbox product policy. Runtime-only fields are derived elsewhere. */
   sandbox: SandboxConfig;
-  /** Non-fatal corrections made while parsing Goal policy. */
-  goalWarnings: readonly string[];
   configIssues: readonly ConfigIssue[];
 }
 
@@ -1897,9 +1879,7 @@ const DEFAULTS: Omit<
     mode: "inline",
     modeSource: "default",
   },
-  goal: structuredClone(GOAL_CONFIG_DEFAULTS),
   sandbox: structuredClone(SANDBOX_CONFIG_DEFAULTS),
-  goalWarnings: [],
   configIssues: [],
 };
 
@@ -2077,7 +2057,6 @@ export function resolveConfigFromRaw(
       devPort = gitInfo.uiPort;
     }
   }
-  const goalParsed = section("goal", (source) => parseGoalConfig(source.goal));
   const managedProvider = section(["provider", "defaultModel"], (source) =>
     applyRequiredProviderOverrides(
       {
@@ -2288,8 +2267,6 @@ export function resolveConfigFromRaw(
     promptConfig: section("promptConfig", (source) => resolvePromptConfig(source.promptConfig)),
     smartCleanup: section("smartCleanup", (source) => parseExplicitEnabled(source.smartCleanup)),
     ...(storageRetention ? { storageRetention } : {}),
-    goal: goalParsed.config,
-    goalWarnings: goalParsed.warnings,
     sandbox: section("sandbox", (source) => parseSandboxConfig(source.sandbox)),
     configIssues,
   };

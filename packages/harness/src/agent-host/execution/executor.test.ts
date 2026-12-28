@@ -1107,7 +1107,6 @@ describe('LocalRuntimeTurnExecutor Bash output capability', () => {
             },
           ],
           mcpEntries: [],
-          threadGoalTools: [],
           cuRuntimeAvailable: false,
         },
         agentProfile: profile,
@@ -1386,7 +1385,6 @@ describe('LocalRuntimeTurnExecutor PTC program Bash promotion', () => {
         sources: {
           nativeTools: source === null ? [bash] : [bash, output],
           mcpEntries: [],
-          threadGoalTools: [],
           cuRuntimeAvailable: false,
         },
         agentProfile: {
@@ -2630,7 +2628,7 @@ describe('LocalRuntimeTurnExecutor prompt suggestion', () => {
     expect(committed).toHaveBeenCalledOnce();
   });
 
-  it.each(['goal-continuation', 'goal-summary', 'plan', 'hidden-input'] as const)(
+  it.each(['plan', 'hidden-input'] as const)(
     'does not collect or generate a suggestion for %s',
     async (kind) => {
       const base = managedInput();
@@ -2638,14 +2636,10 @@ describe('LocalRuntimeTurnExecutor prompt suggestion', () => {
         managedInput({
           request: {
             ...base.request,
-            ...(kind === 'goal-continuation'
-              ? { provenance: { source: 'thread-goal', routingFingerprint: 'goal:continuation' } }
-              : {}),
             ...(kind === 'hidden-input' ? { genuineUserQueryText: '' } : {}),
           },
           assemblyContext: {
             ...base.assemblyContext,
-            ...(kind === 'goal-summary' ? { turnIntent: { kind: 'goal-budget-summary' } } : {}),
             ...(kind === 'plan'
               ? { plan: { active: true as const, canonicalPath: '/plan.md' } }
               : {}),
@@ -6597,15 +6591,15 @@ describe('LocalRuntimeTurnExecutor abnormal lifecycle failure handling', () => {
 });
 
 describe('LocalRuntimeTurnExecutor host output token cap', () => {
-  const VERIFIER_INTENT = {
-    kind: 'goal-verifier',
-    attributes: { runId: 'run-1', profile: 'goal-verifier-readonly' },
+  const CAPPED_INTENT = {
+    kind: 'code-review',
+    attributes: { runId: 'run-1', profile: 'review-readonly' },
   } as const;
 
-  function verifierExecutionInput(): LocalTurnExecutionInput {
+  function cappedExecutionInput(): LocalTurnExecutionInput {
     const base = executionInput();
     return executionInput({
-      assemblyContext: { ...base.assemblyContext, turnIntent: VERIFIER_INTENT },
+      assemblyContext: { ...base.assemblyContext, turnIntent: CAPPED_INTENT },
     });
   }
 
@@ -6665,13 +6659,13 @@ describe('LocalRuntimeTurnExecutor host output token cap', () => {
     await expect(providerMaxTokens(llm, { maxTokens: 500_000 })).resolves.toBe(500_000);
   });
 
-  it('binds the resolved cap to the verifier child provider request', async () => {
+  it('binds the resolved cap to the child provider request', async () => {
     const llm = await capturedLlm(
       {
         ...options(async () => undefined),
         outputTokenCap: { resolveOutputTokenCap: () => 1_000 },
       },
-      verifierExecutionInput(),
+      cappedExecutionInput(),
     );
 
     expect(llm.hostMaxOutputTokens).toBe(1_000);
@@ -6685,10 +6679,10 @@ describe('LocalRuntimeTurnExecutor host output token cap', () => {
 
     await capturedLlm(
       { ...options(async () => undefined), outputTokenCap: { resolveOutputTokenCap } },
-      verifierExecutionInput(),
+      cappedExecutionInput(),
     );
 
-    expect(resolveOutputTokenCap).toHaveBeenCalledWith({ turnIntent: VERIFIER_INTENT });
+    expect(resolveOutputTokenCap).toHaveBeenCalledWith({ turnIntent: CAPPED_INTENT });
   });
 
   it('keeps the resolver live after assembly and refuses a released budget owner', async () => {
@@ -6698,7 +6692,7 @@ describe('LocalRuntimeTurnExecutor host output token cap', () => {
         ...options(async () => undefined),
         outputTokenCap: { resolveOutputTokenCap: () => remaining },
       },
-      verifierExecutionInput(),
+      cappedExecutionInput(),
     );
     await expect(providerMaxTokens(llm)).resolves.toBe(1_000);
     remaining = 200;
@@ -6905,7 +6899,6 @@ async function runPtcCompactionScenario(scenario: {
     sources: {
       nativeTools: [ptcChildTool('read'), ptcChildTool('bash')],
       mcpEntries: [],
-      threadGoalTools: [],
       cuRuntimeAvailable: false,
     },
     llmModel: {

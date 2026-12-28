@@ -1,10 +1,5 @@
 import type { MessageRepository, QueryCollapseState } from '../../service/session-system/index.js';
 
-interface QueryCollapseGoalState {
-  readonly goalId: string;
-  readonly status: string;
-}
-
 const STEERING_QUERY_MARKER = ':s:';
 
 export interface QueryCollapseKeyResolver {
@@ -15,11 +10,10 @@ export interface QueryCollapseKeyResolver {
 export interface QueryCollapseKeyResolverOptions {
   readonly state: Pick<QueryCollapseState, 'findByCurrentTurn' | 'findByKey'>;
   readonly messages?: Pick<MessageRepository, 'listRecent'>;
-  readonly getGoalBySession?: (sessionId: string) => Promise<QueryCollapseGoalState | undefined>;
 }
 
-export function queryCollapseQueryKey(turnId: string, goalId?: string): string {
-  return goalId ? `goal:${goalId}:turn:${turnId}` : `turn:${turnId}`;
+export function queryCollapseQueryKey(turnId: string): string {
+  return `turn:${turnId}`;
 }
 
 /** Explicit steered-provenance fields projected next to a message `query_key`. */
@@ -78,13 +72,7 @@ async function resolveNewQueryKey(
   } catch {
     // Identity remains derivable when the optional sidecar is unavailable.
   }
-  if (!options.getGoalBySession) return queryCollapseQueryKey(turnId);
-  try {
-    const goal = await options.getGoalBySession(sessionId);
-    return queryCollapseQueryKey(turnId, goal?.status === 'complete' ? undefined : goal?.goalId);
-  } catch {
-    return queryCollapseQueryKey(turnId);
-  }
+  return queryCollapseQueryKey(turnId);
 }
 
 async function latestVisibleQueryKey(

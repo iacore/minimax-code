@@ -362,8 +362,6 @@ export function normalizeTuiQuestionnaireRequest(
   if (steps.some((step) => !step)) return undefined;
   const requester = readQuestionnaireRequester(value.requester);
   const tool = readQuestionnaireTool(value.tool);
-  const purpose = readQuestionnairePurpose(value.purpose);
-  if (Object.hasOwn(value, 'purpose') && purpose === undefined) return undefined;
   const modeProjection = readQuestionnaireMode(value);
   if (!modeProjection) return undefined;
   const strictPlanPresentation = readStrictPlanPresentation(value.presentation);
@@ -380,7 +378,6 @@ export function normalizeTuiQuestionnaireRequest(
     ...(typeof value.title === 'string' ? { title: value.title } : {}),
     ...(tool ? { tool } : {}),
     ...(requester ? { requester } : {}),
-    ...(purpose ? { purpose } : {}),
     ...(modeProjection.mode ? { mode: modeProjection.mode } : {}),
     ...(modeProjection.modePayload ? { modePayload: modeProjection.modePayload } : {}),
     presentation: strictPlanPresentation ?? {
@@ -394,7 +391,6 @@ export function normalizeTuiQuestionnaireRequest(
           : true,
     },
     steps: steps as TuiQuestionnaireRequest['steps'],
-    ...(value.expiresAt !== undefined ? { expiresAt: value.expiresAt as never } : {}),
     ...(typeof value.status === 'number' ? { status: value.status as never } : {}),
     ...(value.createdAt !== undefined ? { createdAt: value.createdAt as never } : {}),
   };
@@ -452,12 +448,6 @@ function readQuestionnaireMode(value: Record<string, unknown>):
       planReview: { markdown: rawPlanReview.markdown, path: rawPlanReview.path },
     },
   };
-}
-
-function readQuestionnairePurpose(value: unknown): TuiQuestionnaireRequest['purpose'] | undefined {
-  if (value === 1 || value === 'goal') return 'goal';
-  if (value === 0 || value === 'general') return 'general';
-  return undefined;
 }
 
 function readQuestionnaireStep(

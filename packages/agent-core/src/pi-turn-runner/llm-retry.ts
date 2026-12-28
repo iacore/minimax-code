@@ -81,7 +81,6 @@ export type LLMCallScope =
   | 'title'
   | 'archive-title'
   | 'memory'
-  | 'goal-evaluator'
   | 'miniapp-ideas'
   | 'handoff-recommendation'
   | 'handoff-summary'

@@ -1,5 +1,4 @@
 import type { RuntimeConversation } from '@mavis/conversation-contract';
-import type { ThreadGoalStatus } from '@mavis/goal';
 import type {
   AskQuestionnaireMode,
   AskQuestionnaireModePayload,
@@ -14,19 +13,6 @@ import type { GlobalEventPublisher } from '../events/global-events.js';
 import type { LocalMessageChannelContext } from '../messages/input.js';
 import type { LocalSessionRecord } from '../sessions/controller.js';
 import type { QuestionnaireRequestRecord, QuestionnaireRequestStore } from './store.js';
-
-export const GOAL_QUESTIONNAIRE_AUTO_REPLY_MS = 5 * 60 * 1000;
-
-export interface QuestionnaireAutoReplySchedulerPort {
-  schedule(record: QuestionnaireRequestRecord): void;
-  scheduleRetry(requestId: string, sessionId: string): void;
-  cancel(requestId: string): void;
-}
-
-export interface QuestionnaireGoal {
-  goalId: string;
-  status: ThreadGoalStatus;
-}
 
 export type QuestionnaireOwnedAction =
   | { readonly kind: 'reply'; readonly reply: AskQuestionnaireReplyPayload }
@@ -96,10 +82,6 @@ export interface LocalQuestionnaireServiceDeps {
   notifySessionTurnFinished?: (sessionId: string, status: 'finished') => void;
   ownedActionHandler?: QuestionnaireOwnedActionHandler;
   onOwnedActionFailure?: (requestId: string) => void;
-  resolveGoal?: (sessionId: string) => Promise<QuestionnaireGoal | undefined>;
-  canStartAutoReply?: (sessionId: string) => boolean;
-  tryAcquireReplyInjection?: (requestId: string) => (() => void) | undefined;
-  autoReplyScheduler?: QuestionnaireAutoReplySchedulerPort;
   /**
    * Decision v3 ask_user suppression probe: true while the session's active
    * Turn holds unconsumed user-producer steering. The ask_user tool adapter

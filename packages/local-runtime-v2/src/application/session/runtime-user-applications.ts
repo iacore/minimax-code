@@ -9,12 +9,6 @@ type SkillApplicationInput = Parameters<typeof createRuntimeSkillApplication>;
 interface RuntimeUserApplicationOptions {
   readonly compatibility: {
     readonly attachmentRegistration: ConversationApplicationInput['attachmentRegistration'];
-    readonly sessionV2: {
-      readonly goals: {
-        readonly pauseActiveForAbort: ConversationApplicationInput['pauseActiveForAbort'];
-        readonly pauseActiveByModel?: ConversationApplicationInput['pauseActiveByModel'];
-      };
-    };
   };
   readonly metrics?: ConversationApplicationInput['metrics'];
 }
@@ -40,10 +34,6 @@ export function createRuntimeUserApplications(input: {
       turnSystem: input.owners.turnSystem,
       runtimeConversation: input.owners.runtimeConversation,
       attachmentRegistration: input.options.compatibility.attachmentRegistration,
-      pauseActiveForAbort: input.options.compatibility.sessionV2.goals.pauseActiveForAbort,
-      ...(input.options.compatibility.sessionV2.goals.pauseActiveByModel
-        ? { pauseActiveByModel: input.options.compatibility.sessionV2.goals.pauseActiveByModel }
-        : {}),
       metrics: input.options.metrics,
       queryCollapseKeys: input.queryCollapseKeys,
     }),

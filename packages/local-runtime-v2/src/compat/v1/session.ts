@@ -87,26 +87,6 @@ export interface V1SessionCompatibility {
     }): Promise<void>;
     deleteSession(sessionId: string): Promise<void>;
   };
-  readonly goals: {
-    deleteSession(sessionId: string): Promise<void>;
-    getBySession(sessionId: string): Promise<
-      | {
-          readonly goalId: string;
-          readonly status: string;
-        }
-      | undefined
-    >;
-    classifyQueuedItem: CreatedLocalRuntimeHost['apiHost']['classifyThreadGoalQueuedItem'];
-    prepareTurnAdmission?: CreatedLocalRuntimeHost['apiHost']['prepareThreadGoalTurnAdmission'];
-    pauseActiveForAbort(sessionId: string): Promise<void>;
-    pauseActiveByModel(sessionId: string): Promise<void>;
-    bindAutomationOwnerConflictReader?(
-      reader: (sessionId: string) => Promise<boolean> | boolean,
-    ): void;
-    bindVerifier?: CreatedLocalRuntimeHost['apiHost']['bindThreadGoalVerifier'];
-    /** Builds the v1-owned delegation runner the subagent verifier backend dispatches into. */
-    createSubagentExecution?: CreatedLocalRuntimeHost['apiHost']['createThreadGoalVerifierExecution'];
-  };
   readonly workspace: {
     defaultDirectory(): string;
   };
@@ -207,25 +187,6 @@ export function createV1SessionCompatibility(
     permissions: {
       copyForFork: (input) => api.copyPermissionStateForFork(input),
       deleteSession: (sessionId) => api.deletePermissionStateForSession(sessionId),
-    },
-    goals: {
-      deleteSession: async (sessionId) => {
-        await api.deleteThreadGoalForSession(sessionId);
-      },
-      getBySession: async (sessionId) => {
-        const goal = await api.threadGoal.store.getBySession(sessionId);
-        return goal ? { goalId: goal.goalId, status: goal.status } : undefined;
-      },
-      classifyQueuedItem: (item, hasPendingPlan) =>
-        api.classifyThreadGoalQueuedItem(item, hasPendingPlan),
-      prepareTurnAdmission: (input) => api.prepareThreadGoalTurnAdmission(input),
-      pauseActiveForAbort: (sessionId) => api.threadGoal.pauseActiveGoalForAbort(sessionId),
-      pauseActiveByModel: (sessionId) => api.threadGoal.pauseActiveGoalForAbort(sessionId),
-      bindAutomationOwnerConflictReader: (reader) =>
-        api.bindThreadGoalAutomationOwnerConflictReader(reader),
-      bindVerifier: (verifier, transcriptWindowReader) =>
-        api.bindThreadGoalVerifier(verifier, transcriptWindowReader),
-      createSubagentExecution: (registry) => api.createThreadGoalVerifierExecution(registry),
     },
     workspace: {
       defaultDirectory: () => api.resolveDefaultWorkspaceDir(),

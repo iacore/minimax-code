@@ -3,8 +3,6 @@ import type { ToolDiagnosticLogger as MatrixToolLogger } from "./tool-logger.js"
 import type { LocalRuntimeTelemetrySink } from "../sessions/router.js";
 import type { ObservabilityLogger } from "./types.js";
 import type { LocalEvalReporterFactoryLike } from "../eval/types.js";
-import { reportThreadGoalEvalEvent } from "../thread-goal/eval-observability.js";
-import type { ThreadGoalRuntimeEventSink } from "../thread-goal/events.js";
 
 export function createLocalRuntimeTelemetrySink(
   logger: ObservabilityLogger,
@@ -27,37 +25,6 @@ export function createLocalRuntimeTelemetrySink(
     } else {
       child.info(`runtime turn ${event.phase}`, fields);
     }
-  };
-}
-
-/** Records one safe local Goal event together with its best-effort Session Clio outcome. */
-export function createThreadGoalObservabilityEventSink(
-  logger: ObservabilityLogger,
-  reporterFactory?: LocalEvalReporterFactoryLike,
-): ThreadGoalRuntimeEventSink {
-  const goalLogger = logger.child({ component: "local-runtime.thread-goal" });
-  return (event) => {
-    const deliveries = reporterFactory
-      ? reportThreadGoalEvalEvent(reporterFactory, event)
-      : [
-          {
-            sessionId: event.payload.sessionId,
-            trajectory: "parent" as const,
-            outcome: "not_configured" as const,
-          },
-        ];
-    const payload = event.payload as Record<string, unknown>;
-    const child = goalLogger.child({
-      sessionId: event.payload.sessionId,
-      ...(typeof payload.turnId === "string" ? { turnId: payload.turnId } : {}),
-    });
-    child.info("Thread Goal runtime decision", {
-      schema: "mavis.goal_runtime_event.v1",
-      eventType: event.type,
-      eventAtMs: event.at,
-      payload,
-      clioDeliveries: deliveries,
-    });
   };
 }
 

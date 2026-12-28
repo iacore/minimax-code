@@ -52,7 +52,6 @@ import type { RuntimeConversation } from '@mavis/conversation-contract';
 import type { InternalTurnPromptReadRegistry, PromptSnapshotSource } from '@mavis/agent-core';
 import { HostedReviewCapability } from '../review/hosted-capability.js';
 import { resolveBuiltinReviewPromptDir } from '../review/preparation.js';
-import { classifyThreadGoalFailure } from '../thread-goal/failure-classification.js';
 import { createHostedSkillCapabilities } from './hosted-agent-skill-capabilities.js';
 
 export type { HostedContextUsageAttemptInput } from '../context/hosted-agent-context-usage-capabilities.js';
@@ -387,7 +386,7 @@ export function createHostedAgentCapabilities(
     turnLifecycle: {
       started: (input: HostedTurnLifecycleInput) => host.beginHostedTurn(input),
       checkBudget: (input: HostedTurnBudgetCheckInput) => host.checkHostedTurnBudget(input),
-      classifyFailure: classifyThreadGoalFailure,
+      classifyFailure: () => 'unknown',
       settled: (input: HostedTurnSettlementInput) => host.settleHostedTurn(input),
       abandoned: (input: HostedTurnLifecycleInput) => host.abandonHostedTurn(input),
     },

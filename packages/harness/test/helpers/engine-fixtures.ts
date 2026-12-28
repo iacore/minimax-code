@@ -289,7 +289,7 @@ function engineCompactionHost(): HarnessCompactionScope['host'] {
     },
     tools: {
       contribute: vi.fn(async () => ({
-        tools: { nativeTools: [], mcpEntries: [], threadGoalTools: [], cuRuntimeAvailable: false },
+        tools: { nativeTools: [], mcpEntries: [], cuRuntimeAvailable: false },
       })),
     },
     safety: {

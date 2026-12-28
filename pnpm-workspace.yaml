@@ -15,7 +15,6 @@ packages:
   - "packages/agent-modules/context-manager"
   - "packages/agent-modules/conversation-contract"
   - "packages/agent-modules/cron"
-  - "packages/agent-modules/goal"
   - "packages/local-runtime"
   - "packages/local-runtime-v2"
   - "packages/agent-modules/mcp"

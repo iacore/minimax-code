@@ -257,12 +257,10 @@ export function parseSessionExtraData(raw: string): SessionExtraData {
       'extra_data_json',
     ),
     appMode: readOptionalEnum(record, 'appMode', ['coding', 'work'], 'extra_data_json'),
-    interactionMode: readOptionalEnum(
-      record,
-      'interactionMode',
-      ['plan', 'goal'],
-      'extra_data_json',
-    ),
+    interactionMode:
+      record.interactionMode === 'goal'
+        ? undefined
+        : readOptionalEnum(record, 'interactionMode', ['plan'], 'extra_data_json'),
     agentShell:
       record.agentShell === undefined ? undefined : parseResolvedAgentShell(record.agentShell),
     agentShellPreference:

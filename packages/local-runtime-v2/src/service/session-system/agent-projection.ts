@@ -22,7 +22,7 @@ import {
   ptcToolCallDisplayMessage,
 } from './messages/ptc/display-tool-calls.js';
 import { projectPtcSafetyDisplay } from './messages/ptc/safety-reconcile.js';
-import { describeRetractedInput, type RetractedGoalKickoff } from './messages/retracted-input.js';
+import { describeRetractedInput } from './messages/retracted-input.js';
 import type { QueryCollapseProjector } from './query-collapse-projector.js';
 import type {
   ConversationActionProjectionService,
@@ -334,8 +334,6 @@ export type SessionConversationFact =
       readonly slowNetworkRead?: true;
       /** 被撤回的用户输入是哪份普通问卷的回答。 */
       readonly questionnaireRequestId?: string;
-      /** 被撤回的用户输入是哪个目标的第一轮。 */
-      readonly goalKickoff?: RetractedGoalKickoff;
     }
   | {
       readonly kind: 'network-stopped';

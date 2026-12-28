@@ -295,7 +295,6 @@ export type {
   AskQuestionnaireToolCall,
   AskQuestionnaireRequester,
   AskQuestionnairePresentation,
-  AskQuestionnairePurpose,
   AskQuestionnaireRequest,
   AskQuestionnaireDraftAnswer,
   AskQuestionnaireReplyAnswer,

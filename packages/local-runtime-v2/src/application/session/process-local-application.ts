@@ -48,7 +48,6 @@ export interface ProcessLocalApplicationOptions {
     Pick<
       LocalRuntimeApplication,
       | 'mcp'
-      | 'goals'
       | 'questionnaires'
       | 'permissions'
       | 'account'
@@ -87,7 +86,6 @@ export function createProcessLocalApplication(
     plugins: options.plugins,
     ...(options.miniApps ? { miniApps: options.miniApps } : {}),
     mcp: options.peripherals.mcp,
-    goals: options.peripherals.goals,
     questionnaires: options.peripherals.questionnaires,
     plan: options.plan,
     backgroundTasks: options.peripherals.backgroundTasks,

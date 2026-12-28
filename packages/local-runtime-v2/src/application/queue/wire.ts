@@ -91,9 +91,7 @@ export function toQueuedMessageItemView(
     sessionId: item.sessionId,
     status: overrides.status ?? item.status,
     source: item.source,
-    content:
-      item.message.displayContent ??
-      (item.source === "thread-goal" ? "" : item.message.content),
+    content: item.message.displayContent ?? item.message.content,
     attachments: item.message.attachments.map(toAttachmentView),
     ...(item.model ? { modelInfo: toModelInfoView(item.model) } : {}),
     createdAt: item.createdAt,

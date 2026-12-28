@@ -5,12 +5,11 @@
  *   2. Locate the originating channel binding / context for delivery.
  *
  * Kept in sync with the upstream UI contract `daemonQueueSource`:
- *   api | cron | thread-goal | channel:wechat | channel:feishu | channel:telegram
+ *   api | cron | channel:wechat | channel:feishu | channel:telegram
  */
 export type LocalQueuedMessageSource =
   | 'api'
   | 'cron'
-  | 'thread-goal'
   | 'channel:wechat'
   | 'channel:feishu'
   | 'channel:telegram';

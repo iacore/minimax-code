@@ -9,7 +9,6 @@ import {
 export type SessionInteractionModeTransition =
   | 'updated'
   | 'already-plan'
-  | 'already-goal'
   | 'already-default'
   | 'not-found'
   | 'conflict';
@@ -17,7 +16,6 @@ export type SessionInteractionModeTransition =
 export interface SessionInteractionModeCapability {
   get(sessionId: string): Promise<EffectiveSessionInteractionMode | undefined>;
   setPlan(sessionId: string): Promise<SessionInteractionModeTransition>;
-  setGoal(sessionId: string): Promise<SessionInteractionModeTransition>;
   ensureDefault(sessionId: string): Promise<SessionInteractionModeTransition>;
   readInTransaction(db: AppDb, sessionId: string): EffectiveSessionInteractionMode | undefined;
   compareAndSetInTransaction(
@@ -82,7 +80,6 @@ export function createSessionInteractionModeCapability(
   return {
     get: async (sessionId) => readInTransaction(options.db, sessionId),
     setPlan: (sessionId) => transition(sessionId, 'default', 'plan'),
-    setGoal: (sessionId) => transition(sessionId, 'default', 'goal'),
     ensureDefault: (sessionId) => transition(sessionId, 'plan', 'default'),
     readInTransaction,
     compareAndSetInTransaction,

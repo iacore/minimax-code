@@ -35,10 +35,6 @@ export interface QueueIngressIdentity {
 export interface TurnAdmissionUserInputResume {
   readonly kind: 'questionnaire';
   readonly requestId: string;
-  readonly owner?: {
-    readonly kind: 'thread-goal';
-    readonly goalId: string;
-  };
 }
 
 /** Immutable facts exposed to optional product admission policy. */

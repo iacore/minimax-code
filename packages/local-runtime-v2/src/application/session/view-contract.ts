@@ -15,7 +15,6 @@ export const SessionStatusView = {
 export const SessionInteractionModeView = {
   Default: 0,
   Plan: 1,
-  Goal: 2,
 } as const;
 export type SessionInteractionModeView =
   (typeof SessionInteractionModeView)[keyof typeof SessionInteractionModeView];

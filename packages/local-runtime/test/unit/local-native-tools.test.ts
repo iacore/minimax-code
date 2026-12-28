@@ -155,7 +155,6 @@ describe('local native turn tools', () => {
       nativeWebSearchEnabled: true,
       mcpService,
       emitBusEvent: vi.fn(),
-      threadGoal: { runtimeToolsFor: async () => [] } as never,
       authContext: { accessToken: 'test-search-token' },
       fetchImpl,
       routingContextGetter: () => ({ bedrockLane: 'search-lane' }),
@@ -421,7 +420,6 @@ describe('local native turn tools', () => {
         eventWriter: new LocalEventSink(),
         sessionId: 'capability-session',
         mcpService: new LocalMcpService(() => dataDir),
-        threadGoal: { runtimeToolsFor: () => [] } as never,
         emitBusEvent: () => {},
         builtinCapabilities: resolveAgentCapabilities({
           tools: ['read', 'task_query', 'task_output', 'task_stop'],
@@ -468,7 +466,6 @@ describe('local native turn tools', () => {
         eventWriter: new LocalEventSink(),
         sessionId: 'task-without-mavis-session',
         mcpService: new LocalMcpService(() => dataDir),
-        threadGoal: { runtimeToolsFor: () => [] } as never,
         emitBusEvent: () => {},
         builtinCapabilities: resolveAgentCapabilities({
           tools: ['read', 'task'],
@@ -511,7 +508,6 @@ describe('local native turn tools', () => {
         eventWriter: new LocalEventSink(),
         sessionId: 'delegation-enabled',
         mcpService: new LocalMcpService(() => dataDir),
-        threadGoal: { runtimeToolsFor: () => [] } as never,
         emitBusEvent: () => {},
         builtinCapabilities: resolveAgentCapabilities({
           tools: ['bash', 'task', 'task_append', 'task_query', 'task_output', 'task_stop'],
@@ -546,7 +542,6 @@ describe('local native turn tools', () => {
         dataDir,
         sessionId: 'hosted-session',
         mcpService: new LocalMcpService(() => dataDir),
-        threadGoal: { runtimeToolsFor } as never,
         emitBusEvent: () => {},
       });
       const todo = sources.nativeTools.find((tool) => tool.def.name === 'todowrite');
@@ -589,7 +584,6 @@ describe('local native turn tools', () => {
       expect(streamResp.agent_message?.msg_id).toMatch(/^todo_/u);
       expect(streamResp.agent_message?.msg_id).not.toBe(event.event_id);
       expect(sources.mcpEntries).toEqual([]);
-      expect(sources.threadGoalTools).toEqual([]);
       expect(runtimeToolsFor).not.toHaveBeenCalled();
     } finally {
       await rm(dataDir, { recursive: true, force: true });
@@ -607,7 +601,6 @@ describe('local native turn tools', () => {
         dataDir,
         sessionId: 'hosted-session',
         mcpService: new LocalMcpService(() => dataDir),
-        threadGoal: { runtimeToolsFor: () => [] } as never,
         emitBusEvent,
       });
       const todo = sources.nativeTools.find((tool) => tool.def.name === 'todowrite');
@@ -651,7 +644,6 @@ describe('local native turn tools', () => {
         dataDir,
         sessionId: 'hosted-session',
         mcpService: new LocalMcpService(() => dataDir),
-        threadGoal: { runtimeToolsFor: () => [] } as never,
         emitBusEvent,
       });
       const todo = sources.nativeTools.find((tool) => tool.def.name === 'todowrite');
@@ -698,7 +690,6 @@ describe('local native turn tools', () => {
         eventWriter: new LocalEventSink(),
         sessionId: 'task-session',
         mcpService: new LocalMcpService(() => dataDir),
-        threadGoal: { runtimeToolsFor: () => [] } as never,
         emitBusEvent: () => {},
         enableTaskTool: false,
         taskAdapter: {} as never,
@@ -735,7 +726,6 @@ describe('local native turn tools', () => {
         eventWriter: new LocalEventSink(),
         sessionId: 'todo-default-session',
         mcpService: new LocalMcpService(() => dataDir),
-        threadGoal: { runtimeToolsFor: () => [] } as never,
         emitBusEvent: () => {},
       });
 
@@ -759,7 +749,6 @@ describe('local native turn tools', () => {
         eventWriter: new LocalEventSink(),
         sessionId: 'todo-gated-session',
         mcpService: new LocalMcpService(() => dataDir),
-        threadGoal: { runtimeToolsFor: () => [] } as never,
         emitBusEvent: () => {},
         enableTodoWriteTool: false,
       });
@@ -789,7 +778,6 @@ describe('local native turn tools', () => {
         eventWriter: new LocalEventSink(),
         sessionId: 'web-fetch-session',
         mcpService: new LocalMcpService(() => dataDir),
-        threadGoal: { runtimeToolsFor: () => [] } as never,
         emitBusEvent: () => {},
         fetchImpl: fetchImpl as unknown as typeof fetch,
       });
@@ -824,7 +812,6 @@ describe('local native turn tools', () => {
         eventWriter: new LocalEventSink(),
         sessionId: 'session-current',
         mcpService: new LocalMcpService(() => dataDir),
-        threadGoal: { runtimeToolsFor: () => [] } as never,
         emitBusEvent: (type, payload) => busEvents.push({ type, payload }),
         mavisAgentAdapter: {
           listAgents: async () => ({ agents: [] }),
@@ -950,7 +937,6 @@ describe('local native turn tools', () => {
         eventWriter: new LocalEventSink(),
         sessionId: 'disabled-skill-session',
         mcpService: new LocalMcpService(() => dataDir),
-        threadGoal: { runtimeToolsFor: () => [] } as never,
         emitBusEvent: () => {},
       };
       const { nativeTools: unrestrictedTools } = await buildLocalTurnToolSources(commonInput);
@@ -1004,7 +990,6 @@ describe('local native turn tools', () => {
         skipAgentResolution: true,
         expectedAgentInstanceId: '1a28d970-1f50-488b-84c5-df039713632a',
         mcpService: new LocalMcpService(() => dataDir),
-        threadGoal: { runtimeToolsFor: () => [] } as never,
         emitBusEvent: () => {},
       });
       const skill = nativeTools.find((tool) => tool.def.name === 'skill');
@@ -1048,7 +1033,6 @@ describe('local native turn tools', () => {
         eventWriter: new LocalEventSink(),
         sessionId: 'frozen-skill-session',
         mcpService: new LocalMcpService(() => dataDir),
-        threadGoal: { runtimeToolsFor: () => [] } as never,
         emitBusEvent: () => {},
         allowedSkillNames: [],
         allowedExtensionSkillNames: [],
@@ -1083,7 +1067,6 @@ describe('local native turn tools', () => {
         eventWriter: new LocalEventSink(),
         sessionId: 'plugin-skill-session',
         mcpService: new LocalMcpService(() => dataDir),
-        threadGoal: { runtimeToolsFor: () => [] } as never,
         emitBusEvent: () => {},
         desktopCapabilities: {
           revision: 'plugin-r1',
@@ -1160,7 +1143,6 @@ describe('local native turn tools', () => {
         eventWriter: new LocalEventSink(),
         sessionId: 'cu-skill-session',
         mcpService: new LocalMcpService(() => dataDir),
-        threadGoal: { runtimeToolsFor: () => [] } as never,
         emitBusEvent: () => {},
       };
       const { nativeTools: inactiveTools } = await buildLocalTurnToolSources({
@@ -1220,7 +1202,6 @@ describe('local native turn tools', () => {
         eventWriter: new LocalEventSink(),
         sessionId: 'owned-skill-session',
         mcpService: new LocalMcpService(() => dataDir),
-        threadGoal: { runtimeToolsFor: () => [] } as never,
         emitBusEvent: () => {},
         builtinCapabilities: resolveAgentCapabilities({
           tools: ['read', 'write', 'skill'],
@@ -1272,7 +1253,6 @@ describe('local native turn tools', () => {
         eventWriter: new LocalEventSink(),
         sessionId: 'mavis-skill-session',
         mcpService: new LocalMcpService(() => dataDir),
-        threadGoal: { runtimeToolsFor: () => [] } as never,
         emitBusEvent: () => {},
         builtinCapabilities: resolveAgentCapabilities({
           tools: ['skill'],
@@ -1324,7 +1304,6 @@ describe('local native turn tools', () => {
           eventWriter: new LocalEventSink(),
           sessionId,
           mcpService: new LocalMcpService(() => dataDir),
-          threadGoal: { runtimeToolsFor: () => [] } as never,
           emitBusEvent: () => {},
           builtinCapabilities: resolveAgentCapabilities({
             tools: ['read', 'write', 'edit', 'bash', 'skill'],

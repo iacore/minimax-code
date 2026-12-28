@@ -2,11 +2,10 @@ import type { AppDb } from '../../../../../infra/db/client.js';
 import { sql } from '../../../../../infra/db/sql.js';
 
 /** The Session's interaction mode, stored as `interactionMode` in its extra data. */
-export type EffectiveSessionInteractionMode = 'default' | 'plan' | 'goal';
+export type EffectiveSessionInteractionMode = 'default' | 'plan';
 export type SessionInteractionModeTransitionResult =
   | 'updated'
   | 'already-plan'
-  | 'already-goal'
   | 'already-default'
   | 'not-found'
   | 'conflict';
@@ -54,7 +53,7 @@ export function transitionSessionInteractionModeInTransaction(
   }
   if (envelope.mode !== input.expected) return 'conflict';
   const nextExtraData = { ...envelope.data };
-  if (input.next === 'plan' || input.next === 'goal') {
+  if (input.next === 'plan') {
     nextExtraData.interactionMode = input.next;
   } else {
     delete nextExtraData.interactionMode;
@@ -73,7 +72,6 @@ function alreadyInInteractionMode(
   mode: EffectiveSessionInteractionMode,
 ): SessionInteractionModeTransitionResult {
   if (mode === 'plan') return 'already-plan';
-  if (mode === 'goal') return 'already-goal';
   return 'already-default';
 }
 
@@ -94,6 +92,7 @@ function parseInteractionModeEnvelope(raw: string): {
   const stored = data.interactionMode;
   if (stored === undefined || stored === null) return { data, mode: 'default' };
   if (stored === 'plan') return { data, mode: 'plan' };
-  if (stored === 'goal') return { data, mode: 'goal' };
+  // Retired Goal mode rows read as the default interaction mode.
+  if (stored === 'goal') return { data, mode: 'default' };
   throw new Error(`Session has invalid interactionMode: ${String(stored)}`);
 }

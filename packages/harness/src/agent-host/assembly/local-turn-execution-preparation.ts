@@ -60,23 +60,16 @@ export class NativeLocalTurnExecutionPreparationSource<
     execution: LocalTurnExecutionInput,
   ): Promise<Pick<LocalRuntimeTurnToolContext, 'computerUseAttended'>> {
     const { request } = execution;
-    const policy = this.askUserPolicy;
     // A PTC Turn lists computer_* behind run_code, not in its visible catalog.
     const tools = readAuthorizedTurnTools(execution.assembly.tools);
-    if (!policy || !tools.some((tool) => tool.def.name.startsWith('computer_'))) return {};
-    try {
-      if (
-        request.executionMode === 'continuation' ||
-        !isComputerUseDefaultEligible(execution.session, request) ||
-        request.provenance.sourceContext?.remoteControl === true
-      )
-        return {};
-      return (await policy.isGoalActive(execution.lease.sessionId))
-        ? {}
-        : { computerUseAttended: true };
-    } catch {
+    if (!tools.some((tool) => tool.def.name.startsWith('computer_'))) return {};
+    if (
+      request.executionMode === 'continuation' ||
+      !isComputerUseDefaultEligible(execution.session, request) ||
+      request.provenance.sourceContext?.remoteControl === true
+    )
       return {};
-    }
+    return { computerUseAttended: true };
   }
 
   async prepare(

@@ -22,7 +22,6 @@ import type { ModuleMetricsReporter } from '../common/metrics.js';
 import type { LocalMcpRuntimeCapability } from '../runtime/mcp-capability.js';
 import type { LocalMemoryFacade } from '../memory/local-memory-facade.js';
 import type { LocalQuestionnaireServiceDeps } from '../questionnaire/service.js';
-import type { LocalThreadGoalIntegration } from '../thread-goal/host-integration.js';
 import type { LocalRuntimeApiHostOptions } from './host-helpers.js';
 
 export interface LocalTurnToolSourcesInput {
@@ -51,7 +50,6 @@ export interface LocalTurnToolSourcesInput {
   /** Electron, embedded TUI and CLI use the native web_search tool. */
   nativeWebSearchEnabled?: boolean;
   mcpService: LocalMcpRuntimeCapability;
-  threadGoal: LocalThreadGoalIntegration;
   questionnaireContext?: LocalQuestionnaireServiceDeps;
   emitBusEvent: (type: string, payload: Record<string, unknown>) => void;
   bashAdapter?: LocalBashAdapter;
@@ -104,6 +102,5 @@ export interface LocalTurnToolSourcesInput {
 export interface LocalTurnToolSources {
   readonly nativeTools: readonly RuntimeTool[];
   readonly mcpEntries: readonly McpToolEntry[];
-  readonly threadGoalTools: readonly RuntimeTool[];
   readonly cuRuntimeAvailable: boolean;
 }

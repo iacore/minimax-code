@@ -586,7 +586,6 @@ const QUEUE_SOURCES = new Set<QueueMessageSource>([
   'task',
   'background-task',
   'team',
-  'thread-goal',
   'questionnaire',
   'communication',
   'code_review',

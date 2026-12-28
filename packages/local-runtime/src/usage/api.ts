@@ -136,20 +136,7 @@ export async function recordLocalTokenUsageFromPiMessages(input: {
  * counting them 1:1 with input here would over-charge for normal turns
  * vs cache-write turns. If pricing-accurate accounting is needed later,
  * compute it from `usage.cacheWriteTokens` in a separate pass.
- *
- * Used by {@link LocalApiHost.recordThreadGoalTurnAccounting} (Thread
- * Goal accounting, MR-1). Caller is responsible for accumulating across
- * a turn's worth of `onHistoryChangedHook` deltas.
  */
-export function sumPiTurnUsageTokens(messages: PiAgentMessage[]): number {
-  let total = 0;
-  for (const message of messages) {
-    const usage = readPiUsage(message);
-    if (!usage) continue;
-    total += usage.inputTokens + usage.outputTokens;
-  }
-  return total;
-}
 
 function parseUsageRange(url: URL): { from?: number; to?: number } {
   const from = parseTimestampQuery(url.searchParams.get('from'), 'from');

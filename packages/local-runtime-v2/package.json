@@ -92,7 +92,6 @@
     "@mavis/config": "workspace:*",
     "@mavis/context-manager": "workspace:^",
     "@mavis/conversation-contract": "workspace:*",
-    "@mavis/goal": "workspace:^",
     "@mavis/harness": "workspace:*",
     "@mavis/local-runtime": "workspace:*",
     "@mavis/mcp": "workspace:^",

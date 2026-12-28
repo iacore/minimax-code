@@ -93,7 +93,6 @@ function toSessionInteractionModeView(
   mode: SessionRecord["interactionMode"],
 ): SessionInteractionModeView {
   if (mode === "plan") return SessionInteractionModeView.Plan;
-  if (mode === "goal") return SessionInteractionModeView.Goal;
   return SessionInteractionModeView.Default;
 }
 

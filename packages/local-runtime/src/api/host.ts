@@ -103,7 +103,6 @@ import {
   SqliteLocalTokenUsageStore,
   SqliteLocalTurnDiffStore,
 } from "../persistence/sqlite-persistence.js";
-import { QuestionnaireAutoReplyScheduler } from "../questionnaire/auto-reply-scheduler.js";
 import {
   copyPendingQuestionnaireForFork as copyPendingQuestionnaire,
   type CopyPendingQuestionnaireForForkInput,
@@ -187,20 +186,6 @@ import {
   type LocalTeamTaskDispatchInput,
   type LocalTeamTaskDispatchResult,
 } from "../team/api.js";
-import { createThreadGoalEvalEventSink } from "../thread-goal/eval-observability.js";
-import {
-  LocalThreadGoalIntegration,
-  type InternalGoalPromptTurn,
-} from "../thread-goal/host-integration.js";
-import { LocalThreadGoalKickoffQueue } from "../thread-goal/kickoff-host.js";
-import {
-  threadGoalContinuationClientRequestId,
-  type ThreadGoalQueueItemIdentity,
-} from "../thread-goal/kickoff.js";
-import {
-  createLocalGoalVerifierExecution,
-  type GoalVerifierRunRegistry,
-} from "../thread-goal/verifier-execution.js";
 import { LocalTurnFileChangeCaptureService } from "../turns/file-changes.js";
 import { toAgentMessages } from "./conversation-message-adapter.js";
 import { observeSteerCompletion } from "./conversation-steer.js";
@@ -364,11 +349,6 @@ export class LocalRuntimeApiHost {
     typeof createLocalBackgroundTaskService
   >;
   public readonly cronStore: CronStorePort;
-  public readonly threadGoal: LocalThreadGoalIntegration;
-  private readonly threadGoalKickoffQueue: LocalThreadGoalKickoffQueue;
-  private threadGoalCronOwnerConflictReader?: (
-    sessionId: string,
-  ) => Promise<boolean> | boolean;
   public readonly cronRuntime: LocalCronRuntime;
   public readonly contentSafetyChecker: ContentSafetyChecker;
   public readonly agentRuntimePort: LocalAgentRuntimePort;
@@ -393,7 +373,6 @@ export class LocalRuntimeApiHost {
     typeof createCuScreenshotPrunerHook
   >;
   private readonly questionnaireStore: QuestionnaireRequestStore;
-  private readonly questionnaireAutoReplyScheduler: QuestionnaireAutoReplyScheduler;
   private readonly mcpRuntime: LocalMcpRuntimeCapability | undefined;
   get mcpService(): LocalMcpRuntimeCapability {
     if (!this.mcpRuntime)
@@ -716,187 +695,12 @@ export class LocalRuntimeApiHost {
     this.questionnaireStore =
       options.questionnaireStore ??
       new SqliteQuestionnaireRequestStore(() => this.configGetter().dataDir);
-    this.questionnaireAutoReplyScheduler = new QuestionnaireAutoReplyScheduler({
-      nowMs: this.nowMs,
-      run: async (requestId) => {
-        const service = new LocalQuestionnaireService(
-          this.questionnaireServiceDeps(),
-        );
-        return service.autoReply(requestId);
-      },
-      retryDelayMs: 1_000,
-    });
     this.lockOwner = {
       ownerId:
         options.runtimeOwnerId ??
         makeRuntimeOwnerId(options.runtimeOwnerKind ?? "runtime"),
       ownerKind: options.runtimeOwnerKind ?? "runtime",
     };
-    this.threadGoalKickoffQueue = new LocalThreadGoalKickoffQueue({
-      ...(this.runtimeConversation
-        ? { conversation: this.runtimeConversation }
-        : {}),
-      getIntegration: () => this.threadGoal,
-      reportFailure: (sessionId, message) =>
-        this.reportPiTurnFailure(sessionId, message),
-      reportRecoveryFailure: (error) =>
-        this.emitBusEvent("thread_goal.kickoff_recovery_failed", { error }),
-    });
-    this.threadGoal = new LocalThreadGoalIntegration({
-      configGetter: this.configGetter,
-      dataDir: () => this.configGetter().dataDir,
-      nowMs: this.nowMs,
-      turnTimingReader: this.controller.activeTurnTimingReader,
-      publishGlobalEvent: (event) => this.publishGlobalEvent(event),
-      promptSnapshots: () => this.promptSnapshots,
-      hasPendingQuestionnaire: (sessionId, expectedGoalId) =>
-        expectedGoalId
-          ? new LocalQuestionnaireService(
-              this.questionnaireServiceDeps(),
-            ).blocksGoalContinuation(sessionId, expectedGoalId)
-          : this.questionnaireStore.hasUnresolvedBySession(sessionId),
-      retireGoalQuestionnaire: (sessionId, goalId) =>
-        new LocalQuestionnaireService(
-          this.questionnaireServiceDeps(),
-        ).retireGoalQuestionnaire(sessionId, goalId),
-      hasPendingPermission: (sessionId) =>
-        this.permissionApprovalService
-          .listPending()
-          .some((request) => request.sessionId === sessionId),
-      hasAutomationOwnerConflict: async (sessionId) =>
-        (await hasActiveLocalTeamOwner(
-          this.configGetter().dataDir,
-          sessionId,
-        )) ||
-        (await this.threadGoalCronOwnerConflictReader?.(sessionId)) === true,
-      hasRequiredBackgroundWork: async (sessionId) =>
-        (
-          await this.backgroundTaskService.list({
-            ownerSessionId: sessionId,
-            statuses: ["queued", "running", "stopping"],
-            limit: 1,
-          })
-        ).items.length > 0,
-      startContinuationTurn: async (
-        sessionId,
-        message,
-        displayContent,
-        internalPromptRead,
-      ) => {
-        const conversation = this.requireRuntimeConversation(
-          "thread-goal continuation",
-        );
-        try {
-          const accepted = await conversation.ingress.submit({
-            sessionId,
-            source: "thread-goal",
-            allowQueue: true,
-            ...(internalPromptRead
-              ? { requestedTurnId: internalPromptRead.requestedTurnId }
-              : {}),
-            message: {
-              ...message,
-              hideUserMessage: true,
-              ...(displayContent ? { displayContent } : {}),
-            },
-          });
-          if (
-            internalPromptRead &&
-            accepted.turnId !== internalPromptRead.requestedTurnId
-          ) {
-            this.threadGoal.rebindInternalPromptRead(
-              internalPromptRead,
-              accepted.turnId,
-            );
-          }
-          return "started";
-        } catch (error) {
-          if (internalPromptRead)
-            this.threadGoal.discardInternalPromptRead(internalPromptRead);
-          throw error;
-        }
-      },
-      steerContinuationTurn: async ({
-        sessionId,
-        message,
-        idempotencyKey,
-        internalPromptRead,
-        onAccepted,
-      }) => {
-        const conversation = this.requireRuntimeConversation(
-          "thread-goal objective steering",
-        );
-        try {
-          const result = await conversation.ingress.steer({
-            sessionId,
-            source: "thread-goal",
-            producerId: "thread-goal-objective",
-            idempotencyKey,
-            ...(internalPromptRead
-              ? { requestedTurnId: internalPromptRead.requestedTurnId }
-              : {}),
-            message: {
-              content: message.content,
-              attachments: message.attachments.map((attachment) => ({
-                ...attachment,
-              })),
-              origin: message.origin,
-              hideUserMessage: true,
-            },
-            preDelivery: {
-              accept: async (accepted) => {
-                if (internalPromptRead) {
-                  if (accepted.mode === "activated") {
-                    this.threadGoal.rebindInternalPromptRead(
-                      internalPromptRead,
-                      accepted.turnId,
-                    );
-                  } else {
-                    this.threadGoal.discardInternalPromptRead(
-                      internalPromptRead,
-                    );
-                  }
-                }
-                await onAccepted(accepted);
-              },
-            },
-          });
-          observeSteerCompletion(result, {
-            sessionId,
-            producer: "Thread Goal objective steering",
-            matrixLogger: this.matrixLogger,
-          });
-          if (result.mode === 'queued') return { turnId: result.turnId, mode: 'steered' as const };
-          return result;
-        } catch (error) {
-          if (internalPromptRead)
-            this.threadGoal.discardInternalPromptRead(internalPromptRead);
-          throw error;
-        }
-      },
-      enqueuePostTurnContinuation: (input) =>
-        this.enqueueInjectedThreadGoalContinuation(input),
-      abortThreadGoalTurn: (sessionId, turnId) =>
-        this.requireRuntimeConversation("thread-goal pause").ingress.abort(
-          sessionId,
-          "thread-goal-paused",
-          turnId,
-        ),
-      internalTurnPromptReads: () => this.internalTurnPromptReads,
-      ...this.threadGoalKickoffQueue.integrationDeps(),
-      reportFailure: (sessionId, message) =>
-        this.reportPiTurnFailure(sessionId, message),
-      formatError: formatUnknownError,
-      ...(options.threadGoalRuntimeEventSink
-        ? { emitRuntimeEvent: options.threadGoalRuntimeEventSink }
-        : options.evalReporterFactory
-          ? {
-              emitRuntimeEvent: createThreadGoalEvalEventSink(
-                options.evalReporterFactory,
-              ),
-            }
-          : {}),
-    });
     this.mcpRuntime = options.mcpService;
     this.hookService =
       options.hookService ??
@@ -1157,7 +961,6 @@ export class LocalRuntimeApiHost {
     if (this.startupExecutionEnabled) {
       if (!questionnaireRecoveryDeferred)
         startQuestionnaireRecovery(this, subsys.channelRestoreReady);
-      if (!this.runtimeConversation) void this.threadGoalKickoffQueue.recover();
     }
   }
   public supportsInteraction(
@@ -1206,7 +1009,8 @@ export class LocalRuntimeApiHost {
     );
   }
   public checkHostedTurnBudget(input: HostedTurnBudgetCheckInput) {
-    return this.threadGoal.checkTurnBudget(input);
+    void input;
+    return Promise.resolve({ decision: "allow" as const });
   }
   /** Breaker state for persistence-by-default continuations, per Session. */
   private readonly openTodoContinuations = new Map<string, { signature: string; attempts: number }>();
@@ -1216,7 +1020,6 @@ export class LocalRuntimeApiHost {
     input: HostedTurnSettlementInput,
   ): Promise<void> {
     this.controller.markTurnTimingSettling(input.sessionId, input.turnId);
-    await this.threadGoal.settleInjectedTurn(input);
     this.controller.finishTurnTiming(input.sessionId, input.turnId);
     await this.maybeContinueForOpenTodos(input);
   }
@@ -1232,8 +1035,6 @@ export class LocalRuntimeApiHost {
     const sessionId = input.sessionId;
     if (!sessionHasOpenTodos(sessionId)) return;
     try {
-      const goal = await this.threadGoal.store.getBySession(sessionId);
-      if (goal && goal.status === 'active') return;
       if (this.permissionApprovalService.listPending().some((request) => request.sessionId === sessionId)) return;
       const conversation = this.runtimeConversation;
       if (!conversation) return;
@@ -1248,7 +1049,7 @@ export class LocalRuntimeApiHost {
       this.openTodoContinuations.set(sessionId, { signature, attempts });
       await conversation.ingress.submit({
         sessionId,
-        source: 'thread-goal',
+        source: 'api',
         allowQueue: true,
         message: {
           content:
@@ -1300,65 +1101,18 @@ export class LocalRuntimeApiHost {
    */
   private wakeSessionQueueAfterDependencyRelease(sessionId: string): void {
     const conversation = this.runtimeConversation;
-    // Unbound during startup reconcile; the Goal kickoff recovery pass that
-    // runs after binding re-evaluates those sessions anyway.
+    // Unbound during startup reconcile.
     if (!conversation) return;
     void conversation.ingress
       .dispatchQueue(sessionId)
       .catch((error: unknown) => {
         this.reportPiTurnFailure(
           sessionId,
-          `thread_goal_dependency_wake_failed:${formatUnknownError(error)}`,
+          `queue_dependency_wake_failed:${formatUnknownError(error)}`,
         );
       });
   }
 
-  private async enqueueInjectedThreadGoalContinuation(input: {
-    readonly sessionId: string;
-    readonly turnId: string;
-    readonly message: LocalMessageInput;
-    readonly clientRequestId?: string;
-    readonly internalPromptRead?: InternalGoalPromptTurn;
-  }): Promise<void> {
-    const conversation = this.runtimeConversation;
-    if (!conversation) throw new Error("Runtime conversation is not bound");
-    try {
-      const accepted = await conversation.ingress.submit({
-        sessionId: input.sessionId,
-        source: "thread-goal",
-        allowQueue: true,
-        ...(input.internalPromptRead
-          ? { requestedTurnId: input.internalPromptRead.requestedTurnId }
-          : {}),
-        message: {
-          ...input.message,
-          hideUserMessage: true,
-        },
-        clientRequestId:
-          input.clientRequestId ??
-          threadGoalContinuationClientRequestId(input.turnId),
-      });
-      if (
-        input.internalPromptRead &&
-        accepted.turnId !== input.internalPromptRead.requestedTurnId
-      ) {
-        this.threadGoal.rebindInternalPromptRead(
-          input.internalPromptRead,
-          accepted.turnId,
-        );
-      }
-      if (!accepted.queue) {
-        throw new Error(
-          `Thread Goal continuation submit did not queue: ${input.sessionId}`,
-        );
-      }
-    } catch (error) {
-      if (input.internalPromptRead) {
-        this.threadGoal.discardInternalPromptRead(input.internalPromptRead);
-      }
-      throw error;
-    }
-  }
   public async listChannelSessionIds(): Promise<string[]> {
     return [
       ...new Set(
@@ -1394,58 +1148,6 @@ export class LocalRuntimeApiHost {
       input.sourceSessionId,
       input.targetSessionId,
     );
-  }
-  public async deleteThreadGoalForSession(sessionId: string): Promise<boolean> {
-    const goal = await this.threadGoal.store.getBySession(sessionId);
-    if (!goal) return false;
-    await this.threadGoal.store.delete(goal.goalId);
-    this.threadGoal.handleChanged({
-      type: "deleted",
-      goalId: goal.goalId,
-      sessionId,
-    });
-    return true;
-  }
-  public classifyThreadGoalQueuedItem(
-    item: ThreadGoalQueueItemIdentity,
-    hasPendingPlan?: (sessionId: string) => Promise<boolean>,
-  ) {
-    return this.threadGoal.classifyQueuedItem(item, hasPendingPlan);
-  }
-  public prepareThreadGoalTurnAdmission(
-    input: Parameters<LocalThreadGoalIntegration["prepareTurnAdmission"]>[0],
-  ) {
-    return this.threadGoal.prepareTurnAdmission(input);
-  }
-  public bindThreadGoalAutomationOwnerConflictReader(
-    reader: (sessionId: string) => Promise<boolean> | boolean,
-  ): void {
-    this.threadGoalCronOwnerConflictReader = reader;
-  }
-  public bindThreadGoalVerifier(
-    verifier: Parameters<LocalThreadGoalIntegration["bindVerifier"]>[0],
-    transcriptWindowReader: Parameters<
-      LocalThreadGoalIntegration["bindVerifier"]
-    >[1],
-  ): void {
-    this.threadGoal.bindVerifier(verifier, transcriptWindowReader);
-  }
-  /**
-   * Runs the Goal verifier child on this host's ordinary foreground delegation
-   * path. The caller owns the per-run counter the child's Turn hooks feed, so
-   * the two halves stay in the runtime that hosts each of them.
-   */
-  public createThreadGoalVerifierExecution(registry: GoalVerifierRunRegistry) {
-    return createLocalGoalVerifierExecution(this, registry, {
-      onChildStarted: (input) =>
-        this.threadGoal.recordVerifierChildStarted(input),
-    });
-  }
-  public recoverThreadGoalKickoffs(
-    conversation?: RuntimeConversation,
-  ): Promise<void> {
-    if (!this.startupExecutionEnabled) return Promise.resolve();
-    return this.threadGoalKickoffQueue.recover(conversation);
   }
   private buildOwnerMavisCronAdapter() {
     return this.mavisCronAdapterProvider?.();
@@ -1547,7 +1249,6 @@ export class LocalRuntimeApiHost {
   private async closeResources(): Promise<void> {
     let firstError: unknown;
     const cleanups: Array<() => void | Promise<void>> = [
-      () => this.questionnaireAutoReplyScheduler.close(),
       () => this.globalEvents.close(),
       () => drainBackgroundTasks(this),
       () => this.errorReporter?.close(),

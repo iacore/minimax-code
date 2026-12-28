@@ -2,14 +2,10 @@ import { isOrdinaryQuestionnaireResponseOrigin } from '@mavis/shared/questionnai
 import type { V1ServiceCompatibility } from '../../compat/v1/runtime.js';
 import { composeQueuedItemClassifier, type PlanService } from '../../service/plan/index.js';
 import type { SessionSystemOwner } from '../../service/session-system/index.js';
-import {
-  hasPriorityUserQueueItem,
-  type InitializeTurnSystemOptions,
-} from '../../service/turn-system/index.js';
+import type { InitializeTurnSystemOptions } from '../../service/turn-system/index.js';
 
 export function createRuntimeQueueSelection(input: {
   readonly questionnaires: V1ServiceCompatibility['peripherals']['questionnaires'];
-  readonly goals: V1ServiceCompatibility['sessionV2']['goals'];
   readonly queue: SessionSystemOwner['queue']['committed'];
   readonly lifecycleFence: PlanService['lifecycleFence'];
   readonly entryEnabled: () => boolean;
@@ -29,46 +25,24 @@ export function createRuntimeQueueSelection(input: {
           sessionId: item.sessionId,
         });
         if (pendingQuestionnaire) return 'defer';
-        // Remind (a queued user follow-up) and Goal run at quiescence: while a
-        // background Task is still running they wait, so they never cut in ahead
+        // Remind (a queued user follow-up) runs at quiescence: while a
+        // background Task is still running it waits, so it never cuts in ahead
         // of the Task's own terminal report. A background-task report itself is
         // never deferred here.
         if (
-          (item.source === 'api' || item.source === 'thread-goal') &&
+          item.source === 'api' &&
           (await input.hasActiveTasks(item.sessionId))
         ) {
           return 'defer';
         }
-        // Goal queue selection reads the Plan fence itself so the wait reason it
-        // projects names `plan`. The outer `lifecycleFence` below still runs and
-        // stays the authority: it is the same fence, so a Goal item that reaches
-        // it has already answered `false` and both agree. Nothing bypasses it —
-        // in particular budget-limit continuations, which never consult the
-        // dependency gates at all.
-        return input.goals.classifyQueuedItem(item, (sessionId) =>
-          input.lifecycleFence.blocks({ sessionId }),
-        );
+        return 'ready';
       },
       lifecycleFence: input.lifecycleFence,
       entryEnabled: input.entryEnabled,
     }),
-    // GOAL-05 yield, applied at queue selection: a blocked Goal item would
-    // otherwise hold the FIFO head and stall every message queued behind it.
-    // Only the autonomous Goal source yields, so an ordinary user item that a
-    // gate defers (an unresolved questionnaire) keeps blocking as before.
-    shouldYieldFifoPosition: async (item) => {
-      if (
-        item.source === 'thread-goal' &&
-        hasPriorityUserQueueItem(await input.queue.list(item.sessionId))
-      ) {
-        return true;
-      }
-      // A Remind or Goal deferred while background Tasks run yields its FIFO
-      // slot, so a Task terminal report queued behind it can still be delivered.
-      return (
-        (item.source === 'api' || item.source === 'thread-goal') &&
-        (await input.hasActiveTasks(item.sessionId))
-      );
-    },
+    // A Remind deferred while background Tasks run yields its FIFO slot, so a
+    // Task terminal report queued behind it can still be delivered.
+    shouldYieldFifoPosition: async (item) =>
+      item.source === 'api' && (await input.hasActiveTasks(item.sessionId)),
   };
 }

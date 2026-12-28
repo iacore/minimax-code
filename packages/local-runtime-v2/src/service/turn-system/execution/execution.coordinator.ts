@@ -268,7 +268,6 @@ async function settleAgentTurn(
     wakeQueue:
       outcome.status === 'completed'
         ? outcome.waitingForUser !== true ||
-          request.provenance.source === 'thread-goal' ||
           (await wakesQueueWhileWaitingForUser(options, turn.sessionId))
         : outcome.status === 'aborted' && wakesQueueOnAbort(turn.signal.reason),
   });

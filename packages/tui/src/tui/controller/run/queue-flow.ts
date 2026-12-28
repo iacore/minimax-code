@@ -680,8 +680,8 @@ export class TuiQueueFlow {
   }
 }
 
-function isUserManageableQueueItem(item: Pick<TuiQueuedMessage, 'source'>): boolean {
-  return item.source !== 'thread-goal';
+function isUserManageableQueueItem(_item: Pick<TuiQueuedMessage, 'source'>): boolean {
+  return true;
 }
 
 function formatQueuedSubmission(item: TuiQueuedMessage): string {

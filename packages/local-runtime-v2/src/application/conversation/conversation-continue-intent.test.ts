@@ -25,7 +25,6 @@ function createApplication() {
     stream: {} as never,
     sessionReader: { find: vi.fn(async () => undefined) } as never,
     attachmentRegistration: { register: vi.fn() } as never,
-    threadGoal: {} as never,
     steer: vi.fn() as never,
     queueSteer: {} as never,
   });

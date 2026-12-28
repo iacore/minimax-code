@@ -12,13 +12,11 @@
 import type { LocalPermissionApprovalService } from './local-permission-approval-service.js';
 import type { LocalPermissionRouteContext } from './routes/permissions.js';
 import type { LocalQuestionnaireServiceDeps } from '../questionnaire/service.js';
-import type { QuestionnaireAutoReplyScheduler } from '../questionnaire/auto-reply-scheduler.js';
 import type { MetricsClient } from '../common/metrics.js';
 import { resolveLocalPermissionService } from '../permissions/service.js';
 import type { LocalPermissionHostHandle as PermHostHandle } from '../permissions/service.js';
 import type { GlobalEventPublisher } from '../events/global-events.js';
 import type { RuntimeConversation } from '@mavis/conversation-contract';
-import type { ThreadGoalState } from '@mavis/goal';
 import type { LocalAgentRuntimePort } from '../agent/runtime-port.js';
 // preview_train read this from the v1 agent templates module, which the Agent
 // cutover deletes. `resolveLocalRuntimeLocale` is the surviving byte-identical
@@ -49,16 +47,12 @@ export interface RouteContextHostHandle {
 
   // ---- questionnaire
   questionnaireStore: unknown;
-  questionnaireAutoReplyScheduler: QuestionnaireAutoReplyScheduler;
   /**
    * Decision v3 ask_user suppression probe, late-bound by the V2 runtime once
    * its Turn system exists. True while the session's active Turn holds
    * unconsumed user steering; absent on V1-only hosts (never suppress).
    */
   hasPendingUserSteeringProbe?: (sessionId: string) => Promise<boolean> | boolean;
-  threadGoal: {
-    store: { getBySession(sessionId: string): Promise<ThreadGoalState | undefined> };
-  };
   runtimeConversation?: RuntimeConversation;
   /**
    * Optional: deliver an ask_user questionnaire record to whatever IM
@@ -138,11 +132,6 @@ export function buildQuestionnaireServiceDeps(
       host.emitBusEvent(type, payload),
     publishGlobalEvent: (event) => host.publishGlobalEvent(event),
     resolveLocale: () => resolveLocalRuntimeLocale(),
-    resolveGoal: async (sessionId) => {
-      const goal = await host.threadGoal.store.getBySession(sessionId);
-      return goal ? { goalId: goal.goalId, status: goal.status } : undefined;
-    },
-    autoReplyScheduler: host.questionnaireAutoReplyScheduler,
     hasPendingUserSteering: (sessionId: string) =>
       host.hasPendingUserSteeringProbe?.(sessionId) ?? false,
     // Drives the queue drain after a questionnaire dismiss so messages the
@@ -150,9 +139,8 @@ export function buildQuestionnaireServiceDeps(
     // of stalling in SQLite. Dismiss injects no synthetic turn by design
     // ("close is silent"), so nothing else kicks the queue. v1 fanned this out
     // through `host.notifySessionTurnFinished`, which died with the v1 Session
-    // routes — kick the surviving owner's ingress directly, the same port
-    // `thread-goal/kickoff-host.ts` uses. Left undefined for headless callers
-    // with no conversation wired.
+    // routes — kick the surviving owner's ingress directly. Left undefined
+    // for headless callers with no conversation wired.
     ...(host.runtimeConversation
       ? {
           notifySessionTurnFinished: (sessionId: string) => {

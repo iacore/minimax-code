@@ -162,8 +162,6 @@ export interface LocalDefaultAdvisorConfig {
 export interface LocalConversationRuntimeConfig extends LocalRuntimeConfig {
   readonly permission?: Partial<Pick<Config['permission'], 'nativeDelete'>>;
   readonly defaultLightModel?: string;
-  /** Goal verifier policy consumed by process-local auxiliary model calls. */
-  readonly goal?: Config['goal'];
   readonly memory?: Partial<NonNullable<Config['memory']>>;
   /** Session title auto-generation flag — see @mavis/config SessionTitleConfig. */
   readonly sessionTitle?: Config['sessionTitle'];

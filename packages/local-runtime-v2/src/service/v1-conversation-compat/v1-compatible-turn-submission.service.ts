@@ -76,7 +76,6 @@ export function createV1CompatibleTurnSubmission(
             resume: {
               kind: 'questionnaire',
               requestId: input.requestId,
-              ...(input.owner ? { owner: input.owner } : {}),
             },
             ...(input.requestedTurnId ? { requestedTurnId: input.requestedTurnId } : {}),
             delivery: toDeliveryOptions(message),

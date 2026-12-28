@@ -27,11 +27,6 @@ export type BeginPendingWithPolicyResult =
     }
   | { readonly status: 'pending-conflict' };
 
-export interface ReplacePendingForActiveGoalResult {
-  inserted: boolean;
-  supersededRequestIds: string[];
-}
-
 export interface QuestionnaireRequestStore {
   beginPendingWithPolicy(input: {
     record: QuestionnaireRequestRecord;
@@ -39,15 +34,6 @@ export interface QuestionnaireRequestStore {
     createdAtCutoff: number;
   }): Promise<BeginPendingWithPolicyResult>;
   upsert(record: QuestionnaireRequestRecord): Promise<void>;
-  /**
-   * Atomically verify Goal ownership, persist the new pending request, and
-   * supersede older pending requests for the session. A failed ownership
-   * check must not mutate questionnaire state.
-   */
-  replacePendingForActiveGoal(
-    record: QuestionnaireRequestRecord,
-    goalId: string,
-  ): Promise<ReplacePendingForActiveGoalResult>;
   get(requestId: string): Promise<QuestionnaireRequestRecord | null>;
   delete(requestId: string): Promise<boolean>;
   getAll(): Promise<QuestionnaireRequestRecord[]>;
@@ -66,20 +52,8 @@ export interface QuestionnaireRequestStore {
   markInjected(requestId: string, injectedAt: number): Promise<boolean>;
   markDismissed(requestId: string, dismissedAt: number): Promise<boolean>;
   expirePendingRequest(requestId: string, cutoff: number): Promise<boolean>;
-  /**
-   * Atomically settle a Goal questionnaire only while it is the session's
-   * canonical pending request and the owning Goal is still active.
-   */
-  markAnsweredForActiveGoal(
-    requestId: string,
-    sessionId: string,
-    goalId: string,
-    answeredAt: number,
-    replyPayload?: AskQuestionnaireReplyPayload,
-  ): Promise<boolean>;
   markSuperseded(requestId: string): Promise<boolean>;
   supersedePendingBySession(sessionId: string, keepRequestId: string): Promise<string[]>;
-  /** Expire stale non-Goal waits; Goal-owned waits keep their Goal lifecycle semantics. */
   expirePendingOlderThan(cutoff: number): Promise<number>;
   findAllPendingForRecovery(): Promise<QuestionnaireRequestRecord[]>;
   findAnsweredPendingInject(): Promise<QuestionnaireRequestRecord[]>;

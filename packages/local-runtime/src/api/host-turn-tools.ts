@@ -97,7 +97,6 @@ export async function buildLocalTurnToolSourcesForHost(
     fetchImpl: input.host.fetchImpl,
     nativeWebSearchEnabled: ['electron', 'tui', 'cli'].includes(input.host.getRuntimeOwnerKind()),
     mcpService: input.host.mcpService,
-    threadGoal: input.host.threadGoal,
     questionnaireContext: input.host.supportsInteraction('questionnaireReply')
       ? input.host.questionnaireServiceDeps()
       : undefined,

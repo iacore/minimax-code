@@ -909,7 +909,6 @@ describe('Turn tool readiness', () => {
           defineRuntimeTool({ ...base, name: 'unavailable_tool', ready: () => false }),
         ],
         mcpEntries: [],
-        threadGoalTools: [],
         cuRuntimeAvailable: false,
       },
       llmModel: { provider: 'minimax', id: 'model', contextWindow: 100_000 },

@@ -4,7 +4,6 @@ export type ConversationSource =
   | 'task'
   | 'background-task'
   | 'team'
-  | 'thread-goal'
   | 'questionnaire'
   | 'communication'
   | 'code_review'
@@ -456,16 +455,9 @@ export interface ConversationResumeUserInput {
   readonly sessionId: string;
   readonly source: 'questionnaire';
   readonly requestId: string;
-  /** Product owner whose suspended Turn this persisted reply continues. */
-  readonly owner?: UserInputResumeOwner;
   /** Server-owned Turn identity for a Runtime-owned continuation such as Plan. */
   readonly requestedTurnId?: string;
   readonly message: ConversationMessageInput;
-}
-
-export interface UserInputResumeOwner {
-  readonly kind: 'thread-goal';
-  readonly goalId: string;
 }
 
 export interface ConversationResumeUserInputResult {

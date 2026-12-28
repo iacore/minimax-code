@@ -73,7 +73,6 @@ export type SessionStatusView =
 export const SessionInteractionModeView = {
   Default: 0,
   Plan: 1,
-  Goal: 2,
 } as const;
 
 export type SessionInteractionModeView =
@@ -222,14 +221,6 @@ export const QuestionnaireSelectionMode = {
 
 export type QuestionnaireSelectionMode =
   (typeof QuestionnaireSelectionMode)[keyof typeof QuestionnaireSelectionMode];
-
-export const QuestionnairePurpose = {
-  General: 0,
-  Goal: 1,
-} as const;
-
-export type QuestionnairePurpose =
-  (typeof QuestionnairePurpose)[keyof typeof QuestionnairePurpose];
 
 export const QuestionnaireStatus = {
   Pending: 0,
@@ -1617,56 +1608,6 @@ export interface CronDeliveryResult {
   error?: string;
 }
 
-export interface GoalVerificationSummary {
-  backend?: string;
-  verdict?: string;
-  reason?: string;
-  missing?: string[];
-  notMetStreak?: number;
-  at?: number;
-}
-
-export interface GoalExecutionState {
-  waitReason?: string;
-  waitSince?: number;
-}
-
-export interface GoalState {
-  goalId?: string;
-  sessionId?: string;
-  objective?: string;
-  status?: string;
-  createdAt?: number;
-  updatedAt?: number;
-  tokensUsed?: number;
-  timeUsedSeconds?: number;
-  tokenBudget?: number;
-  hasKickoffAttachments?: boolean;
-  turnsUsed?: number;
-  statusReason?: string;
-  lastVerification?: GoalVerificationSummary;
-  execution?: GoalExecutionState;
-  objectiveResources?: AttachmentInput[];
-}
-
-export interface CreateGoalInput {
-  sessionId: string;
-  objective?: string;
-  tokenBudget?: number;
-  attachments?: AttachmentInput[];
-  objectiveResources?: AttachmentInput[];
-}
-
-export interface PatchGoalInput {
-  sessionId: string;
-  status?: string;
-  objective?: string;
-  tokenBudget?: number;
-  objectiveResources?: AttachmentInput[];
-  expectedGoalId?: string;
-  expectedUpdatedAt?: number;
-}
-
 export interface PendingPermissionItem {
   requestId?: string;
   toolName?: string;
@@ -1762,12 +1703,10 @@ export interface QuestionnaireRequestView {
   requester?: QuestionnaireRequester;
   presentation: QuestionnairePresentation;
   steps: QuestionnaireStep[];
-  expiresAt?: number;
   status?: QuestionnaireStatus;
   createdAt?: number;
   mode?: string;
   modePayload?: QuestionnaireModePayload;
-  purpose?: QuestionnairePurpose;
 }
 
 export interface QuestionnaireReplyAnswer {

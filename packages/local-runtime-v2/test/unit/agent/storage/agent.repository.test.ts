@@ -108,7 +108,6 @@ function createAgentReferenceCompatibility(agentResolver: LocalAgentService) {
           emitBusEvent: vi.fn(),
           publishGlobalEvent: vi.fn(),
         }),
-        threadGoal: {},
         isReadOnlyLegacySession: async () => false,
         skillService: {},
       },

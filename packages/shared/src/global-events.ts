@@ -42,9 +42,6 @@ export const GLOBAL_EVENT_TYPES = [
   "notification.refresh",
   "content.retry.exceeded",
   "rotation.completed",
-  "thread_goal.updated",
-  "thread_goal.cleared",
-  "thread_goal.objective_updated_steering",
   "workspace.git.changed",
   "subagent.execution",
   "mcp.auth_updated",
@@ -113,7 +110,6 @@ type SessionTerminalPayload<
   agentName: string;
   turnId: string;
   status: Status;
-  goalId?: string;
   silent?: true;
   waitingForUser?: boolean;
   hasNextStepCard?: true;
@@ -127,83 +123,6 @@ type SessionTerminalPayload<
   errorSource?: string;
   errorDetail?: string;
   errorProviderId?: string;
-};
-
-export type GlobalThreadGoalStatusReason =
-  | "complete(worker_proposal)"
-  | "complete(verifier_met)"
-  | "complete(user_requested)"
-  | "paused(user_requested)"
-  | "paused(retracted)"
-  | "paused(message_undelivered)"
-  | "paused(infra_retryable)"
-  | "paused(accounting_unavailable)"
-  | "paused(questionnaire_failed)"
-  | "paused(verifier_unavailable)"
-  | "paused(route_unavailable)"
-  | "paused(verifier_timeout)"
-  | "paused(verifier_protocol)"
-  | "paused(verifier_runtime)"
-  | "paused(verifier_budget)"
-  | "paused(verifier_capability)"
-  | "paused(verifier_aborted)"
-  | "paused(no_progress)"
-  | "paused(no_progress_after_completion_claim)"
-  | "blocked(worker_reported)"
-  | "blocked(safety_policy)"
-  | "blocked(verifier_impossible)"
-  | "budget_limited(token)"
-  | "budget_limited(main_turn)"
-  | "budget_limited(active_time)"
-  | "usage_limited(provider_quota)"
-  | "usage_limited(rate_limit)";
-
-/** Why an `active` Goal has not started its next Turn. Mirrors `ThreadGoalWaitReason`. */
-export type GlobalThreadGoalWaitReason =
-  | "questionnaire"
-  | "permission"
-  | "plan"
-  | "required_background"
-  | "automation_owner_conflict"
-  | "dependency_unavailable"
-  | "verification"
-  | "unknown";
-
-export type GlobalThreadGoal = {
-  goalId: string;
-  sessionId: string;
-  objective: string;
-  status:
-    | "active"
-    | "paused"
-    | "blocked"
-    | "complete"
-    | "budget_limited"
-    | "usage_limited";
-  createdAt: number;
-  updatedAt: number;
-  tokensUsed: number;
-  turnsUsed: number;
-  timeUsedSeconds: number;
-  tokenBudget: number | null;
-  statusReason: GlobalThreadGoalStatusReason | null;
-  lastVerification?: {
-    backend: "evaluator" | "subagent";
-    verdict: "met" | "not_met" | "impossible" | "inconclusive";
-    reason: string;
-    missing: string[];
-    notMetStreak: number;
-    at: number;
-  };
-  hasKickoffAttachments: boolean;
-  /**
-   * Why an `active` Goal is not running yet; `null`/absent when unblocked.
-   * Orthogonal to `status`; follows the local Goal execution state.
-   */
-  executionWait?: {
-    reason: GlobalThreadGoalWaitReason;
-    sinceMs: number;
-  } | null;
 };
 
 /** Closed catalog of product events exchanged between the runtime and its frontends. */
@@ -296,14 +215,13 @@ export type GlobalEventPayloadMap = {
   };
   "session.interaction_mode.changed": {
     sessionId: string;
-    interactionMode: "default" | "plan" | "goal";
+    interactionMode: "default" | "plan";
   };
   "session.start": {
     sessionId: string;
     agentName: string;
     turnId?: string;
     turnSequence?: number;
-    goalId?: string;
     taskId?: string;
     source?: SessionStartSource;
     queueItemIds?: string[];
@@ -461,12 +379,6 @@ export type GlobalEventPayloadMap = {
     oldSessionId: string;
     newSessionId: string;
     reason: string;
-  };
-  "thread_goal.updated": { goal: GlobalThreadGoal };
-  "thread_goal.cleared": { sessionId: string; goalId: string };
-  "thread_goal.objective_updated_steering": {
-    sessionId: string;
-    goalId: string;
   };
   "workspace.git.changed": {
     /** Canonical realpath owned by the Runtime snapshot manager. */

@@ -9,7 +9,6 @@ import type {
   LocalRuntimeApiHost,
 } from "@mavis/local-runtime";
 
-import { summarizeCommittedPiGoalUsage } from "../../service/session-system/index.js";
 import type {
   AgentEventBestEffortObserver,
   AgentEventContext,
@@ -143,13 +142,7 @@ export function createV1AgentHostProductCapabilities(
   const websiteDeploy = createV1WebsiteDeployProjectionAdapter(
     hosted.websiteDeploy,
   );
-  const goalTurnLifecycle = createV1ThreadGoalTurnLifecycle(
-    hosted.turnLifecycle,
-  );
-  const goalBudgetGuard = createV1GoalBudgetGuardExtension(
-    hosted.turnLifecycle.checkBudget,
-    goalTurnLifecycle.observedUsage,
-  );
+  const turnLifecycle = createV1HostedTurnLifecycle(hosted.turnLifecycle);
   return {
     preparation: {
       configBuilder: {
@@ -253,11 +246,10 @@ export function createV1AgentHostProductCapabilities(
           : undefined;
       },
     },
-    eventObserver: goalTurnLifecycle.observer,
-    turnSettlement: goalTurnLifecycle.settlement,
+    eventObserver: turnLifecycle.observer,
+    turnSettlement: turnLifecycle.settlement,
     normalExtensions: [
       websiteDeploy.extension,
-      goalBudgetGuard,
       createHookExtension({
         id: "local-builtin-tool-hooks",
         description: "Product-internal tool policies and result handlers.",
@@ -281,42 +273,6 @@ export function createV1AgentHostProductCapabilities(
       }),
       createHostedReviewExtension(hosted.review),
     ],
-  };
-}
-
-function createV1GoalBudgetGuardExtension(
-  checkBudget: V1ThreadGoalTurnLifecycle["checkBudget"],
-  observedUsage: (input: {
-    readonly sessionId: string;
-    readonly turnId: string;
-  }) => {
-    readonly tokens: number;
-  },
-): AgentExtension {
-  return {
-    id: "local-v1-goal-budget-guard",
-    description:
-      "Stop new tools when the admitted Goal execution budget is exhausted.",
-    init(pi) {
-      pi.on("before_tool_call", async (_input, _signal, turn) => {
-        let decision;
-        try {
-          decision = await checkBudget({
-            sessionId: turn.sessionId,
-            turnId: turn.turnId,
-            observedTokens: observedUsage(turn).tokens,
-          });
-        } catch {
-          return {
-            block: true,
-            reason:
-              "GOAL_BUDGET_CHECK_UNAVAILABLE: Tool execution is disabled because the Goal budget check failed closed.",
-          };
-        }
-        if (decision.decision === "allow") return undefined;
-        return { block: true, reason: decision.message };
-      });
-    },
   };
 }
 
@@ -412,29 +368,18 @@ function createHostedReviewExtension(
   };
 }
 
-interface V1ThreadGoalTurnLifecycle {
+interface V1HostedTurnLifecycle {
   started(input: {
     readonly sessionId: string;
     readonly turnId: string;
     readonly source?: string;
   }): void;
-  checkBudget: ReturnType<
-    LocalRuntimeApiHost["createHostedAgentCapabilities"]
-  >["turnLifecycle"]["checkBudget"];
-  classifyFailure: ReturnType<
-    LocalRuntimeApiHost["createHostedAgentCapabilities"]
-  >["turnLifecycle"]["classifyFailure"];
   settled(input: {
     readonly sessionId: string;
     readonly turnId: string;
     readonly status: "completed" | "failed" | "aborted";
     readonly tokens: number;
     readonly retracted: boolean;
-    readonly usageIncomplete?: boolean;
-    readonly failureClass?: V1ThreadGoalFailureClass;
-    readonly finalAssistantText?: string;
-    readonly workerModelKey?: string;
-    readonly workSignals?: { readonly toolCalls: number };
   }): Promise<void>;
   abandoned(input: {
     readonly sessionId: string;
@@ -442,35 +387,15 @@ interface V1ThreadGoalTurnLifecycle {
   }): void;
 }
 
-type V1ThreadGoalFailureClass = ReturnType<
-  V1ThreadGoalTurnLifecycle["classifyFailure"]
->;
-
-interface ObservedTurn {
-  tokens: number;
-  retracted: boolean;
-  started: boolean;
-  usageIncomplete: boolean;
-  /** True once at least one committed message delta was observed for this Turn. */
-  historyObserved: boolean;
-  /** Tool calls committed by this Turn; only trustworthy when `historyObserved`. */
-  toolCalls: number;
-  failureClass?: V1ThreadGoalFailureClass;
-  finalAssistantText?: string;
-  workerModelKey?: string;
-}
-
-function createV1ThreadGoalTurnLifecycle(
-  lifecycle: V1ThreadGoalTurnLifecycle,
+/**
+ * Bridges the v2 Turn lifecycle into the hosted timing/settlement owner: a
+ * Turn's timing starts when its first runtime status is observed and is
+ * settled or abandoned when the Turn system reports it.
+ */
+function createV1HostedTurnLifecycle(
+  lifecycle: V1HostedTurnLifecycle,
 ): {
   readonly observer: AgentEventBestEffortObserver;
-  readonly observedUsage: (input: {
-    readonly sessionId: string;
-    readonly turnId: string;
-  }) => {
-    readonly tokens: number;
-    readonly usageIncomplete: boolean;
-  };
   readonly settlement: {
     settle(input: {
       readonly sessionId: string;
@@ -483,194 +408,44 @@ function createV1ThreadGoalTurnLifecycle(
     }): Promise<void>;
   };
 } {
-  const turns = new Map<string, ObservedTurn>();
-  const state = (
-    context: Pick<AgentEventContext, "sessionId" | "turnId" | "executionModel">,
-  ): ObservedTurn => {
-    const key = turnKey(context);
-    const existing = turns.get(key);
-    if (existing) {
-      const workerModelKey = context.executionModel
-        ? modelIdentity(context.executionModel)
-        : undefined;
-      if (workerModelKey) existing.workerModelKey = workerModelKey;
-      return existing;
-    }
-    const created: ObservedTurn = {
-      tokens: 0,
-      retracted: false,
-      started: false,
-      usageIncomplete: false,
-      historyObserved: false,
-      toolCalls: 0,
-    };
-    const workerModelKey = context.executionModel
-      ? modelIdentity(context.executionModel)
-      : undefined;
-    if (workerModelKey) Object.assign(created, { workerModelKey });
-    turns.set(key, created);
-    return created;
-  };
+  const started = new Set<string>();
+  const keyFor = (context: Pick<AgentEventContext, "sessionId" | "turnId">) =>
+    turnKey(context);
   const ensureStarted = (
     context: Pick<AgentEventContext, "sessionId" | "turnId" | "provenance">,
-    observed: ObservedTurn,
   ): void => {
-    if (observed.started) return;
-    observed.started = true;
+    const key = keyFor(context);
+    if (started.has(key)) return;
+    started.add(key);
     lifecycle.started({
       sessionId: context.sessionId,
       turnId: context.turnId,
-      ...(context.provenance?.source
-        ? { source: context.provenance.source }
-        : {}),
+      ...(context.provenance?.source ? { source: context.provenance.source } : {}),
     });
   };
-  const observer: AgentEventBestEffortObserver = {
-    observeHistoryCommitted: ({ context, change }) => {
-      const observed = state(context);
-      if (change.reason === "messageDelta") {
-        const usage = summarizeCommittedPiGoalUsage(change.messages);
-        observed.tokens += usage.tokens;
-        observed.usageIncomplete ||= usage.incomplete;
-        observed.historyObserved = true;
-        observed.toolCalls += countCommittedToolCalls(change.messages);
-        const finalAssistant = readLastAssistantText(change.messages);
-        if (finalAssistant.seen) {
-          if (finalAssistant.text === undefined)
-            delete observed.finalAssistantText;
-          else observed.finalAssistantText = finalAssistant.text;
-        }
-      }
-      if (
-        change.operation.kind === "output-recall" ||
-        change.operation.kind === "turn-retraction"
-      ) {
-        observed.retracted = true;
-      }
-    },
-    observeRuntimeEvent: ({ context, event }) => {
-      const status = observedRuntimeStatus(event);
-      if (!status) return;
-      const observed = state(context);
-      ensureStarted(context, observed);
-      if (status === "failed") {
-        observed.failureClass = preferFailureClass(
-          observed.failureClass,
-          lifecycle.classifyFailure(event.payload.error),
-        );
-      }
-    },
-  };
   return {
-    observer,
-    observedUsage: (input) => {
-      const observed = turns.get(turnKey(input));
-      return {
-        tokens: observed?.tokens ?? 0,
-        usageIncomplete: observed?.usageIncomplete ?? false,
-      };
+    observer: {
+      observeRuntimeEvent: ({ context, event }) => {
+        if (!observedRuntimeStatus(event)) return;
+        ensureStarted(context);
+      },
     },
     settlement: {
       settle: async (input) => {
-        const observed = state(input);
-        ensureStarted(input, observed);
+        ensureStarted(input);
         await lifecycle.settled({
           ...input,
-          tokens: observed.tokens,
-          retracted: observed.retracted,
-          ...(observed.usageIncomplete ? { usageIncomplete: true } : {}),
-          ...(input.status === "failed"
-            ? { failureClass: observed.failureClass ?? "unknown" }
-            : {}),
-          ...(observed.finalAssistantText !== undefined
-            ? { finalAssistantText: observed.finalAssistantText }
-            : {}),
-          ...(observed.workerModelKey
-            ? { workerModelKey: observed.workerModelKey }
-            : {}),
-          // Only report work signals backed by an actual history observation.
-          // An omitted field means "unknown" downstream; a fabricated zero
-          // would let the Goal no-tool breaker count an observation gap.
-          ...(observed.historyObserved
-            ? { workSignals: { toolCalls: observed.toolCalls } }
-            : {}),
+          tokens: 0,
+          retracted: false,
         });
-        turns.delete(turnKey(input));
+        started.delete(keyFor(input));
       },
       abandon: async (input) => {
-        // TurnSystem is out of settle retries, so the Goal decision for this
-        // Turn is never happening. Drop the observation and let the host
-        // release the Turn-scoped timing it froze for settlement.
-        turns.delete(turnKey(input));
+        started.delete(keyFor(input));
         lifecycle.abandoned(input);
       },
     },
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/**
- * Count committed tool calls produced by this Turn.
- *
- * Pi-agent assistant messages carry tool calls as `toolCall` content blocks
- * (`AssistantMessage['content'][number].type`), which is the same durable shape
- * the history projection and compaction paths read. Only committed assistant
- * messages are counted, so an in-flight or discarded call never inflates it.
- */
-function countCommittedToolCalls(messages: readonly unknown[]): number {
-  let count = 0;
-  for (const message of messages) {
-    if (!isRecord(message) || message.role !== "assistant") continue;
-    const content = message.content;
-    if (!Array.isArray(content)) continue;
-    for (const block of content) {
-      if (isRecord(block) && block.type === "toolCall") count += 1;
-    }
-  }
-  return count;
-}
-
-function readLastAssistantText(messages: readonly unknown[]): {
-  readonly seen: boolean;
-  readonly text?: string;
-} {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (!message || typeof message !== "object" || Array.isArray(message))
-      continue;
-    if (Reflect.get(message, "role") !== "assistant") continue;
-    const content = Reflect.get(message, "content");
-    if (!Array.isArray(content)) return { seen: true };
-    const text = content
-      .flatMap((block) => {
-        if (!block || typeof block !== "object" || Array.isArray(block))
-          return [];
-        return Reflect.get(block, "type") === "text" &&
-          typeof Reflect.get(block, "text") === "string"
-          ? [Reflect.get(block, "text") as string]
-          : [];
-      })
-      .join("");
-    return text.length > 0 ? { seen: true, text } : { seen: true };
-  }
-  return { seen: false };
-}
-
-function preferFailureClass(
-  current: V1ThreadGoalFailureClass | undefined,
-  next: V1ThreadGoalFailureClass,
-): V1ThreadGoalFailureClass {
-  const rank: Record<V1ThreadGoalFailureClass, number> = {
-    unknown: 0,
-    infra_retryable: 1,
-    rate_limit: 2,
-    provider_quota: 3,
-    safety: 4,
-  };
-  return current !== undefined && rank[current] >= rank[next] ? current : next;
 }
 
 function observedRuntimeStatus(

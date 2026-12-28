@@ -235,7 +235,6 @@ const LLM_CALL_SCOPES = [
   'title',
   'archive-title',
   'memory',
-  'goal-evaluator',
   'miniapp-ideas',
   'handoff-recommendation',
   'handoff-summary',

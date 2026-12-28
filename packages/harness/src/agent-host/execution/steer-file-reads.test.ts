@@ -16,7 +16,7 @@ describe('steer @path PTC read turns', () => {
       'src/a.ts',
       'docs/my file.md',
     ]);
-    expect(extractAtPathMentions('use @mavis/goal and @plugin')).toEqual([]);
+    expect(extractAtPathMentions('use @mavis/shared and @plugin')).toEqual([]);
   });
 
   it('inserts a PTC call turn and its system result turn before the user turn, as a transaction', async () => {

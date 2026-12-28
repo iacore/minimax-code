@@ -77,7 +77,6 @@ export {
   type CreatedLocalRuntimeHost,
   type LocalRuntimeProductHostOptions,
 } from "./runtime/host-factory.js";
-export { ThreadGoalContractError } from "./thread-goal/contract.js";
 
 export { readLocalPermissionMode } from "./api/host-helpers.js";
 export { replyLocalPermissionRequests } from "./api/routes/permissions.js";

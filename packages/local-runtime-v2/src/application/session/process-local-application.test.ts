@@ -137,13 +137,6 @@ describe("createProcessLocalApplication capabilities", () => {
     };
     const peripherals = {
       mcp: { listLocalMcpServers: vi.fn(), listMcpCapabilities: vi.fn() },
-      goals: {
-        isEnabled: vi.fn(),
-        get: vi.fn(),
-        create: vi.fn(),
-        patch: vi.fn(),
-        clear: vi.fn(),
-      },
       questionnaires: { getPending: vi.fn(), reply: vi.fn(), dismiss: vi.fn() },
       permissions: { listPending: vi.fn(), reply: vi.fn() },
       account: { getStatus: vi.fn() },
@@ -225,7 +218,6 @@ describe("createProcessLocalApplication capabilities", () => {
     });
     expect(application.plugins).toBe(plugins);
     expect(application.workspace).toBe(workspace);
-    expect(application.goals).toBe(peripherals.goals);
     expect(application.questionnaires).toBe(peripherals.questionnaires);
     expect(application.plan?.isEntryEnabled()).toBe(true);
     expect(application.permissions).toBe(peripherals.permissions);

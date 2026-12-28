@@ -146,23 +146,6 @@ export type {
   ConversationStopValueSource,
 } from './conversation-config.js';
 export {
-  GOAL_CONFIG_DEFAULTS,
-  GOAL_CONFIG_LIMITS,
-  GOAL_EVALUATOR_MODEL_POLICIES,
-  GOAL_VERIFICATION_EVIDENCE_MODES,
-  GOAL_SUBAGENT_PROFILES,
-  GOAL_VERIFICATION_MODES,
-  GOAL_VERIFIER_READONLY_PROFILE,
-  parseGoalConfig,
-} from './goal-config.js';
-export type {
-  GoalConfig,
-  GoalConfigParseResult,
-  GoalVerificationMode,
-  GoalVerificationEvidenceMode,
-  PartialGoalConfig,
-} from './goal-config.js';
-export {
   CUSTOM_PROVIDER_ID_PREFIX,
   MANAGED_MINIMAX_PROVIDER_ID,
   MINIMAX_API_PROVIDER_ID,

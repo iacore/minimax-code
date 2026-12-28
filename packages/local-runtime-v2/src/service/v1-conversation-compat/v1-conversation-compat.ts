@@ -469,7 +469,7 @@ function toQueuedItem(item: QueueItem): ConversationQueuedItem {
     itemId: item.itemId,
     sessionId: item.sessionId,
     agentName: item.agentName,
-    source: item.source,
+    source: item.source === 'thread-goal' ? 'api' : item.source,
     status: item.status,
     message: {
       content: item.message.content,

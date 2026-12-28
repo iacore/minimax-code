@@ -56,7 +56,6 @@ export type { TurnOutputContract } from '@mavis/harness';
 export { isPreemptingUserSteering, isUserSteeringProducer } from '@mavis/harness';
 export { steeringReceiptId } from './steering-identity.js';
 export { digestTurnInput } from './execution/turn-input-identity.js';
-export { THREAD_GOAL_PAUSED_ABORT_REASON } from './execution/queue-pause-on-abort.js';
 export { BUNNY_CONTEXT_RESET_REASON } from './execution/context-reset/requests.js';
 export { BunnyContextResetError } from '@mavis/harness';
 export { contextResetSessions } from './runtime/emergency/context-reset.js';
@@ -112,7 +111,6 @@ export {
 } from './lifecycle/runtime-initialization-guards.js';
 export {
   composeTurnSubmissionPreparations,
-  createGoalTurnSubmissionPreparation,
   createSubmissionMemoryMetricsPreparation,
 } from './execution/submission-preparation.js';
 export {

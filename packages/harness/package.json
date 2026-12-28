@@ -39,7 +39,6 @@
     "@sinclair/typebox": "^0.34.0"
   },
   "devDependencies": {
-    "@mavis/goal": "workspace:^",
     "@mavis/permission": "workspace:^",
     "@types/node": "^20.19.0",
     "typescript": "5.9.3",

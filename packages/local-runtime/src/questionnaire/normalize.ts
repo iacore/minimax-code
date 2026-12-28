@@ -6,7 +6,6 @@ import {
   type AskQuestionOption,
   type AskQuestionStep,
   type AskQuestionnairePresentation,
-  type AskQuestionnairePurpose,
   type AskQuestionnaireReplyAnswer,
   type AskQuestionnaireReplyPayload,
   type AskQuestionnaireRequest,
@@ -37,9 +36,6 @@ export interface NormalizeQuestionnaireOptions {
   toolCallId?: string;
   runId?: string;
   createdAt?: number;
-  purpose?: AskQuestionnairePurpose;
-  goalId?: string;
-  expiresAt?: number;
 }
 
 const DEFAULT_PRESENTATION: AskQuestionnairePresentation = Object.freeze({
@@ -99,9 +95,8 @@ export function normalizeAskUserInput(
     );
   }
 
-  const includeRecommendations = opts.purpose === 'goal';
   const steps = input.steps
-    .map((step, idx) => normalizeStep(step, idx, includeRecommendations))
+    .map((step, idx) => normalizeStep(step, idx))
     .filter((step): step is AskQuestionStep => step !== null);
 
   if (steps.length === 0) {
@@ -136,9 +131,6 @@ export function normalizeAskUserInput(
       ...(opts.runId ? { runId: opts.runId } : {}),
       ...(opts.toolCallId ? { toolCallId: opts.toolCallId } : {}),
     },
-    ...(opts.purpose ? { purpose: opts.purpose } : {}),
-    ...(opts.goalId ? { goalId: opts.goalId } : {}),
-    ...(opts.expiresAt !== undefined ? { expiresAt: opts.expiresAt } : {}),
   };
 
   const title = readNonEmptyString(input.title);
@@ -309,7 +301,6 @@ export function sanitizeReplyAnswers(
 function normalizeStep(
   raw: AskUserToolStepInput,
   index: number,
-  includeRecommendations: boolean,
 ): AskQuestionStep | null {
   if (!raw || typeof raw.question !== 'string') return null;
   const question = raw.question.trim();
@@ -320,7 +311,7 @@ function normalizeStep(
     id,
     question,
     selectionMode: raw.selectionMode === 'multiple' ? 'multiple' : 'single',
-    options: normalizeOptions(raw.options, id, includeRecommendations),
+    options: normalizeOptions(raw.options, id),
     allowOther: true,
     otherPlaceholder: ASK_OTHER_PLACEHOLDER,
     required: true,
@@ -337,12 +328,10 @@ function normalizeStep(
 function normalizeOptions(
   raw: AskUserToolStepInput['options'],
   stepId: string,
-  includeRecommendations: boolean,
 ): AskQuestionOption[] {
   if (!Array.isArray(raw)) return [];
   const out: AskQuestionOption[] = [];
   const seenIds = new Set<string>();
-  let hasRecommendation = false;
   raw.forEach((option, index) => {
     if (!option || typeof option.label !== 'string') return;
     const label = option.label.trim();
@@ -355,15 +344,8 @@ function normalizeOptions(
     const image = normalizeImage(option.image);
     if (description) normalized.description = description;
     if (image) normalized.image = image;
-    if (includeRecommendations && !hasRecommendation && option.recommended === true) {
-      normalized.recommended = true;
-      hasRecommendation = true;
-    }
     out.push(normalized);
   });
-  if (includeRecommendations && out.length > 0 && !hasRecommendation) {
-    out[0]!.recommended = true;
-  }
   return out;
 }
 

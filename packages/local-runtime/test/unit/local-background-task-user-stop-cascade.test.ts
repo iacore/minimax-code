@@ -770,109 +770,16 @@ describe('user stop cascade: orchestration', () => {
   it('closes the provisional window and stops nothing for a child worker session', async () => {
     const fixture = harness([runningTask('child-task')]);
     fixture.session = childWorkerSession();
-    const pauseActiveGoal = vi.fn(async () => undefined);
 
-    const handle = userStop(fixture, { pauseActiveGoal }).begin(OWNER);
+    const handle = userStop(fixture).begin(OWNER);
 
     expect(handle).toBeDefined();
     expect(isUserStopWindowOpen(fixture.host, OWNER)).toBe(true);
     await handle!.accept('controller_accepted');
     expect(isUserStopWindowOpen(fixture.host, OWNER)).toBe(false);
-    expect(pauseActiveGoal).not.toHaveBeenCalled();
     // Delivery for that Session is untouched, exactly like today.
     expect(fixture.stop).not.toHaveBeenCalled();
     handle!.complete({ status: 'not-running' });
-  });
-
-  it('does not pause the Goal in begin, only once the stop is accepted', async () => {
-    // `begin` runs before the controller's identity check; a stop it then rejects
-    // (turn-mismatch) must leave the Goal exactly as it was.
-    const fixture = harness([]);
-    const pauseActiveGoal = vi.fn(async () => undefined);
-    const handle = await userStop(fixture, { pauseActiveGoal }).begin(
-      OWNER,
-    );
-    expect(pauseActiveGoal).not.toHaveBeenCalled();
-
-    await handle!.accept('controller_accepted');
-    // Idempotent: the Goal is paused once however many paths accept the stop.
-    await handle!.accept('controller_accepted');
-
-    expect(pauseActiveGoal).toHaveBeenCalledTimes(1);
-    expect(pauseActiveGoal).toHaveBeenCalledWith(OWNER);
-    handle!.cancel('test_cleanup');
-  });
-
-  it('never pauses the Goal for a stop that was cancelled', async () => {
-    const fixture = harness([]);
-    const pauseActiveGoal = vi.fn(async () => undefined);
-    const handle = await userStop(fixture, { pauseActiveGoal }).begin(
-      OWNER,
-    );
-
-    handle!.cancel('turn_mismatch');
-    await handle!.accept('controller_accepted');
-
-    expect(pauseActiveGoal).not.toHaveBeenCalled();
-  });
-
-  it('resolves accept and logs when pausing the Goal fails', async () => {
-    const info = vi.spyOn(logger, 'info');
-    try {
-      const fixture = harness([]);
-      const pauseActiveGoal = vi.fn(async () => {
-        throw new Error('goal store unavailable');
-      });
-      const handle = await userStop(fixture, { pauseActiveGoal }).begin(
-        OWNER,
-      );
-
-      await expect(handle!.accept('not_running')).resolves.toBeUndefined();
-
-      expect(info).toHaveBeenCalledWith(
-        expect.objectContaining({
-          event: 'background_task_user_stop_cascade_accepted',
-          sessionId: OWNER,
-          how: 'not_running',
-        }),
-        expect.any(String),
-      );
-      expect(info).toHaveBeenCalledWith(
-        expect.objectContaining({
-          event: 'background_task_user_stop_cascade_goal_pause_failed',
-          sessionId: OWNER,
-          error: 'goal store unavailable',
-        }),
-        expect.any(String),
-      );
-      handle!.cancel('test_cleanup');
-    } finally {
-      info.mockRestore();
-    }
-  });
-
-  it('pauses the Goal on accept before the cascade stops any task', async () => {
-    const fixture = harness([runningTask('bg')]);
-    fixture.admit('bg');
-    const order: string[] = [];
-    const pauseActiveGoal = vi.fn(async () => {
-      order.push('goal-paused');
-    });
-    fixture.stop.mockImplementation(async (taskId: string) => {
-      order.push('task-stopped');
-      fixture.patch(taskId, 'canceled');
-      return fixture.tasks.get(taskId);
-    });
-
-    const handle = await userStop(fixture, { pauseActiveGoal }).begin(
-      OWNER,
-    );
-    // TurnService's order: accept (onAccepted / not-running), then complete.
-    await handle!.accept('controller_accepted');
-    handle!.complete({ status: 'aborted', turnId: 'turn-1' });
-    await vi.waitFor(() => expect(order).toContain('task-stopped'));
-
-    expect(order).toEqual(['goal-paused', 'task-stopped']);
   });
 
   it('still suppresses the targets after an abort timeout', async () => {
@@ -1105,31 +1012,27 @@ describe('user stop cascade: identity at arrival', () => {
     handle!.cancel('test_cleanup');
   });
 
-  it('closes the window without pausing a Goal when the Session is missing', async () => {
+  it('closes the window when the Session is missing', async () => {
     const fixture = harness([]);
     const lookup = pendingSessionLookup(fixture);
-    const pauseActiveGoal = vi.fn(async () => undefined);
-    const handle = userStop(fixture, { pauseActiveGoal }).begin(OWNER);
+    const handle = userStop(fixture).begin(OWNER);
 
     lookup.resolve(undefined);
     await handle!.accept('not_running');
 
     expect(isUserStopWindowOpen(fixture.host, OWNER)).toBe(false);
-    expect(pauseActiveGoal).not.toHaveBeenCalled();
     handle!.complete({ status: 'not-running' });
   });
 
-  it('closes the window without pausing a Goal when the Session lookup fails', async () => {
+  it('closes the window when the Session lookup fails', async () => {
     const fixture = harness([]);
     const lookup = pendingSessionLookup(fixture);
-    const pauseActiveGoal = vi.fn(async () => undefined);
-    const handle = userStop(fixture, { pauseActiveGoal }).begin(OWNER);
+    const handle = userStop(fixture).begin(OWNER);
 
     lookup.reject(new Error('session store unavailable'));
     await handle!.accept('not_running');
 
     expect(isUserStopWindowOpen(fixture.host, OWNER)).toBe(false);
-    expect(pauseActiveGoal).not.toHaveBeenCalled();
     handle!.complete({ status: 'not-running' });
   });
 
@@ -1175,23 +1078,6 @@ describe('user stop cascade: identity at arrival', () => {
     } finally {
       info.mockRestore();
     }
-  });
-
-  it('keeps both switches off synchronously and pauses the Goal after root scope resolves', async () => {
-    const fixture = harness([]);
-    const lookup = pendingSessionLookup(fixture);
-    const pauseActiveGoal = vi.fn(async () => undefined);
-    const handle = userStop(fixture, { pauseActiveGoal, readStopPolicy: () => STOP_NONE }).begin(
-      OWNER,
-    );
-
-    expect(isUserStopWindowOpen(fixture.host, OWNER)).toBe(false);
-    const accepted = handle!.accept('controller_accepted');
-    expect(pauseActiveGoal).not.toHaveBeenCalled();
-    lookup.resolve(fixture.session);
-    await accepted;
-    expect(pauseActiveGoal).toHaveBeenCalledOnce();
-    handle!.complete({ status: 'not-running' });
   });
 
   it('logs the policy only after root scope resolves', async () => {
@@ -1722,70 +1608,6 @@ describe('user stop cascade: stop policy orchestration', () => {
     } finally {
       info.mockRestore();
     }
-  });
-
-  it('with both switches off opens no window and stops nothing, but still pauses the Goal once accepted', async () => {
-    const info = vi.spyOn(logger, 'info');
-    try {
-      const fixture = harness([runningTask('bg'), backgroundSubagent('sub', 'child', 'sub-turn')]);
-      fixture.admit('bg');
-      fixture.admit('sub');
-      const pauseActiveGoal = vi.fn(async () => undefined);
-
-      const handle = await userStop(fixture, {
-        pauseActiveGoal,
-        readStopPolicy: () => STOP_NONE,
-      }).begin(OWNER);
-      expect(handle).toBeDefined();
-      expect(isUserStopWindowOpen(fixture.host, OWNER)).toBe(false);
-      handle!.markBoundary('released');
-      await handle!.accept('controller_accepted');
-      handle!.complete({ status: 'aborted', turnId: 'turn-1' });
-      await new Promise((resolve) => setTimeout(resolve, 20));
-
-      expect(pauseActiveGoal).toHaveBeenCalledTimes(1);
-      expect(fixture.stop).not.toHaveBeenCalled();
-      expect(fixture.list).not.toHaveBeenCalled();
-      // Nothing was registered for suppression: once finished, it reports back as usual.
-      fixture.patch('bg', 'succeeded');
-      await expect(startLocalBackgroundTaskDeliveryTurn(fixture.host, 'bg')).resolves.toBe(
-        'delivered',
-      );
-      const events = info.mock.calls.map(([fields]) => (fields as { event?: string }).event);
-      expect(events).toEqual(
-        expect.arrayContaining([
-          'background_task_user_stop_cascade_disabled_by_config',
-          'background_task_user_stop_cascade_boundary_ignored',
-        ]),
-      );
-      expect(info).toHaveBeenCalledWith(
-        {
-          event: 'background_task_user_stop_cascade_completed',
-          sessionId: OWNER,
-          targetCount: 0,
-          abortStatus: 'aborted',
-          disabledByConfig: true,
-          turnId: 'turn-1',
-        },
-        expect.any(String),
-      );
-    } finally {
-      info.mockRestore();
-    }
-  });
-
-  it('with both switches off still never pauses the Goal for a cancelled stop', async () => {
-    const fixture = harness([]);
-    const pauseActiveGoal = vi.fn(async () => undefined);
-    const handle = await userStop(fixture, {
-      pauseActiveGoal,
-      readStopPolicy: () => STOP_NONE,
-    }).begin(OWNER);
-
-    handle!.cancel('turn_mismatch');
-    await handle!.accept('controller_accepted');
-
-    expect(pauseActiveGoal).not.toHaveBeenCalled();
   });
 
   it('with the default policy stops root bash, while a subagent notice is delivered once the window closes', async () => {

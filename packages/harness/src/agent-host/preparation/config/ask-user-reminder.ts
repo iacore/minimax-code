@@ -4,14 +4,12 @@ import {
   resolveAskUserPolicyContext,
   resolveEffectiveAskUserPolicy,
   type AskUserConfig,
-  type AskUserPolicy,
-  type AskUserPolicyContext,
 } from '@mavis/config';
 import {
   overridesGenericReminders,
   readTrustedAgentProfileCoordination,
 } from '@mavis/shared/agent-coordination';
-import { decideAskUserReminders, type AskUserReminderPolicy } from '@mavis/system-reminder';
+import { decideAskUserReminders } from '@mavis/system-reminder';
 
 import type { LocalTurnExecutionInput } from '../../runner/contracts.js';
 
@@ -27,13 +25,11 @@ import type { LocalTurnExecutionInput } from '../../runner/contracts.js';
  * Raw facts for the AskUser policy reminder. The questionnaire tool must decide
  * sync/async from the same facts at call time: Plan = the Session's
  * `interactionMode === 'plan'` (projected by TurnPreflight into
- * `assemblyContext.plan`), Goal = the thread-goal store row for the Session with
- * `status === 'active'`.
+ * `assemblyContext.plan`).
  */
 export interface LocalTurnAskUserPolicySource {
   /** Raw `askUser` config slice, read at every Turn start so settings apply next Turn. */
   readonly readConfig: () => unknown;
-  readonly isGoalActive: (sessionId: string) => Promise<boolean>;
 }
 
 /**
@@ -65,11 +61,10 @@ export async function resolveAskUserReminder(
   }
   const config = parseAskUserConfig({ askUser: safeReadAskUserConfig(source, logger, fields) });
   const planActive = execution.assemblyContext.plan?.active === true;
-  const goalActive = planActive ? false : await safeIsGoalActive(source, execution, logger);
-  const context = resolveAskUserPolicyContext({ planActive, goalActive });
+  const context = resolveAskUserPolicyContext({ planActive });
   const managedProvider = execution.preparation.llm.managedProvider === true;
   const decision = decideAskUserReminders({
-    effectivePolicy: reminderPolicy(context, resolveEffectiveAskUserPolicy(config, context)),
+    effectivePolicy: resolveEffectiveAskUserPolicy(config, context),
     hasAskUserTool: true,
     managedProvider,
     historyTexts: runtimeOwnedUserTexts(execution),
@@ -93,18 +88,6 @@ export async function resolveAskUserReminder(
   return decision.reminder;
 }
 
-/**
- * In a Goal, skip waits up to 60 s and then selects the recommended options
- * (the ask_user call decides the same from the same facts), so it gets its own
- * declaration instead of the "never waits" skip text.
- */
-function reminderPolicy(
-  context: AskUserPolicyContext,
-  policy: AskUserPolicy,
-): AskUserReminderPolicy {
-  return context === 'goal' && policy === 'skip' ? 'goal-skip' : policy;
-}
-
 // A broken config read must not fail the Turn; it falls back to the default
 // policies, the same ones the ask_user call falls back to.
 function safeReadAskUserConfig(
@@ -122,31 +105,6 @@ function safeReadAskUserConfig(
       'ask_user reminder config read failed; using defaults',
     );
     return undefined;
-  }
-}
-
-// Goal lookup failure degrades to the default policy for this Turn only; the
-// next Turn retries and injects a correction if the Goal policy differs.
-async function safeIsGoalActive(
-  source: LocalTurnAskUserPolicySource,
-  execution: LocalTurnExecutionInput,
-  logger: PiTurnRunnerLogger | undefined,
-): Promise<boolean> {
-  try {
-    return await source.isGoalActive(execution.lease.sessionId);
-  } catch (error) {
-    logAskUserReminder(
-      logger,
-      'warn',
-      {
-        session_id: execution.lease.sessionId,
-        turn_id: execution.lease.turnId,
-        reason: 'goal-read-failed',
-        error: errorMessage(error),
-      },
-      'ask_user reminder goal lookup failed; treating Turn as outside Goal',
-    );
-    return false;
   }
 }
 

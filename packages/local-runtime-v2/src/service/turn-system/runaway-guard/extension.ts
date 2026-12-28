@@ -18,7 +18,6 @@ export function createProductionRunawayGuardExtension(options: RunawayGuardHostO
     readVerifiedProgress: options.readVerifiedProgress,
     isEnabled: () =>
       resolveRunawayGuardConfig(local, readBestEffort(options.readRemoteConfig)).enabled,
-    shouldRemind: (ctx) => ctx.turnIntent?.kind !== 'goal-verifier',
     onSignal: (value) => emit('runaway_guard_signal', value),
     onReminder: (value) => emit('runaway_guard_reminder_injected', value),
     onTurnSummary: (value) => emit('runaway_guard_turn_summary', value),

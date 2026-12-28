@@ -230,9 +230,6 @@
       "@mavis/execution-model/scheduler": [
         "./packages/execution-model/src/scheduler.civet"
       ],
-      "@mavis/goal": [
-        "./packages/agent-modules/goal/src/index.ts"
-      ],
       "@mavis/harness": [
         "./packages/harness/src/index.ts"
       ],
@@ -382,9 +379,6 @@
       ],
       "@mavis/shared/global-events": [
         "./packages/shared/src/global-events.ts"
-      ],
-      "@mavis/shared/goal-verifier-purpose": [
-        "./packages/shared/src/goal-verifier-purpose.js"
       ],
       "@mavis/shared/hard-link-support": [
         "./packages/shared/src/hard-link-support.js"

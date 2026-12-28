@@ -564,7 +564,7 @@ export class LocalApiAgentRoutes {
       // Mirrors `main`'s `/new`, which runs `cleanupForegroundSession({
       // abortDaemon: true })` ahead of the archive: a `startTurn` on an
       // `archived` session throws `LocalSessionResumeError`, so the demote must
-      // first end any active turn (e.g. a thread-goal loop) rather than leave a
+      // first end any active turn rather than leave a
       // live turn to crash on its next resume. Best-effort + synchronous.
       try {
         this.abortLocalSessionTurn(root.sessionId);

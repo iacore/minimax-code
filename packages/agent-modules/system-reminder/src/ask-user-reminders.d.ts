@@ -1,4 +1,4 @@
-export type AskUserReminderPolicy = 'auto' | 'block' | 'skip' | 'goal-skip';
+export type AskUserReminderPolicy = 'auto' | 'block' | 'skip';
 
 export declare function buildAskUserPolicyBlock(policy: AskUserReminderPolicy): string;
 export declare function buildAskUserGuidanceBlock(): string;

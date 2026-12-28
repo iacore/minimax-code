@@ -6,7 +6,6 @@ import type {
   PiBeforeLlmCallHookInput,
 } from '@mavis/agent-core/pi-turn-runner';
 import { steerInterruptibleSignal } from '@mavis/agent-core/tools';
-import { isAcceptedGoalCompletionResult } from '@mavis/goal';
 import { isGenuineUserInput } from '@mavis/harness/compaction';
 import {
   ADVISOR_REVIEW_CLOSING_TAG,
@@ -264,7 +263,6 @@ function createFinalReviewHook(
 /**
  * The steps since the latest review, final reply or user message when a final reply needs review,
  * else undefined: at least one step besides the reply itself, or work a compaction summarized.
- * A reply after an accepted Goal completion is not reviewed: the Goal refuses any further work.
  */
 function finalReviewSteps(input: {
   readonly signal?: AbortSignal;
@@ -272,8 +270,7 @@ function finalReviewSteps(input: {
 }): number | undefined {
   if (input.signal?.aborted) return undefined;
   // `messages` ends with the reply under review; the stretch is counted before it.
-  const { steps, compacted, goalCompleted } = stepsSinceReview(input.messages.slice(0, -1));
-  if (goalCompleted) return undefined;
+  const { steps, compacted } = stepsSinceReview(input.messages.slice(0, -1));
   return steps >= 1 || compacted ? steps + 1 : undefined;
 }
 
@@ -356,9 +353,7 @@ function reviewView(settlement: AdvisorSettlement): AdvisorReviewView {
 function dueSteps(input: PiBeforeLlmCallHookInput, every: number): number | undefined {
   if (input.signal?.aborted || input.recovery) return undefined;
   if (lastVisible(input.canonicalMessages)?.role !== 'toolResult') return undefined;
-  const { steps, compacted, goalCompleted } = stepsSinceReview(input.canonicalMessages);
-  // After an accepted Goal completion every tool call is refused: there is no work to steer.
-  if (goalCompleted) return undefined;
+  const { steps, compacted } = stepsSinceReview(input.canonicalMessages);
   return compacted || steps >= every ? steps : undefined;
 }
 
@@ -378,8 +373,7 @@ function dueTime(
 ): number | undefined {
   if (input.signal?.aborted || input.recovery) return undefined;
   if (lastVisible(input.canonicalMessages)?.role !== 'toolResult') return undefined;
-  const { steps, compacted, goalCompleted } = stepsSinceReview(input.canonicalMessages);
-  if (goalCompleted) return undefined;
+  const { steps, compacted } = stepsSinceReview(input.canonicalMessages);
   const anchor = reviewAnchorTimestamp(input.canonicalMessages);
   return compacted || (anchor !== undefined && nowMs - anchor >= intervalMs) ? steps : undefined;
 }
@@ -472,29 +466,25 @@ async function consult(
  * work: runtime notices that ride as user messages (reminders, the runaway guard, background
  * notices) do not. A final reply ends a stretch because the review before delivery has seen
  * everything up to it, also when it left no message behind (no concerns, a failure). `compacted`
- * says a compaction summary falls inside the stretch, so steps before it are not counted;
- * `goalCompleted` says the stretch holds an accepted Goal completion.
+ * says a compaction summary falls inside the stretch, so steps before it are not counted.
  */
 export function stepsSinceReview(messages: readonly AgentMessage[]): {
   readonly steps: number;
   readonly compacted: boolean;
-  readonly goalCompleted: boolean;
 } {
   let steps = 0;
-  let goalCompleted = false;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
     if (!message || isAdvisorReview(message) || isFinalReply(message)) {
-      return { steps, compacted: false, goalCompleted };
+      return { steps, compacted: false };
     }
-    if (isCompactionSummary(message)) return { steps, compacted: true, goalCompleted };
+    if (isCompactionSummary(message)) return { steps, compacted: true };
     if (isGenuineUserInput(message)) {
-      return { steps, compacted: follows(messages, index, isCompactionSummary), goalCompleted };
+      return { steps, compacted: follows(messages, index, isCompactionSummary) };
     }
     if (message.role === 'assistant') steps += 1;
-    else goalCompleted ||= isGoalCompletion(message);
   }
-  return { steps, compacted: false, goalCompleted };
+  return { steps, compacted: false };
 }
 
 /**
@@ -503,17 +493,6 @@ export function stepsSinceReview(messages: readonly AgentMessage[]): {
  */
 function isFinalReply(message: AgentMessage): boolean {
   return message.role === 'assistant' && isFinalResponse(message);
-}
-
-function isGoalCompletion(message: AgentMessage): boolean {
-  return (
-    message.role === 'toolResult' &&
-    isAcceptedGoalCompletionResult({
-      toolName: message.toolName,
-      details: message.details,
-      isError: message.isError,
-    })
-  );
 }
 
 /**

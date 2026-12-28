@@ -15,9 +15,8 @@ export type McodeSlashCommandType =
   | 'new_chat'
   | 'summarize'
   | 'plan_mode'
-  | 'goal_mode'
   | 'other';
-export type McodeAtCommandType = 'plugins' | 'goal_mode' | 'plan_mode' | 'file' | 'directory';
+export type McodeAtCommandType = 'plugins' | 'plan_mode' | 'file' | 'directory';
 export type McodeDurationBucket =
   'not_applicable' | 'under_1m' | '1m_to_5m' | '5m_to_30m' | 'over_30m';
 

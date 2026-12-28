@@ -125,9 +125,7 @@ export class QueueApplication {
       paused: snapshot.pause !== undefined,
       pendingCount: snapshot.pendingCount,
       items: items
-        .filter(
-          (item) => item.status === "queued" && !isSystemManagedQueueItem(item),
-        )
+        .filter((item) => item.status === "queued")
         .map((item) =>
           toQueuedMessageItemView(
             item,
@@ -145,8 +143,7 @@ export class QueueApplication {
     const item = await this.invoke(() =>
       this.options.queue.get(req.id, req.itemId),
     );
-    if (!item || isSystemManagedQueueItem(item))
-      throw queueItemNotFound(req.id, req.itemId);
+    if (!item) throw queueItemNotFound(req.id, req.itemId);
     return { item: toQueuedMessageItemView(item) };
   }
 
@@ -216,26 +213,17 @@ export class QueueApplication {
     const current = (
       await this.invoke(() => this.options.queue.list(req.id))
     ).filter((item) => item.status === "queued");
-    const visibleIds = current
-      .filter((item) => !isSystemManagedQueueItem(item))
-      .map((item) => item.itemId);
+    const visibleIds = current.map((item) => item.itemId);
     if (!sameQueueItemIds(visibleIds, req.itemIds)) {
       throw queueReorderInvalid();
     }
-    let visibleIndex = 0;
-    const completeOrder = current.map((item) =>
-      isSystemManagedQueueItem(item)
-        ? item.itemId
-        : requireQueueItemId(req.itemIds, visibleIndex++),
-    );
+    const completeOrder = [...req.itemIds];
     const result = await this.invoke(() =>
       this.options.queue.reorder({ sessionId: req.id, itemIds: completeOrder }),
     );
     if (result === "invalid") throw queueReorderInvalid();
     return {
-      items: result
-        .filter((item) => !isSystemManagedQueueItem(item))
-        .map((item) => toQueuedMessageItemView(item)),
+      items: result.map((item) => toQueuedMessageItemView(item)),
     };
   }
 
@@ -280,22 +268,8 @@ export class QueueApplication {
       this.options.queue.get(sessionId, itemId),
     );
     if (!existing) throw queueItemNotFound(sessionId, itemId);
-    if (isSystemManagedQueueItem(existing))
-      throw queueItemSystemManaged(sessionId, itemId);
     return existing;
   }
-}
-
-function isSystemManagedQueueItem(item: Pick<QueueItem, "source">): boolean {
-  return item.source === "thread-goal";
-}
-
-function queueItemSystemManaged(sessionId: string, itemId: string): AppError {
-  return new AppError(
-    409,
-    "QUEUE_ITEM_SYSTEM_MANAGED",
-    `Queue item is managed by the Runtime: ${sessionId}/${itemId}`,
-  );
 }
 
 function queueReorderInvalid(): AppError {

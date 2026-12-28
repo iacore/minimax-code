@@ -45,7 +45,6 @@ import type {
   WeChatRuntimeSdk,
 } from '../../service/channel-system/index.js';
 import type { ContentSafetyChecker } from '../../service/content-safety/index.js';
-import type { RuntimeGoalHost } from '../../service/goal/index.js';
 import type { LocalHookService } from '../../service/hook/index.js';
 import type { LocalMcpRuntimeCapability } from '../../service/mcp/index.js';
 import type {
@@ -101,8 +100,6 @@ type LocalEvalReporterFactoryLike = NonNullable<
 type LocalEvalReporterFactoryOptions = ConstructorParameters<typeof LocalEvalReporterFactory>[0];
 type LocalSessionRecord = NonNullable<Awaited<ReturnType<LocalSessionController['getSession']>>>;
 type LocalSessionListOptions = NonNullable<Parameters<LocalSessionController['listSessions']>[0]>;
-/** Goal owner 绑定的子 Session 轮次归属端口。 */
-type SubSessionRoundAttribution = Parameters<RuntimeGoalHost['bindSubSessionRoundAttribution']>[0];
 
 interface LocalRuntimeCapabilities {
   session: boolean;
@@ -111,7 +108,6 @@ interface LocalRuntimeCapabilities {
   permission: boolean;
   queue: boolean;
   eventBus: boolean;
-  goal: boolean;
   team: boolean;
   asr: boolean;
   skill: boolean;
@@ -264,7 +260,6 @@ interface ProcessLocalApiHost {
   readonly useImmediateTaskAdmission: boolean;
   readonly reviewPromptDir: string;
   hasPendingUserSteeringProbe?: (sessionId: string) => Promise<boolean> | boolean;
-  isQuestionnaireGoalActive?: (sessionId: string) => Promise<boolean>;
   isQuestionnaireOriginTurnRunning?: (sessionId: string, turnId: string) => boolean;
   hasQueuedUserInputSinceProbe?: (sessionId: string, sinceMs: number) => Promise<boolean>;
   readSessionPinned?: (sessionId: string) => Promise<boolean>;
@@ -304,7 +299,6 @@ interface ProcessLocalApiHost {
   readonly backgroundTaskService: LocalBackgroundTaskService;
   readonly cronStore: CronStorePort;
   readonly questionnaireWorkOwner: QuestionnaireWorkOwner | undefined;
-  readonly subSessionRoundAttribution: SubSessionRoundAttribution | undefined;
   readonly cronRuntime: LocalCronRuntime;
   readonly contentSafetyChecker: ContentSafetyChecker;
   readonly agentRuntimePort: LocalAgentRuntimePort;
@@ -348,7 +342,6 @@ interface ProcessLocalApiHost {
     readonly targetSessionId: string;
   }): Promise<void>;
   bindQuestionnaireWorkOwner(owner: QuestionnaireWorkOwner): void;
-  bindSubSessionRoundAttribution(port: SubSessionRoundAttribution): void;
   hasPendingPermissionForSession(sessionId: string): boolean;
   hasActiveTeamOwner(sessionId: string): Promise<boolean>;
   runForegroundDelegation(

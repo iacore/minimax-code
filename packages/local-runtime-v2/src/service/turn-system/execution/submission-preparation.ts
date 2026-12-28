@@ -3,14 +3,6 @@ import type { TurnSubmissionPreparation, TurnSubmissionPreparationResult } from 
 
 type ReadyPreparation = Extract<TurnSubmissionPreparationResult, { readonly status: 'ready' }>;
 type TurnSubmissionCandidate = Parameters<TurnSubmissionPreparation['prepare']>[0];
-type GoalTurnAdmissionCandidate = TurnSubmissionCandidate & {
-  readonly hasPendingPlan: (sessionId: string) => Promise<boolean>;
-  readonly hasPriorityMailboxWork: (sessionId: string) => Promise<boolean>;
-};
-type GoalTurnAdmissionPreparation = (
-  input: GoalTurnAdmissionCandidate,
-) => ReturnType<TurnSubmissionPreparation['prepare']>;
-
 /** Compose product participants without weakening any participant's rollback contract. */
 export function composeTurnSubmissionPreparations(
   ...candidates: readonly (TurnSubmissionPreparation | undefined)[]
@@ -80,7 +72,6 @@ export function composeTurnSubmissionPreparations(
 const AUTOMATIC_SUBMISSION_SOURCES = new Set([
   'task',
   'background-task',
-  'thread-goal',
   'cron',
   'communication',
   'greeting',
@@ -119,24 +110,6 @@ export function createSubmissionMemoryMetricsPreparation(
 function submissionOrigin(candidate: TurnSubmissionCandidate): 'user' | 'auto' {
   if (candidate.genuineUserQueryText || candidate.userInputResume) return 'user';
   return AUTOMATIC_SUBMISSION_SOURCES.has(candidate.provenance.source) ? 'auto' : 'user';
-}
-
-/** Adapts the Goal admission participant to the shared Turn preparation contract. */
-export function createGoalTurnSubmissionPreparation(input: {
-  readonly prepare: GoalTurnAdmissionPreparation | undefined;
-  readonly hasPendingPlan: GoalTurnAdmissionCandidate['hasPendingPlan'];
-  readonly hasPriorityMailboxWork: GoalTurnAdmissionCandidate['hasPriorityMailboxWork'];
-}): TurnSubmissionPreparation | undefined {
-  const prepare = input.prepare;
-  if (!prepare) return undefined;
-  return {
-    prepare: (candidate) =>
-      prepare({
-        ...candidate,
-        hasPendingPlan: input.hasPendingPlan,
-        hasPriorityMailboxWork: input.hasPriorityMailboxWork,
-      }),
-  };
 }
 
 async function restoreAll(

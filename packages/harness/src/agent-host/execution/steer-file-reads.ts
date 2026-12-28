@@ -21,7 +21,7 @@ export function extractAtPathMentions(text: string): readonly string[] {
     if (!raw) continue;
     const path = raw.replace(/[),.;:!?]+$/u, '');
     // A path mention has a file extension or an explicit path prefix; a scoped
-    // package name like `@mavis/goal` is not a file path.
+    // package name like `@mavis/shared` is not a file path.
     if (!(/\.[A-Za-z0-9]+$/u.test(path) || /^(?:~|\.{1,2}\/|\/)/u.test(path))) continue;
     if (!path || seen.has(path)) continue;
     seen.add(path);

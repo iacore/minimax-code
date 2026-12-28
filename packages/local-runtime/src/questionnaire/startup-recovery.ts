@@ -31,7 +31,7 @@ export async function recoverQuestionnairesOnStartup(input: {
   const expired = await deps.store.expirePendingOlderThan(deps.nowMs() - ttlMs);
   let reinjected = 0;
   for (const record of await deps.store.findAnsweredPendingInject()) {
-    if (!record.replyPayload || record.request.purpose === 'goal') continue;
+    if (!record.replyPayload) continue;
     try {
       const result = await input.injectReply(record, record.replyPayload);
       if (result.completed) {

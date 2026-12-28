@@ -120,10 +120,6 @@ export interface ConversationApplicationOptions {
     >;
   };
   readonly attachmentRegistration: LocalAttachmentRegistrationPort;
-  readonly threadGoal: {
-    pauseActiveForAbort(sessionId: string): Promise<void>;
-    pauseActiveByModel?(sessionId: string): Promise<void>;
-  };
   readonly steer: (
     input: ConversationSteerInput,
   ) => Promise<ConversationSteerResult>;

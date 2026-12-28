@@ -51,9 +51,6 @@ export interface SessionSystemExternalPorts {
   readonly permissions: {
     deleteSession(sessionId: string): Promise<void>;
   };
-  readonly goals: {
-    deleteSession(sessionId: string): Promise<void>;
-  };
 }
 
 export interface InitializeSessionApplicationSystemOptions {
@@ -129,7 +126,6 @@ export interface InitializedSessionApplicationSystem {
     readonly deleteChannelBindings: (sessionId: string) => Promise<void>;
     readonly deleteQuestionnaires: (sessionId: string) => Promise<void>;
     readonly deletePermissions: (sessionId: string) => Promise<void>;
-    readonly deleteGoal: (sessionId: string) => Promise<void>;
     readonly deleteQueryCollapse: (sessionId: string) => Promise<void>;
     readonly removePin: (sessionId: string) => Promise<void>;
     readonly markLegacyMigrationDeleted: (sessionId: string) => Promise<void>;
@@ -196,7 +192,6 @@ export function initializeSessionApplicationSystem(
       options.compatibility.questionnaires.deleteSession(sessionId),
     deletePermissions: (sessionId: string) =>
       options.compatibility.permissions.deleteSession(sessionId),
-    deleteGoal: (sessionId: string) => options.compatibility.goals.deleteSession(sessionId),
     deleteQueryCollapse: (sessionId: string) => owner.queryCollapse.state.deleteSession(sessionId),
     removePin: (sessionId: string) => options.pin.removeSession(sessionId),
     markLegacyMigrationDeleted: (sessionId: string) => owner.legacy.markDeleted(sessionId),
