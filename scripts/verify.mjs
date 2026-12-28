@@ -469,7 +469,7 @@ function gateCacheKey(step) {
     return JSON.stringify({
       schemaVersion: 1,
       gate: step.name,
-      command: commandFor(step),
+      command: commandFor(step).map((part) => (part === preview ? "<preview>" : part)),
       platform: process.platform,
       arch: process.arch,
       node: process.version,
