@@ -179,14 +179,32 @@ const payloadStaging = path.join(root, ".standalone-staging");
 const payloadDist = path.join(payloadStaging, "dist");
 rmSync(payloadStaging, { recursive: true, force: true });
 mkdirSync(payloadDist, { recursive: true });
-await Promise.all(
+// Two builds at a time: enough to overlap compilation without starving the
+// other verification gates that run beside build in `bun run verify`.
+const BUILD_CONCURRENCY = 2;
+async function mapLimited(items, limit, worker) {
+  const results = new Array(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const index = next++;
+        results[index] = await worker(items[index], index);
+      }
+    }),
+  );
+  return results;
+}
+await mapLimited(
   [
     path.join(root, "packages/harness/src/agent-host/runner/ptc/bun-worker.ts"),
     path.join(root, "packages/local-runtime-v2/src/service/browser-use/program/browser-program-worker.ts"),
     path.join(root, "packages/tui/src/host/image-preview-worker.ts"),
     path.join(root, "packages/tui/src/cli/mcode-tools-entry.ts"),
     path.join(root, "packages/agent-tools/src/desktop/matrix-mcp-stdio.ts"),
-  ].map(async (entrypoint) => {
+  ],
+  BUILD_CONCURRENCY,
+  async (entrypoint) => {
     const payloadResult = await Bun.build({
       entrypoints: [entrypoint],
       outdir: payloadDist,
@@ -199,7 +217,7 @@ await Promise.all(
       external,
     });
     reportLogs(payloadResult, "Standalone payload bundle");
-  }),
+  },
 );
 renameSync(path.join(payloadDist, "mcode-tools-entry.js"), path.join(payloadDist, "mcode-tools.js"));
 copyLocalRuntimeAssets({
@@ -320,7 +338,7 @@ function mergeMetafile(result, outputRenames = {}) {
   }
 }
 
-const aotPromise = Bun.build({
+const buildAot = () => Bun.build({
   entrypoints: [path.join(root, "packages/tui/src/standalone-entry.ts")],
   tsconfig: path.join(root, "tsconfig.standalone.json"),
   target: "bun",
@@ -344,38 +362,45 @@ const aotPromise = Bun.build({
     outfile: path.join(binStaging, binaryName),
   },
 });
-const bundlePromises = [
-  path.join(root, "packages/tui/src/index.ts"),
-  path.join(root, "packages/tui/src/host/image-preview-worker.ts"),
-  // run_code resolves its sandbox guest beside the bundled caller (ptcWorkerUrl).
-  path.join(root, "packages/harness/src/agent-host/runner/ptc/bun-worker.ts"),
-  path.join(
-    root,
-    "packages/local-runtime-v2/src/service/browser-use/program/browser-program-worker.ts",
-  ),
-  path.join(root, "packages/tui/src/cli/mcode-tools-entry.ts"),
-  path.join(root, "packages/agent-tools/src/desktop/matrix-mcp-stdio.ts"),
-].map((entrypoint) =>
-  Bun.build({
-    entrypoints: [entrypoint],
-    outdir,
-    target: "bun",
-    format: "esm",
-    splitting: false,
-    minify: true,
-    define: commonDefine,
-    plugins: [sourcePlugin],
-    external,
-    metafile: true,
-  }),
-);
-const [aotResult, ...jsResults] = await Promise.all([aotPromise, ...bundlePromises]);
-reportLogs(aotResult, "AOT");
-mergeMetafile(aotResult);
-for (const jsResult of jsResults) {
-  reportLogs(jsResult, "Bundle");
-  mergeMetafile(jsResult);
-}
+const buildJobs = [
+  {
+    label: "AOT",
+    run: buildAot,
+  },
+  ...[
+    path.join(root, "packages/tui/src/index.ts"),
+    path.join(root, "packages/tui/src/host/image-preview-worker.ts"),
+    // run_code resolves its sandbox guest beside the bundled caller (ptcWorkerUrl).
+    path.join(root, "packages/harness/src/agent-host/runner/ptc/bun-worker.ts"),
+    path.join(
+      root,
+      "packages/local-runtime-v2/src/service/browser-use/program/browser-program-worker.ts",
+    ),
+    path.join(root, "packages/tui/src/cli/mcode-tools-entry.ts"),
+    path.join(root, "packages/agent-tools/src/desktop/matrix-mcp-stdio.ts"),
+  ].map((entrypoint) => ({
+    label: "Bundle",
+    run: () =>
+      Bun.build({
+        entrypoints: [entrypoint],
+        outdir,
+        target: "bun",
+        format: "esm",
+        splitting: false,
+        minify: true,
+        define: commonDefine,
+        plugins: [sourcePlugin],
+        external,
+        metafile: true,
+      }),
+  })),
+];
+const buildResults = await mapLimited(buildJobs, BUILD_CONCURRENCY, async (job) => {
+  const result = await job.run();
+  reportLogs(result, job.label);
+  return result;
+});
+for (const result of buildResults) mergeMetafile(result);
 for (const [from, to] of [
   ["index.js", "cli.js"],
   ["mcode-tools-entry.js", "mcode-tools.js"],
