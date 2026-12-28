@@ -590,7 +590,7 @@ describe('local native turn tools', () => {
       expect(streamResp.agent_message?.msg_id).not.toBe(event.event_id);
       expect(sources.mcpEntries).toEqual([]);
       expect(sources.threadGoalTools).toEqual([]);
-      expect(runtimeToolsFor).toHaveBeenCalledWith(false, 'hosted-session');
+      expect(runtimeToolsFor).not.toHaveBeenCalled();
     } finally {
       await rm(dataDir, { recursive: true, force: true });
     }

@@ -29,9 +29,6 @@ describe('resolvedTurnCatalog PTC tool split', () => {
       'todowrite',
       'cd',
       'ask_user',
-      'create_goal',
-      'get_goal',
-      'update_goal',
       'read',
       'bash',
       'website_deploy',
@@ -57,9 +54,6 @@ describe('resolvedTurnCatalog PTC tool split', () => {
       'todowrite',
       'cd',
       'ask_user',
-      'create_goal',
-      'get_goal',
-      'update_goal',
     ]) {
       expect(HARNESS_STATE_TOOL_NAMES.has(name)).toBe(true);
       expect(topLevel).toContain(name);
