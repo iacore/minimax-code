@@ -439,6 +439,13 @@ export interface OpenAICompletionsCompat {
 	vercelGatewayRouting?: VercelGatewayRouting;
 	/** Whether z.ai supports top-level `tool_stream: true` for streaming tool call deltas. Default: false. */
 	zaiToolStream?: boolean;
+	/**
+	 * Whether the endpoint supports async PTC: a tool call whose streamed JSON
+	 * arguments parse as complete may close and start executing before the HTTP
+	 * stream ends. When false, tool calls close at stream end (sync PTC).
+	 * Default: auto-detected from URL (false for api.deepseek.com).
+	 */
+	supportsAsyncPtc?: boolean;
 	/** Whether the provider supports the `strict` field in tool definitions. Default: true. */
 	supportsStrictMode?: boolean;
 	/** Cache control convention for prompt caching. "anthropic" applies Anthropic-style `cache_control` markers to the system prompt, last tool definition, and last user/assistant text content. */

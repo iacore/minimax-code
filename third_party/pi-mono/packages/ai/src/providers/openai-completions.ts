@@ -236,7 +236,7 @@ export const streamOpenAICompletions: StreamFunction<"openai-completions", OpenA
 			// on purpose: repair and partial parsers would accept truncated
 			// fragments as complete.
 			const closeToolCallIfComplete = (block: StreamingToolCallBlock) => {
-				if (finishedToolCallBlocks.has(block)) {
+				if (!compat.supportsAsyncPtc || finishedToolCallBlocks.has(block)) {
 					return;
 				}
 				const rawArgs = block.partialArgs ?? "";
@@ -1241,6 +1241,7 @@ function detectCompat(model: Model<"openai-completions">): ResolvedOpenAIComplet
 		openRouterRouting: {},
 		vercelGatewayRouting: {},
 		zaiToolStream: false,
+		supportsAsyncPtc: !isDeepSeek,
 		supportsStrictMode: !isMoonshot && !isTogether && !isCloudflareAiGateway && !isNvidia && !isMistralApi,
 		cacheControlFormat,
 		sendSessionAffinityHeaders: false,
@@ -1280,6 +1281,7 @@ function getCompat(model: Model<"openai-completions">): ResolvedOpenAICompletion
 		openRouterRouting: model.compat.openRouterRouting ?? {},
 		vercelGatewayRouting: model.compat.vercelGatewayRouting ?? detected.vercelGatewayRouting,
 		zaiToolStream: model.compat.zaiToolStream ?? detected.zaiToolStream,
+		supportsAsyncPtc: model.compat.supportsAsyncPtc ?? detected.supportsAsyncPtc,
 		supportsStrictMode: model.compat.supportsStrictMode ?? detected.supportsStrictMode,
 		cacheControlFormat: model.compat.cacheControlFormat ?? detected.cacheControlFormat,
 		sendSessionAffinityHeaders: model.compat.sendSessionAffinityHeaders ?? detected.sendSessionAffinityHeaders,

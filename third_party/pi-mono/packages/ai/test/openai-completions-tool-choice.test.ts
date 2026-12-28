@@ -1414,3 +1414,84 @@ describe("openai-completions tool_choice", () => {
 		expect((payload ?? mockState.lastParams) as { reasoning?: unknown }).not.toHaveProperty("reasoning");
 	});
 });
+
+
+
+describe("openai-completions async PTC capability", () => {
+	const chunks = [
+		{
+			id: "chatcmpl-async-ptc",
+			choices: [
+				{
+					delta: {
+						tool_calls: [
+							{
+								index: 0,
+								id: "tc_read",
+								type: "function",
+								function: { name: "read", arguments: '{"path":"a"}' },
+							},
+						],
+					},
+					finish_reason: null,
+				},
+			],
+		},
+		{
+			id: "chatcmpl-async-ptc",
+			choices: [{ delta: { content: "after" }, finish_reason: "tool_calls" }],
+		},
+	];
+
+	async function eventTypes(model: Model<"openai-completions">): Promise<string[]> {
+		mockState.chunks = chunks;
+		const s = stream(
+			model,
+			{
+				messages: [{ role: "user", content: "Run", timestamp: Date.now() }],
+				tools: [
+					{
+						name: "read",
+						description: "Read a file",
+						parameters: Type.Object({ path: Type.String() }),
+					},
+				],
+			},
+			{ apiKey: "test" },
+		);
+		const types: string[] = [];
+		for await (const event of s) types.push(event.type);
+		return types;
+	}
+
+	beforeEach(() => {
+		mockState.lastParams = undefined;
+		mockState.chunks = undefined;
+	});
+
+	it("closes tool calls before later stream output when the endpoint supports async PTC", async () => {
+		const model = { ...getModel("openai", "gpt-4o-mini")!, api: "openai-completions" as const };
+		const types = await eventTypes(model);
+		expect(types.indexOf("toolcall_end")).toBeLessThan(types.indexOf("text_delta"));
+	});
+
+	it("falls back to sync PTC on api.deepseek.com: tool calls close only at stream end", async () => {
+		const official = getModel("deepseek", "deepseek-v4-flash")!;
+		expect(official.compat?.supportsAsyncPtc).toBe(false);
+		const types = await eventTypes(official);
+		expect(types.indexOf("toolcall_end")).toBeGreaterThan(types.indexOf("text_delta"));
+		expect(types.filter((type) => type === "toolcall_end")).toHaveLength(1);
+	});
+
+	it("marks a custom provider pointed at api.deepseek.com as not supporting async PTC", async () => {
+		const model = {
+			...getModel("openai", "gpt-4o-mini")!,
+			api: "openai-completions" as const,
+			provider: "custom_provider:deepseek",
+			baseUrl: "https://api.deepseek.com/v1",
+			compat: undefined,
+		};
+		const types = await eventTypes(model);
+		expect(types.indexOf("toolcall_end")).toBeGreaterThan(types.indexOf("text_delta"));
+	});
+});

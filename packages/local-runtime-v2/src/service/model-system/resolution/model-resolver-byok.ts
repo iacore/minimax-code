@@ -279,6 +279,7 @@ const BOOLEAN_COMPAT_KEYS = [
   'supportsLongCacheRetention',
   'supportsEagerToolInputStreaming',
   'supportsCacheControlOnTools',
+  'supportsAsyncPtc',
   'supportsTemperature',
   'sendSessionAffinityHeaders',
   'sendSessionIdHeader',

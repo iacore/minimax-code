@@ -352,12 +352,13 @@ describe('custom BYOK compat overrides', () => {
   it('keeps declared boolean and enum fields', () => {
     expect(
       planWithCompat(
-        '{"compat":{"supportsDeveloperRole":false,"supportsStrictMode":false,"supportsReasoningEffort":false,"maxTokensField":"max_tokens","thinkingFormat":"deepseek","cacheControlFormat":"anthropic"}}',
+        '{"compat":{"supportsDeveloperRole":false,"supportsStrictMode":false,"supportsReasoningEffort":false,"supportsAsyncPtc":false,"maxTokensField":"max_tokens","thinkingFormat":"deepseek","cacheControlFormat":"anthropic"}}',
       ),
     ).toEqual({
       supportsDeveloperRole: false,
       supportsStrictMode: false,
       supportsReasoningEffort: false,
+      supportsAsyncPtc: false,
       maxTokensField: 'max_tokens',
       thinkingFormat: 'deepseek',
       cacheControlFormat: 'anthropic',

@@ -1724,6 +1724,7 @@ async function generateModels() {
 	const deepseekCompat: OpenAICompletionsCompat = {
 		requiresReasoningContentOnAssistantMessages: true,
 		thinkingFormat: "deepseek",
+		supportsAsyncPtc: false,
 	};
 	const deepseekV4Models: Model<"openai-completions">[] = [
 		{

@@ -40,6 +40,7 @@ const BASE_CHAT_COMPAT: OpenAICompletionsCompat = {
   openRouterRouting: {},
   vercelGatewayRouting: {},
   zaiToolStream: false,
+  supportsAsyncPtc: true,
   supportsStrictMode: false,
   cacheControlFormat: undefined,
   sendSessionAffinityHeaders: false,

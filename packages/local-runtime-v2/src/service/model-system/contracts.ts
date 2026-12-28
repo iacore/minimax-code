@@ -44,6 +44,7 @@ export interface LocalModelCompatOverrides {
   supportsLongCacheRetention?: boolean;
   supportsEagerToolInputStreaming?: boolean;
   supportsCacheControlOnTools?: boolean;
+  supportsAsyncPtc?: boolean;
   supportsTemperature?: boolean;
   sendSessionAffinityHeaders?: boolean;
   sendSessionIdHeader?: boolean;
