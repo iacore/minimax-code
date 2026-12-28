@@ -26,7 +26,7 @@ describe('TUI shell keybindings', () => {
     expect(resolveTuiKeybinding('\u001b[86;6u', context)).toBeUndefined();
     expect(resolveTuiKeybinding('\x07', context)).toBe('open-external-editor');
     expect(resolveTuiKeybinding('\x12', context)).toBe('search-history');
-    expect(resolveTuiKeybinding('\x1b\r', context)).toBe('queue-draft');
+    expect(resolveTuiKeybinding('\x1b\r', context)).toBe('add-task');
     expect(resolveTuiKeybinding('\x13', context)).toBeUndefined();
     expect(resolveTuiKeybinding('\r', context)).toBe('submit-guidance');
     expect(resolveTuiKeybinding('\t', context)).toBeUndefined();
@@ -320,18 +320,18 @@ describe('TUI shell keybindings', () => {
     ] as const) {
       const { registry } = createTuiHostKeybindings(options);
 
-      expect(registry.resolve('\x11', liveRun)).toBe('queue-draft');
+      expect(registry.resolve('\x11', liveRun)).toBe('add-task');
       expect(registry.resolve('\x1b\r', liveRun)).toBeUndefined();
       expect(registry.resolve('\x1bq', liveRun)).toBe('restore-waiting');
       expect(registry.resolve('\x1bp', liveRun)).toBeUndefined();
       expect(registry.resolve('\x1b[1;2D', liveRun)).toBe('restore-waiting');
-      expect(formatTuiKeybinding('run.queue-draft', registry)).toBe('Ctrl+Q');
+      expect(formatTuiKeybinding('run.add-task', registry)).toBe('Ctrl+Q');
     }
 
     for (const platform of ['linux', 'darwin'] as const) {
       const { registry } = createTuiHostKeybindings({ platform, suspendSupported: true });
 
-      expect(registry.resolve('\x1b\r', liveRun)).toBe('queue-draft');
+      expect(registry.resolve('\x1b\r', liveRun)).toBe('add-task');
       expect(registry.resolve('\x11', liveRun)).toBeUndefined();
       expect(registry.resolve('\x1bp', liveRun)).toBe('restore-waiting');
     }

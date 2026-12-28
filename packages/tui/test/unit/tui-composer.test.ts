@@ -231,11 +231,11 @@ describe("TuiComposer", () => {
   });
 
   it.each([
-    [{ kind: "prompt" }, `Prompt · Enter steer · ${queueShortcut} queue`],
+    [{ kind: "prompt" }, `Prompt · Enter steer · ${queueShortcut} task`],
     [{ kind: "command", token: "/context" }, "Command · Enter run"],
     [
       { kind: "skill-instructions", token: "/docs" },
-      `Skill · instructions · Enter steer · ${queueShortcut} queue`,
+      `Skill · instructions · Enter steer · ${queueShortcut} task`,
     ],
   ] satisfies Array<[TuiComposerInputIntent, string]>)(
     "keeps intent-specific Enter guidance accurate while a Turn is active",
@@ -495,7 +495,7 @@ describe("TuiComposer", () => {
     [{ mode: "working", surface: "conversation" }, "Working"],
     [
       { mode: "follow-up", surface: "conversation" },
-      `Message · Enter steer · ${queueShortcut} queue`,
+      `Message · Enter steer · ${queueShortcut} task`,
     ],
     [
       { mode: "blocked", surface: "conversation" },
@@ -530,17 +530,17 @@ describe("TuiComposer", () => {
     expect(composer.render(24).every((line) => visibleWidth(line) <= 24)).toBe(
       true,
     );
-    expect(composer.render(24).join("\n")).toContain(`${queueShortcut} queue`);
+    expect(composer.render(24).join("\n")).toContain(`${queueShortcut} task`);
     expect(composer.render(24).join("\n")).not.toContain("Follow-up");
     expect(composer.render(24).join("\n")).not.toContain("Shift+Tab");
   });
 
   it.each([
-    [80, `Message · Enter steer · ${queueShortcut} queue`],
-    [40, `Enter steer · ${queueShortcut} queue`],
-    [28, `${queueShortcut} queue`],
-    [18, `${queueShortcut} queue`],
-    [16, `${queueShortcut} queue`],
+    [80, `Message · Enter steer · ${queueShortcut} task`],
+    [40, `Enter steer · ${queueShortcut} task`],
+    [28, `${queueShortcut} task`],
+    [18, `${queueShortcut} task`],
+    [16, `${queueShortcut} task`],
   ] as const)(
     "keeps the most useful follow-up actions at %s columns",
     (width, expected) => {
@@ -559,7 +559,7 @@ describe("TuiComposer", () => {
 
   it("retains configured queue hints for narrow prompts and skills without relabeling commands", () => {
     const keybindings = createDefaultTuiKeybindingRegistry().withOverrides({
-      "run.queue-draft": "ctrl+q",
+      "run.add-task": "ctrl+q",
     });
     for (const inputIntent of [
       { kind: "prompt" },
@@ -576,7 +576,7 @@ describe("TuiComposer", () => {
         { keybindings },
       );
       expect(stripAnsi(composer.render(24).join("\n"))).toContain(
-        "Ctrl+Q queue",
+        "Ctrl+Q task",
       );
     }
     const command = new TuiComposer(
@@ -589,7 +589,7 @@ describe("TuiComposer", () => {
       { keybindings },
     );
     expect(stripAnsi(command.render(24).join("\n"))).toContain("Enter run");
-    expect(stripAnsi(command.render(24).join("\n"))).not.toContain("queue");
+    expect(stripAnsi(command.render(24).join("\n"))).not.toContain("task");
   });
 
   it("explains Enter steering and Tab queueing without duplicating interrupt controls", () => {
@@ -601,7 +601,7 @@ describe("TuiComposer", () => {
     const rendered = composer.render(80).join("\n");
     expect(rendered).not.toContain("interrupt");
     expect(rendered).toContain("Enter steer");
-    expect(rendered).toContain(`${queueShortcut} queue`);
+    expect(rendered).toContain(`${queueShortcut} task`);
   });
 
   it("explains steering and queueing when a running Draft has attachments", () => {
@@ -613,7 +613,7 @@ describe("TuiComposer", () => {
 
     const rendered = composer.render(80).join("\n");
     expect(rendered).toContain(
-      `1 attachment · Enter steer · ${queueShortcut} queue`,
+      `1 attachment · Enter steer · ${queueShortcut} task`,
     );
   });
 

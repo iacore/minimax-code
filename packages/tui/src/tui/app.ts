@@ -38,6 +38,11 @@ import { TuiInteractionFlow } from './controller/interaction/interaction-flow.js
 import { TuiFeatureFlow } from './controller/product/feature-flow.js';
 import { TuiRuntimeEventFlow } from './controller/runtime/runtime-event-flow.js';
 import { TuiQueueFlow } from './controller/run/queue-flow.js';
+import {
+  createFileTuiTaskLog,
+  createInMemoryTuiTaskLog,
+  TuiTaskStore,
+} from './tasks/store.js';
 import { TuiSessionFlow } from './controller/session-flow.js';
 import { TuiCommandFlow } from './controller/product/command-flow.js';
 import { TuiInputFlow } from './controller/interaction/input-flow.js';
@@ -686,6 +691,32 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
       planModeFlow.restoreQueued(clientIntent, sessionId),
     restoreSubmission: (submission) => commandFlow.restoreSubmission(submission),
   });
+  // Session-scoped numbered tasks (Alt+Enter). Ids start at 1 and are never
+  // reused; every mutation appends to the session's JSONL task log first.
+  const taskStores = new Map<string, TuiTaskStore>();
+  const taskStoreForSession = (): TuiTaskStore | undefined => {
+    const sessionId = controller.snapshot().session?.sessionId;
+    if (!sessionId) return undefined;
+    let store = taskStores.get(sessionId);
+    if (!store) {
+      store = new TuiTaskStore({
+        io: options.dataDir
+          ? createFileTuiTaskLog(options.dataDir, sessionId)
+          : createInMemoryTuiTaskLog(),
+      });
+      taskStores.set(sessionId, store);
+    }
+    return store;
+  };
+  const addTaskFromDraft = (content: string) => {
+    const task = taskStoreForSession()?.add(content);
+    if (task) updateChrome(controller.snapshot());
+    return task;
+  };
+  const popLatestTask = () => taskStoreForSession()?.popLatest();
+  const hasSessionTasks = () =>
+    Boolean(controller.snapshot().session?.sessionId) &&
+    (taskStoreForSession()?.list().length ?? 0) > 0;
   draftLifecycle = createTuiApplicationDraftLifecycle({
     app: options,
     editor,
@@ -948,12 +979,21 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     composerDraft,
     liveRunId,
     hasWaitingMessage: () => runProjection.snapshot().queuedCount > 0,
+    hasTasks: hasSessionTasks,
+    addTask: addTaskFromDraft,
     restoreWaitingMessage: async () => {
       // Alt+Up retracts only a queued message: a steer that was sent is a
-      // materialized turn and cannot be retracted.
+      // materialized turn and cannot be retracted. With no waiting message,
+      // it pops the newest task back into the Composer instead.
       const submission = await queueFlow.restoreLatest();
       if (submission) {
         editor.restoreSubmittedDraft(submission.editor);
+        surfaceHost.setChatFocus(editor);
+        return true;
+      }
+      const popped = popLatestTask();
+      if (popped) {
+        editor.setText(popped.content);
         surfaceHost.setChatFocus(editor);
         return true;
       }

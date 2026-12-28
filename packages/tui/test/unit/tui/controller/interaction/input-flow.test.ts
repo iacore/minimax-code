@@ -24,6 +24,7 @@ function createHarness(
   },
   inSideSession = false,
   acceptPromptSuggestion?: () => boolean,
+  taskCount = 0,
 ) {
   let inputListener: ((data: string) => unknown) | undefined;
   let currentInput = input;
@@ -99,6 +100,9 @@ function createHarness(
   });
   const toggleTasks = vi.fn();
   const toggleTranscriptDetails = vi.fn();
+  const addTask = vi.fn((content: string) =>
+    content.trim() ? { id: 1, content: content.trim(), status: 'static' as const } : undefined,
+  );
   const onChanged = vi.fn();
   const requestRender = vi.fn();
   let offeredCodexSession = recentCodexSession;
@@ -164,6 +168,8 @@ function createHarness(
     composerDraft: composerDraft as never,
     liveRunId: () => (hasLiveRun ? "turn-1" : undefined),
     hasWaitingMessage: () => hasWaitingMessage,
+    hasTasks: () => taskCount > 0,
+    addTask,
     restoreWaitingMessage,
     openQueueManager: vi.fn(),
     toggleTasks,
@@ -209,6 +215,7 @@ function createHarness(
     toggleSideConversation,
     toggleTasks,
     toggleTranscriptDetails,
+    addTask,
     onChanged,
     requestRender,
     scrollByPage,
@@ -1002,20 +1009,38 @@ describe("TuiInputFlow steer Draft handling", () => {
     );
   });
 
-  it("queues the active Draft when Tab is pressed", async () => {
+  it("adds the active Draft as a task when Alt+Enter is pressed", async () => {
     const harness = createHarness("do this after the current turn", {
       attachments: [],
     });
 
     expect(harness.inputListener?.("\x1b\r")).toEqual({ consume: true });
 
-    await vi.waitFor(() =>
-      expect(harness.commandFlow.submit).toHaveBeenCalledWith(
-        "do this after the current turn",
-        harness.submissionSeed,
-        expect.objectContaining({ busyAction: "queue" }),
-      ),
+    expect(harness.addTask).toHaveBeenCalledWith("do this after the current turn");
+    expect(harness.editor.setText).toHaveBeenCalledWith("");
+    expect(harness.setHint).toHaveBeenCalledWith("Task 1 added.");
+    expect(harness.commandFlow.submit).not.toHaveBeenCalled();
+  });
+
+  it("keeps Alt+Up bound to restore when only a task can be popped", () => {
+    const harness = createHarness(
+      "",
+      { attachments: [] },
+      false,
+      false,
+      true,
+      "consumed",
+      false,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      1,
     );
+
+    expect(harness.inputListener?.("\x1b[1;3A")).toEqual({ consume: true });
+
+    expect(harness.restoreWaitingMessage).toHaveBeenCalledOnce();
   });
 
   it.each(["\x1b[1;3A", "\x1b[1;2D"])(

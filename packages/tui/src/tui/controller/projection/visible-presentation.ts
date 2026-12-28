@@ -112,8 +112,8 @@ function resolveDraftLabel(input: ResolveTuiVisiblePresentationInput): string | 
   const attachment = input.attachmentCount
     ? `${String(input.attachmentCount)} attachment${input.attachmentCount === 1 ? '' : 's'}`
     : undefined;
-  const remind = `${formatTuiKeybinding('run.queue-draft', input.keybindings)} remind`;
-  return attachment ? `${attachment} · ${remind}` : remind;
+  const task = `${formatTuiKeybinding('run.add-task', input.keybindings)} task`;
+  return attachment ? `${attachment} · ${task}` : task;
 }
 
 function resolveVisibleActivity(input: ResolveTuiVisiblePresentationInput): TuiActivityLineState {

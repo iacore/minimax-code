@@ -9,7 +9,7 @@ import { TuiWelcome } from "../../../../../src/tui/shell/welcome/component.js";
 import { stripAnsi } from "../../../../../src/tui/rendering/text.js";
 import { LIGHTWEIGHT_SESSION_PURPOSE } from "@mavis/protocol/local";
 
-const defaultQueueLabel = `${formatTuiShortcut("alt+enter")} remind`;
+const defaultQueueLabel = `${formatTuiShortcut("alt+enter")} task`;
 
 const idleChat = {
   status: "idle" as const,
@@ -317,18 +317,18 @@ describe("visible presentation selector", () => {
   });
 
   it.each([
-    { keys: "ctrl+enter", attachmentCount: 0, label: "Ctrl+Enter remind" },
+    { keys: "ctrl+enter", attachmentCount: 0, label: "Ctrl+Enter task" },
     {
       keys: "ctrl+enter",
       attachmentCount: 1,
-      label: "1 attachment · Ctrl+Enter remind",
+      label: "1 attachment · Ctrl+Enter task",
     },
     {
       keys: ["ctrl+enter", "alt+enter"],
       attachmentCount: 2,
-      label: "2 attachments · Ctrl+Enter / Alt+Enter remind",
+      label: "2 attachments · Ctrl+Enter / Alt+Enter task",
     },
-    { keys: [], attachmentCount: 0, label: "Unbound remind" },
+    { keys: [], attachmentCount: 0, label: "Unbound task" },
   ] as const)(
     "uses the effective queue binding in the merged draft label: $label",
     ({ keys, attachmentCount, label }) => {
@@ -336,7 +336,7 @@ describe("visible presentation selector", () => {
         platform: "linux",
         suspendSupported: true,
         userOverrides: {
-          "run.queue-draft": typeof keys === "string" ? keys : [...keys],
+          "run.add-task": typeof keys === "string" ? keys : [...keys],
         },
       });
 

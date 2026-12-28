@@ -3660,19 +3660,19 @@ describe("createTuiApp", () => {
       keybindings: keybindings.registry,
     });
     await app.ready;
-    keybindings.manager.setUserBindings({ "run.queue-draft": "ctrl+enter" });
+    keybindings.manager.setUserBindings({ "run.add-task": "ctrl+enter" });
     const submission = app.submit("Inspect the repository");
 
     try {
       await vi.waitFor(() => {
         const rendered = stripAnsi(app.tui.render(100).join("\n"));
         expect(rendered).toContain("Running");
-        expect(rendered).toContain("Ctrl+Enter remind");
-        expect(rendered).not.toContain("Alt+Enter remind");
+        expect(rendered).toContain("Ctrl+Enter task");
+        expect(rendered).not.toContain("Alt+Enter task");
         expect(
           keybindings.registry
             .helpRows()
-            .find((row) => row.ids.includes("run.queue-draft"))?.keys,
+            .find((row) => row.ids.includes("run.add-task"))?.keys,
         ).toBe("Ctrl+Enter");
       });
     } finally {
@@ -3729,7 +3729,7 @@ describe("createTuiApp", () => {
         const rendered = app.tui.render(80).join("\n");
         expect(rendered).toContain("Running");
         expect(rendered).not.toContain("Running · 0s");
-        expect(rendered).toContain(`${formatTuiShortcut("alt+enter")} remind`);
+        expect(rendered).toContain(`${formatTuiShortcut("alt+enter")} task`);
         expect(rendered).toContain("Enter steer");
         expect(rendered).not.toContain(`${formatTuiShortcut("ctrl+x")} steer`);
         expect(rendered).toContain("Ctrl+O details");
@@ -4315,10 +4315,9 @@ describe("createTuiApp", () => {
     }
   });
 
-  it("queues with Alt+Enter, restores with Option+Up, then steers with Enter", async () => {
+  it("adds a task with Alt+Enter, pops it with Option+Up, then steers with Enter", async () => {
     const terminal = new FakeTerminal();
     const runtime = createRuntime();
-    const queuedItems: TuiQueuedMessage[] = [];
     let finishTurn: (() => void) | undefined;
     vi.mocked(runtime.sendMessage).mockImplementation(
       async function* sendMessage() {
@@ -4331,32 +4330,6 @@ describe("createTuiApp", () => {
           finishTurn = resolve;
         });
         yield { type: "done", turnId: "turn-active" };
-      },
-    );
-    vi.mocked(runtime.enqueueMessage).mockImplementation(
-      async (sessionId, content) => {
-        const item: TuiQueuedMessage = {
-          itemId: "queue-guidance",
-          sessionId,
-          status: "queued",
-          source: "api",
-          content,
-        };
-        queuedItems.push(item);
-        return {
-          itemId: item.itemId,
-          status: item.status,
-          position: queuedItems.length,
-        };
-      },
-    );
-    vi.mocked(runtime.listQueuedMessages).mockImplementation(async () => [
-      ...queuedItems,
-    ]);
-    vi.mocked(runtime.deleteQueuedMessage).mockImplementation(
-      async (_sessionId, itemId) => {
-        const index = queuedItems.findIndex((item) => item.itemId === itemId);
-        return index >= 0 ? queuedItems.splice(index, 1)[0] : undefined;
       },
     );
     vi.mocked(runtime.getActiveRun).mockImplementation(async (sessionId) => ({
@@ -4382,29 +4355,21 @@ describe("createTuiApp", () => {
       );
       terminal.input?.("Use the preview branch directly");
       terminal.input?.("\x1b\r");
+      await vi.waitFor(() => expect(app.editor.getText()).toBe(""));
       await vi.waitFor(() =>
-        expect(app.tui.render(80).join("\n")).toContain(
-          "Use the preview branch directly",
+        expect(stripAnsi(app.tui.render(80).join("\n"))).toContain(
+          "Task 1 added.",
         ),
       );
-      await vi.waitFor(() =>
-        expect(runtime.listQueuedMessages).toHaveBeenCalledWith("session-1"),
-      );
-      expect(app.editor.getText()).toBe("");
+      expect(runtime.enqueueMessage).not.toHaveBeenCalled();
 
       terminal.input?.("\x1b[1;3A");
 
       await vi.waitFor(() =>
         expect(app.editor.getText()).toBe("Use the preview branch directly"),
       );
-      expect(runtime.deleteQueuedMessage).toHaveBeenCalledWith(
-        "session-1",
-        "queue-guidance",
-      );
-      expect(runtime.steerQueuedMessage).not.toHaveBeenCalled();
-      await vi.waitFor(() =>
-        expect(app.tui.render(80).join("\n")).not.toContain("Queued ·"),
-      );
+      expect(runtime.deleteQueuedMessage).not.toHaveBeenCalled();
+
       terminal.input?.("\r");
       await vi.waitFor(() =>
         expect(runtime.steer).toHaveBeenCalledWith(
@@ -4421,7 +4386,9 @@ describe("createTuiApp", () => {
       await submission;
       await app.stop();
     }
-  });  it("renders /context from the Runtime-owned persisted context usage", async () => {
+  });
+
+  it("renders /context from the Runtime-owned persisted context usage", async () => {
     const runtime = createRuntime();
     vi.mocked(runtime.getContextSnapshot).mockResolvedValue({
       status: "live",
@@ -12826,237 +12793,6 @@ describe("createTuiApp", () => {
     });
   });
 
-  it("shows a follow-up as queued while Runtime admission is pending", async () => {
-    const terminal = new FakeTerminal();
-    const runtime = createRuntime();
-    let finishFirstTurn: (() => void) | undefined;
-    let finishEnqueue: (() => void) | undefined;
-    let admitted = false;
-    vi.mocked(runtime.sendMessage).mockImplementation(
-      async function* sendMessage() {
-        await new Promise<void>((resolve) => {
-          finishFirstTurn = resolve;
-        });
-        yield { type: "done" };
-      },
-    );
-    vi.mocked(runtime.enqueueMessage).mockImplementation(async () => {
-      await new Promise<void>((resolve) => {
-        finishEnqueue = resolve;
-      });
-      admitted = true;
-      return { itemId: "queue-pending-1", status: "queued", position: 1 };
-    });
-    vi.mocked(runtime.listQueuedMessages).mockImplementation(async () =>
-      admitted
-        ? [
-            {
-              itemId: "queue-pending-1",
-              sessionId: "session-1",
-              status: "queued",
-              content: "Second turn",
-            },
-          ]
-        : [],
-    );
-    const app = createTuiApp({
-      runtime,
-      terminal,
-      version: "0.1.0",
-      workspaceDir: "/workspace",
-    });
-
-    app.start();
-    await app.ready;
-    const first = app.submit("First turn");
-    await vi.waitFor(() =>
-      expect(app.controller.snapshot().activeTurnId).toEqual(
-        expect.any(String),
-      ),
-    );
-
-    terminal.input?.("Second turn");
-    terminal.input?.("\x1b\r");
-    await vi.waitFor(() =>
-      expect(runtime.enqueueMessage).toHaveBeenCalledOnce(),
-    );
-
-    try {
-      expect(
-        app.transcript
-          .snapshot()
-          .find((cell) => cell.content.includes("Second turn")),
-      ).toBeUndefined();
-      const rendered = app.tui.render(100).join("\n");
-      expect(rendered).not.toContain("Adding to Queue");
-      expect(rendered).toContain("Remind · at quiescence");
-      expect(rendered).toContain("Second turn");
-      finishEnqueue?.();
-      await vi.waitFor(() => {
-        const confirmed = app.tui.render(100).join("\n");
-        expect(confirmed).not.toContain("Adding to Queue");
-        expect(confirmed).toContain("Remind · at quiescence");
-        expect(confirmed).toContain("Second turn");
-      });
-    } finally {
-      finishEnqueue?.();
-      finishFirstTurn?.();
-      await first;
-      await app.stop();
-    }
-  });
-
-  it("removes the local Queue admission and restores the Draft when Runtime rejects it", async () => {
-    const terminal = new FakeTerminal();
-    const runtime = createRuntime();
-    let finishFirstTurn: (() => void) | undefined;
-    let rejectEnqueue: ((error: Error) => void) | undefined;
-    vi.mocked(runtime.sendMessage).mockImplementation(
-      async function* sendMessage() {
-        await new Promise<void>((resolve) => {
-          finishFirstTurn = resolve;
-        });
-        yield { type: "done" };
-      },
-    );
-    vi.mocked(runtime.enqueueMessage).mockImplementation(
-      async () =>
-        await new Promise<never>((_resolve, reject) => {
-          rejectEnqueue = reject;
-        }),
-    );
-    const app = createTuiApp({
-      runtime,
-      terminal,
-      version: "0.1.0",
-      workspaceDir: "/workspace",
-    });
-
-    app.start();
-    await app.ready;
-    const first = app.submit("First turn");
-    await vi.waitFor(() =>
-      expect(app.controller.snapshot().activeTurnId).toEqual(
-        expect.any(String),
-      ),
-    );
-    terminal.input?.("Keep this Draft");
-    terminal.input?.("\x1b\r");
-    await vi.waitFor(() =>
-      expect(app.tui.render(100).join("\n")).toContain(
-        "Remind · at quiescence",
-      ),
-    );
-    await vi.waitFor(() =>
-      expect(runtime.enqueueMessage).toHaveBeenCalledOnce(),
-    );
-
-    rejectEnqueue?.(new Error("queue unavailable"));
-    await vi.waitFor(() =>
-      expect(app.editor.getText()).toBe("Keep this Draft"),
-    );
-    const rendered = app.tui.render(100).join("\n");
-    expect(rendered).not.toContain("Remind · at quiescence");
-    expect(rendered).toContain("Couldn't add this message to the Queue");
-
-    finishFirstTurn?.();
-    await first;
-    await app.stop();
-  });
-
-  it("shows every rapid follow-up as queued while Runtime admissions are serialized", async () => {
-    const terminal = new FakeTerminal();
-    const runtime = createRuntime();
-    let finishFirstTurn: (() => void) | undefined;
-    const releaseAdmissions: Array<() => void> = [];
-    const queued: TuiQueuedMessage[] = [];
-    vi.mocked(runtime.sendMessage).mockImplementation(
-      async function* sendMessage() {
-        await new Promise<void>((resolve) => {
-          finishFirstTurn = resolve;
-        });
-        yield { type: "done" };
-      },
-    );
-    vi.mocked(runtime.enqueueMessage).mockImplementation(
-      async (sessionId, content) => {
-        await new Promise<void>((resolve) => releaseAdmissions.push(resolve));
-        const item = {
-          itemId: `queue-rapid-${String(queued.length + 1)}`,
-          sessionId,
-          status: "queued",
-          content,
-        } satisfies TuiQueuedMessage;
-        queued.push(item);
-        return {
-          itemId: item.itemId,
-          status: item.status,
-          position: queued.length,
-        };
-      },
-    );
-    vi.mocked(runtime.listQueuedMessages).mockImplementation(async () => [
-      ...queued,
-    ]);
-    const app = createTuiApp({
-      runtime,
-      terminal,
-      version: "0.1.0",
-      workspaceDir: "/workspace",
-    });
-
-    app.start();
-    await app.ready;
-    const first = app.submit("First turn");
-    await vi.waitFor(() =>
-      expect(app.controller.snapshot().activeTurnId).toEqual(
-        expect.any(String),
-      ),
-    );
-    terminal.input?.("Second turn");
-    terminal.input?.("\x1b\r");
-    terminal.input?.("Third turn");
-    terminal.input?.("\x1b\r");
-
-    await vi.waitFor(() => {
-      const rendered = app.tui.render(100).join("\n");
-      expect(rendered).not.toContain("Adding");
-      expect(rendered).toContain("Remind · 2 · at quiescence");
-      expect(rendered).toContain("Second turn");
-      expect(rendered).toContain("Third turn");
-    });
-    expect(
-      app.transcript
-        .snapshot()
-        .filter(
-          (cell) =>
-            cell.content.includes("Second turn") ||
-            cell.content.includes("Third turn"),
-        ),
-    ).toEqual([]);
-
-    await vi.waitFor(() =>
-      expect(runtime.enqueueMessage).toHaveBeenCalledOnce(),
-    );
-    releaseAdmissions[0]?.();
-    await vi.waitFor(() =>
-      expect(runtime.enqueueMessage).toHaveBeenCalledTimes(2),
-    );
-    const partiallyConfirmed = app.tui.render(100).join("\n");
-    expect(partiallyConfirmed).toContain("Remind · 2 · at quiescence");
-    expect(partiallyConfirmed.indexOf("Second turn")).toBeLessThan(
-      partiallyConfirmed.indexOf("Third turn"),
-    );
-    releaseAdmissions[1]?.();
-    await vi.waitFor(() =>
-      expect(app.tui.render(100).join("\n")).toContain("Remind · 2 · at quiescence"),
-    );
-
-    finishFirstTurn?.();
-    await first;
-    await app.stop();
-  });
-
   it("submits follow-ups to the runtime-owned queue and never drains them in the CLI", async () => {
     const terminal = new FakeTerminal();
     const runtime = createRuntime();
@@ -14090,240 +13826,6 @@ describe("createTuiApp", () => {
       await app.stop();
     }
   });
-
-  it.each([1, 100])(
-    "settles an auto-drained follow-up of %i lines with unique terminal history",
-    async (lineCount) => {
-      const queuedText = Array.from(
-        { length: lineCount },
-        (_, i) => `Queue line ${i}: 合成测试文字`,
-      ).join("\n");
-      const terminal = new FakeTerminal();
-      const runtime = createRuntime();
-      const busEvents: TuiRuntimeEvent[] = [];
-      const queuedItems: TuiQueuedMessage[] = [];
-      let wakeBus: (() => void) | undefined;
-      let finishFirstTurn: (() => void) | undefined;
-      let finishQueuedStream: (() => void) | undefined;
-      const queuedStreamClosed = vi.fn();
-      let durableMessages: Awaited<ReturnType<TuiRuntime["getMessages"]>> = [];
-      const waitForNextBusEvent = (signal: AbortSignal) =>
-        new Promise<void>((resolve) => {
-          wakeBus = resolve;
-          signal.addEventListener("abort", resolve, { once: true });
-        });
-      vi.mocked(runtime.sendMessage).mockImplementation(
-        async function* sendMessage() {
-          await new Promise<void>((resolve) => {
-            finishFirstTurn = resolve;
-          });
-          yield { type: "delta", content: "First answer" };
-          yield { type: "done" };
-        },
-      );
-      vi.mocked(runtime.watchSessionTurn).mockImplementation(
-        async function* watchSessionTurn() {
-          try {
-            await new Promise<void>((resolve) => {
-              finishQueuedStream = resolve;
-            });
-            yield { type: "delta", content: "Queued answer" };
-            yield { type: "done" };
-          } finally {
-            queuedStreamClosed();
-          }
-        },
-      );
-      vi.mocked(runtime.enqueueMessage).mockImplementation(
-        async (sessionId, content) => {
-          const item: TuiQueuedMessage = {
-            itemId: "queue-b",
-            sessionId,
-            status: "queued",
-            content,
-          };
-          queuedItems.push(item);
-          return { itemId: item.itemId, status: item.status, position: 1 };
-        },
-      );
-      vi.mocked(runtime.listQueuedMessages).mockImplementation(async () => [
-        ...queuedItems,
-      ]);
-      vi.mocked(runtime.getMessages).mockImplementation(
-        async () => durableMessages,
-      );
-      vi.mocked(runtime.watchEvents).mockImplementation(
-        async function* watchEvents(signal) {
-          while (!signal.aborted) {
-            if (busEvents.length === 0) await waitForNextBusEvent(signal);
-            if (signal.aborted) return;
-            const event = busEvents.shift();
-            if (event) yield event;
-          }
-        },
-      );
-      const emit = (event: RawTuiRuntimeEvent) => {
-        busEvents.push(runtimeEvent(event));
-        wakeBus?.();
-        wakeBus = undefined;
-      };
-      // Both screen renders must observe the same time; keep async timers real.
-      vi.useFakeTimers({ toFake: ["Date"] });
-      vi.setSystemTime(3_201);
-      const app = createTuiApp({
-        runtime,
-        terminal,
-        version: "0.1.0",
-        workspaceDir: "/workspace",
-        productFeatures: { queue: true },
-      });
-
-      const screen = new VirtualTerminalScreen(terminal.columns, terminal.rows);
-      let writeIndex = 0;
-      const assertScreen = () => {
-        app.tui.renderNow();
-        for (; writeIndex < terminal.writes.length; writeIndex++)
-          screen.feed(terminal.writes[writeIndex]!);
-        const expected = stripAnsi(app.tui.render(terminal.columns).join("\n"))
-          .split("\n")
-          .map((line) => line.trimEnd())
-          .join("\n")
-          .trimEnd();
-        expect(screen.text()).toBe(expected);
-      };
-      app.start();
-      try {
-        await app.ready;
-        const first = app.submit("A");
-        await vi.waitFor(() =>
-          expect(app.controller.snapshot().activeTurnId).toBeDefined(),
-        );
-        app.editor.setText(queuedText);
-        assertScreen();
-        terminal.input?.("\x1b\r");
-        await vi.waitFor(() =>
-          expect(runtime.enqueueMessage).toHaveBeenCalledOnce(),
-        );
-        await vi.waitFor(() => expect(app.editor.getText()).toBe(""));
-        expect(vi.mocked(runtime.enqueueMessage).mock.calls[0]?.[1]).toBe(queuedText);
-        expect(app.tui.render(80).join("\n")).toContain(
-          "Remind · at quiescence",
-        );
-        expect(app.tui.render(80).join("\n")).toContain("Queue line 0:");
-
-        assertScreen();
-        finishFirstTurn?.();
-        await first;
-        const queuedItem = queuedItems[0];
-        expect(queuedItem).toBeDefined();
-        if (!queuedItem) throw new Error("Expected B to be queued.");
-        queuedItems[0] = { ...queuedItem, status: "running" };
-        emit({
-          type: "session.queue.updated",
-          timestamp: 200,
-          source: "runtime",
-          payload: {
-            sessionId: "session-1",
-            itemId: "queue-b",
-            status: "running",
-            queuedCount: 0,
-          },
-        });
-        emit({
-          type: "session.start",
-          timestamp: 201,
-          source: "runtime",
-          payload: {
-            sessionId: "session-1",
-            turnId: "turn_queue_b",
-            source: "queued-drain",
-            queueItemIds: ["queue-b"],
-          },
-        });
-        await vi.waitFor(() =>
-          expect(app.tui.render(80).join("\n")).toContain("Running"),
-        );
-        expect(app.tui.render(80).join("\n")).not.toContain("Running · 0s");
-
-        assertScreen();
-        queuedItems.length = 0;
-        durableMessages = [
-          {
-            id: "history-user-a",
-            turnId: "turn_a",
-            role: "user",
-            content: "A",
-            timestamp: 100,
-          },
-          {
-            id: "history-assistant-a",
-            turnId: "turn_a",
-            role: "assistant",
-            content: "First answer",
-            timestamp: 101,
-          },
-          {
-            id: "history-user-b",
-            turnId: "turn_queue_b",
-            role: "user",
-            content: queuedText,
-            timestamp: 202,
-          },
-          {
-            id: "history-assistant-b",
-            turnId: "turn_queue_b",
-            role: "assistant",
-            content: "Queued answer",
-            timestamp: 203,
-          },
-        ];
-        finishQueuedStream?.();
-        await vi.waitFor(() =>
-          expect(queuedStreamClosed).toHaveBeenCalledOnce(),
-        );
-        emit({
-          type: "session.finish",
-          timestamp: 3_201,
-          source: "runtime",
-          payload: {
-            sessionId: "session-1",
-            turnId: "turn_queue_b",
-            status: "finished",
-          },
-        });
-
-        await vi.waitFor(() =>
-          expect(
-            app.transcript
-              .snapshot()
-              .filter((cell) => cell.content === "Queued answer"),
-          ).toHaveLength(1),
-        );
-        await vi.waitFor(() =>
-          expect(
-            app.transcript.get("turn-duration:turn_queue_b"),
-          ).toMatchObject({
-            status: "succeeded",
-            durationMs: 3_000,
-          }),
-        );
-        const settledUi = app.tui.render(80).join("\n");
-        expect(settledUi).toContain("Completed in 3s");
-        expect(settledUi.indexOf("Completed in 3s")).toBeGreaterThan(
-          settledUi.indexOf("Queued answer"),
-        );
-        expect(settledUi).not.toContain("message waiting");
-        expect(settledUi).not.toContain("Remind · at quiescence");
-        assertScreen();
-      } finally {
-        finishFirstTurn?.();
-        finishQueuedStream?.();
-        await app.stop();
-        screen.dispose();
-        vi.useRealTimers();
-      }
-    },
-  );
 
   it("records submitted drafts in editor history", async () => {
     const terminal = new FakeTerminal();

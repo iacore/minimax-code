@@ -257,26 +257,26 @@ function composerLabels(
   // Run controls (steer, interrupt) live on the activity line; this row only explains the draft.
   if (state.mode === 'follow-up') {
     const steer = formatTuiKeybinding('run.submit-guidance', keybindings);
-    const queue = formatTuiKeybinding('run.queue-draft', keybindings);
+    const task = formatTuiKeybinding('run.add-task', keybindings);
     if (inputIntent && inputIntent.kind !== 'empty') {
       return composerInputIntentLabels(inputIntent, attachment, supportsShiftEnter, keybindings, {
         steer,
-        queue,
+        task,
       });
     }
     if (attachment) {
       return [
-        `Message · ${attachment} · ${steer} steer · ${queue} queue`,
-        `Message · ${steer} steer · ${queue} queue`,
-        `${steer} steer · ${queue} queue`,
-        `${queue} queue`,
+        `Message · ${attachment} · ${steer} steer · ${task} task`,
+        `Message · ${steer} steer · ${task} task`,
+        `${steer} steer · ${task} task`,
+        `${task} task`,
         'Message',
       ];
     }
     return [
-      `Message · ${steer} steer · ${queue} queue`,
-      `${steer} steer · ${queue} queue`,
-      `${queue} queue`,
+      `Message · ${steer} steer · ${task} task`,
+      `${steer} steer · ${task} task`,
+      `${task} task`,
       'Message',
     ];
   }
@@ -325,7 +325,7 @@ function composerInputIntentLabels(
   attachment: string | undefined,
   supportsShiftEnter: boolean,
   keybindings: TuiKeybindingRegistry,
-  followUp?: { readonly steer: string; readonly queue: string },
+  followUp?: { readonly steer: string; readonly task: string },
 ): readonly string[] {
   const intentKind = intent.kind;
   if (intentKind === 'empty') return ['Message'];
@@ -336,10 +336,10 @@ function composerInputIntentLabels(
   const compactSubject = `${presentation.title}${attachmentPart}`;
   if (followUp && presentation.action !== 'run') {
     return [
-      `${detailedSubject} · ${followUp.steer} steer · ${followUp.queue} queue`,
-      `${presentation.title} · ${followUp.steer} steer · ${followUp.queue} queue`,
-      `${followUp.steer} steer · ${followUp.queue} queue`,
-      `${followUp.queue} queue`,
+      `${detailedSubject} · ${followUp.steer} steer · ${followUp.task} task`,
+      `${presentation.title} · ${followUp.steer} steer · ${followUp.task} task`,
+      `${followUp.steer} steer · ${followUp.task} task`,
+      `${followUp.task} task`,
       presentation.title,
     ];
   }

@@ -172,8 +172,8 @@ export interface TuiCommandSubmitOptions {
   readonly requireRuntimeAcceptance?: boolean;
   readonly onSubmissionPrepared?: (submission: TuiSubmissionSnapshot) => void;
   /**
-   * Explicit keyboard intent while a Turn is active: `run.submit-guidance` steers and
-   * `run.queue-draft` queues.
+   * Explicit keyboard intent while a Turn is active: `run.submit-guidance` steers.
+   * `run.add-task` never reaches CommandFlow; InputFlow turns it into a task.
    */
   readonly busyAction?: 'steer' | 'queue';
   readonly reviewRequest?: { readonly scope: 'local_changes' };

@@ -17,7 +17,7 @@ export type TuiShellKeyAction =
   | 'search-history'
   | 'resume-codex'
   | 'submit-guidance'
-  | 'queue-draft'
+  | 'add-task'
   | 'restore-waiting'
   | 'manage-waiting'
   | 'toggle-tasks'
@@ -39,6 +39,8 @@ export interface TuiKeybindingContext {
   interactionActive: boolean;
   hasLiveRun: boolean;
   hasWaitingMessage?: boolean;
+  /** True when the session has at least one task Alt+Up could pop. */
+  hasTasks?: boolean;
   hasRestorableDraft?: boolean;
 }
 
@@ -124,7 +126,11 @@ export class TuiKeybindingRegistry {
           context.hasRestorableDraft === true &&
           data === '\x1f'
         ) &&
-        !(binding.action === 'restore-waiting' && context.hasWaitingMessage !== true),
+        !(
+          binding.action === 'restore-waiting' &&
+          context.hasWaitingMessage !== true &&
+          context.hasTasks !== true
+        ),
     )?.action;
   }
 
@@ -359,11 +365,11 @@ const DEFAULT_TUI_KEYBINDINGS: readonly TuiKeybindingDefinition[] = [
     helpOrder: 90,
   },
   {
-    id: 'run.queue-draft',
+    id: 'run.add-task',
     key: 'alt+enter',
-    action: 'queue-draft',
+    action: 'add-task',
     when: 'live-run',
-    description: 'Remind with the current Draft after this turn',
+    description: 'Task with the current Draft',
     helpOrder: 91,
     queueOnly: true,
   },
@@ -511,7 +517,7 @@ function resolveTuiHostKeybindingDefinitions(
     if (definition.id === 'composer.restore-draft' && windowsKeyboard) {
       return [{ ...definition, key: 'alt+z' as const }];
     }
-    if (definition.id === 'run.queue-draft' && windowsKeyboard) {
+    if (definition.id === 'run.add-task' && windowsKeyboard) {
       return [{ ...definition, key: 'ctrl+q' as const }];
     }
     if (definition.id === 'run.restore-waiting-option' && windowsKeyboard) {
@@ -644,7 +650,8 @@ function scopeMatches(scope: TuiKeybindingScope, context: TuiKeybindingContext):
   if (context.interactionActive) return false;
   if (scope === 'composer') return true;
   if (scope === 'idle') return !context.hasLiveRun;
-  if (scope === 'waiting') return context.hasWaitingMessage === true;
+  if (scope === 'waiting')
+    return context.hasWaitingMessage === true || context.hasTasks === true;
   return context.hasLiveRun;
 }
 

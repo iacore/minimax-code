@@ -22,6 +22,7 @@ import { TuiHistorySearchPanel } from '../../features/history/search-panel.js';
 import { formatTuiActionFailure } from '../../../user-facing-failure.js';
 import type { RecentCodexSession } from '../../../host/recent-codex-session.js';
 import { parseTuiBashInput } from '../../commands/bash-input.js';
+import type { TuiTask } from '../../tasks/store.js';
 
 const DOUBLE_ESCAPE_WINDOW_MS = 500;
 
@@ -44,6 +45,10 @@ export interface TuiInputFlowOptions {
   readonly composerDraft: TuiComposerDraft;
   readonly liveRunId: () => string | undefined;
   readonly hasWaitingMessage: () => boolean;
+  /** True when the session has tasks Alt+Up could pop back into the Composer. */
+  readonly hasTasks?: () => boolean;
+  /** Adds the draft as a numbered task; returns it, or undefined when empty. */
+  readonly addTask?: (content: string) => TuiTask | undefined;
   readonly restoreWaitingMessage: () => Promise<boolean>;
   readonly openQueueManager: () => void;
   readonly toggleTasks: () => void;
@@ -232,6 +237,7 @@ export class TuiInputFlow {
       interactionActive,
       hasLiveRun: Boolean(this.options.liveRunId()),
       hasWaitingMessage: this.options.hasWaitingMessage(),
+      hasTasks: this.options.hasTasks?.() ?? false,
       hasRestorableDraft: Boolean(this.clearedEditorDraft),
     });
     // Legacy terminals encode Ctrl+J as the same bare LF accepted by the Enter matcher, and both
@@ -378,13 +384,22 @@ export class TuiInputFlow {
       this.openHistorySearch();
       return { consume: true };
     }
-    if (keyAction === 'submit-guidance' || keyAction === 'queue-draft') {
+    if (keyAction === 'add-task') {
+      const content = this.options.editor.getText().trim();
+      if (!content) return { consume: true };
+      const task = this.options.addTask?.(content);
+      if (task) {
+        this.options.editor.setText('');
+        this.options.setHint(`Task ${task.id} added.`);
+        this.options.onChanged();
+      }
+      return { consume: true };
+    }
+    if (keyAction === 'submit-guidance') {
       if (this.options.editor.getText().length === 0 && !this.options.composerDraft.hasContent()) {
         return { consume: true };
       }
-      this.nextBusySubmission = {
-        busyAction: keyAction === 'submit-guidance' ? 'steer' : 'queue',
-      };
+      this.nextBusySubmission = { busyAction: 'steer' };
       if (!this.options.editor.submit()) this.nextBusySubmission = undefined;
       return { consume: true };
     }
