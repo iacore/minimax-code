@@ -62,7 +62,7 @@ Do not edit generated files by hand; regenerate `release/public-source.json` wit
 
 ## Verification
 
-See [scripts/verify.mjs](scripts/verify.mjs). `bun run verify` validates the precompiled state in memory in under 1.3 seconds; `bun run precompile` refreshes that state. A dirty tree or stale cache fails fast.
+See [scripts/verify.mjs](scripts/verify.mjs). `bun run verify` validates the precompiled state in memory in under 1.3 seconds; `bun run precompile` refreshes that state. Precompile reuses content-addressed per-gate results, an incremental tsc build, and Vitest `--sinceLastRun` so unchanged gates and tests are skipped. A dirty tree or stale cache fails fast.
 
 ## Boundaries
 

@@ -36,6 +36,7 @@ const result = Bun.spawnSync(
     // Windows, concurrent files can exhaust the 5s test budget through I/O
     // contention. Serialize files without relaxing individual test deadlines.
     ...(process.platform === "win32" ? ["--maxWorkers", "1"] : []),
+    ...(environment.MCODE_VITEST_INCREMENTAL === "1" ? ["--sinceLastRun"] : []),
     ...files,
   ],
   { stdin: "inherit", stdout: "inherit", stderr: "inherit", cwd: repositoryRoot, env: environment },

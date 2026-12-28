@@ -29,7 +29,7 @@
     "check:tsconfig": "bun scripts/gen-tsconfig-paths.mjs",
     "check:lean": "bun scripts/check-lean.mjs",
     "gen:tsconfig": "bun scripts/gen-tsconfig-paths.mjs --write",
-    "typecheck": "tsc -p tsconfig.standalone.json",
+    "typecheck": "tsc -p tsconfig.standalone.json --incremental --tsBuildInfoFile .cache/verify/tsconfig.tsbuildinfo",
     "test:sandbox": "bun scripts/run-vitest-suite.mjs sandbox",
     "check:source": "bun scripts/source-inventory.mjs",
     "check:xhtml": "node scripts/check-xhtml-templates.mjs",
