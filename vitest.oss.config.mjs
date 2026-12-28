@@ -4,7 +4,7 @@ import path from "node:path";
 import { readExtraction } from "./scripts/lib/release-metadata.mjs";
 import { packageExportEntries } from "./scripts/lib/package-exports.mjs";
 import { allSuiteFiles } from "./scripts/lib/vitest-suites.mjs";
-import { loadLean4civet, lean4civetCli } from "./scripts/lib/lean4civet.mjs";
+import { compileLeanFile, loadLean4civet, lean4civetCli } from "./scripts/lib/lean4civet.mjs";
 
 const root = path.resolve(process.cwd());
 const { packageRoots } = readExtraction(root);
@@ -100,8 +100,29 @@ const virtualFsAliases = [
   { find: /^cross-spawn$/, replacement: path.join(root, "packages/shared/src/effect-cross-spawn.ts") },
 ];
 
+// .lean sources go through lean4civet's Lean->TS emit (the same loader as the
+// esbuild build and the bun preload); the emitted TS runs through oxc like the
+// Civet path.
+function leanVite() {
+  return {
+    name: "lean4civet-lean",
+    enforce: "pre",
+    resolveId(id, importer) {
+      if (!id.endsWith(".lean")) return null;
+      return normalizeCivetPath(id, importer);
+    },
+    async load(id) {
+      if (!id.endsWith(".lean")) return null;
+      const file = id.startsWith("/") && !id.startsWith(root) ? path.join(root, id.slice(1)) : id;
+      const ts = compileLeanFile(file);
+      const transformed = await transformWithOxc(ts, file + ".ts");
+      return { code: transformed.code, map: transformed.map };
+    },
+  };
+}
+
 export default defineConfig(async () => ({
-  plugins: [workspaceExports, await civetVite()],
+  plugins: [workspaceExports, await civetVite(), leanVite()],
   resolve: { alias: virtualFsAliases },
   // Keep the MCP SDK inside the transform pipeline: its CJS require of
   // `cross-spawn` must resolve through the virtualized spawn shim, otherwise
