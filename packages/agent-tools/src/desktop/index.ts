@@ -44,6 +44,7 @@ import {
 import { LocalTaskTool } from './local-task.js';
 import { LocalTaskAppendTool } from './local-task-append.js';
 import { LocalTodoWriteTool } from './local-todowrite.js';
+import { LocalSessionTasksTool } from './local-session-tasks.js';
 import { LocalWebFetchTool } from './local-webfetch.js';
 import { LocalWebSearchTool } from './local-web-search.js';
 import { LocalWebsiteDeployTool } from './local-website-deploy.js';
@@ -228,6 +229,7 @@ export function buildLocalToolRegistry(deps: LocalToolRegistryDeps): Map<string,
     toRuntimeTool(new LocalGrepTool(deps.workspaceRoot)),
     toRuntimeTool(new LocalGlobTool(deps.workspaceRoot)),
     toRuntimeTool(new LocalTodoWriteTool(deps.todoEventSink)),
+    toRuntimeTool(new LocalSessionTasksTool()),
   ];
   if (deps.skillReader) {
     tools.push(trackSpaceSkillLoads(toRuntimeTool(new LocalSkillTool(deps.skillReader))));

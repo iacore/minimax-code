@@ -80,6 +80,8 @@ export type AssignmentComputerUseGrant =
 export interface LocalRuntimeToolContext extends ToolExecutionContext {
   /** Project folders besides the workspace root, supplied by the Runtime for this Turn. */
   readonly workspaceRoots?: readonly string[];
+  /** Runtime data directory holding per-session state such as the session task log. */
+  readonly dataDir?: string;
   /** Frozen from the final Turn catalog; false keeps ordinary Bash synchronous. */
   readonly allowBashAutoPromotion?: boolean;
   /**

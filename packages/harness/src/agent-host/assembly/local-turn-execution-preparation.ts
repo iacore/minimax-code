@@ -439,6 +439,7 @@ function createToolContext(
     turnId: execution.lease.turnId,
     agentName: execution.agent.agentName,
     parentAgentConfig: execution.preparation.agentConfig,
+    ...(execution.preparation.dataDir ? { dataDir: execution.preparation.dataDir } : {}),
     ...(execution.preparation.additionalWorkspaceRoots
       ? { workspaceRoots: [...execution.preparation.additionalWorkspaceRoots] }
       : {}),

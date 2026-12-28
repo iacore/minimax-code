@@ -7,7 +7,9 @@ export function buildTaskQuiescenceTurn(logPath: string): string {
   return [
     '<output is="system-reminder">',
     '<section is="session-tasks">',
-    'Non-paused session tasks exist. The session task log is the JSONL file',
+    'Non-paused session tasks exist. Prefer the tools.session_tasks tool',
+    '(actions: list, add, update, pause, resume, run, complete, reopen, remove).',
+    'The session task log is also the JSONL file',
     logPath + '. List tasks by reading that log and replaying its entries in order:',
     'add, update, pause, resume, run, complete, remove. A task starts static; a static',
     'task can be paused by appending {"op":"pause","id":N} and resumed by appending',

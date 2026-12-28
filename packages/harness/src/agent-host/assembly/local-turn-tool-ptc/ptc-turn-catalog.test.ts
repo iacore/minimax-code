@@ -27,6 +27,7 @@ describe('resolvedTurnCatalog PTC tool split', () => {
       'task_output',
       'task_stop',
       'todowrite',
+      'session_tasks',
       'cd',
       'ask_user',
       'read',
@@ -69,6 +70,7 @@ describe('resolvedTurnCatalog PTC tool split', () => {
       'task_query',
       'task_output',
       'task_stop',
+      'session_tasks',
     ]) {
       expect(HARNESS_STATE_TOOL_NAMES.has(name)).toBe(false);
       expect(topLevel).not.toContain(name);

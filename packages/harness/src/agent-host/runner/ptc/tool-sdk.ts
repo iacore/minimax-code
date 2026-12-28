@@ -142,6 +142,11 @@ const NATIVE_DATA_TYPES: Readonly<Record<string, NativeDataType>> = {
     declaration:
       'type TodoWriteData = { total: number; active: number; completed: number; cancelled: number };',
   },
+  session_tasks: {
+    name: 'SessionTasksData',
+    declaration:
+      'type SessionTasksData = { ok: true; action: string; tasks: Array<{ id: number; content: string; status: "static" | "running" | "paused" | "completed" }>; task?: { id: number; content: string; status: "static" | "running" | "paused" | "completed" }; total: number } | { ok: false; command: string; error: { code: string; message: string } };',
+  },
   workspace_semantic_search: {
     name: 'SemanticSearchData',
     declaration:

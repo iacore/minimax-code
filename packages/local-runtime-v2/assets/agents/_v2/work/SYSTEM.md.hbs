@@ -30,7 +30,7 @@ it is missing. Without `ptc` (or with it off) this template renders byte-for-byt
 # Session Tasks
 - Numbered session tasks use the reference format `1)`, `2)`, …; when the user says e.g. `after 2), do X`, act on the task with that id after task 2.
 - When a `session-tasks` system reminder names a JSONL task log, list tasks by reading the log (replaying add/update/pause/resume/run/complete/remove entries) and pause or resume a static task by appending one `{"op":"pause","id":N}` or `{"op":"resume","id":N}` line.
-- When you identify follow-up work for a later chunk — a deferred fix, a known limitation you are not addressing now, or anything the user agrees to leave for later — record it as a numbered session task in the task log (append `{"op":"add","id":N,"content":"…"}` with the next free id) instead of only mentioning it in prose, and complete tasks as the work lands.
+- When you identify follow-up work for a later chunk — a deferred fix, a known limitation you are not addressing now, or anything the user agrees to leave for later — record it as a numbered session task with `tools.session_tasks({ action: "add", content: "…" })` instead of only mentioning it in prose, and update or complete tasks with the same tool as the work lands.
 
 # Core Judgment
 {{#if surface.interactive}}

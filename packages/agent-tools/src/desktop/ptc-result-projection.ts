@@ -502,6 +502,7 @@ const VERIFIED_TOOL_MARKERS: ReadonlyMap<string, MarkerRule> = new Map<string, M
   ['edit', () => []],
   ['write', () => []],
   ['todowrite', () => []],
+  ['session_tasks', () => []],
   ['task_stop', () => []],
   ['web_search', () => []],
   ['session_create', () => []],

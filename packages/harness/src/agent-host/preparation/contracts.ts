@@ -368,6 +368,8 @@ export type CredentialedModelConfig = ResolvedModelConfig & ModelCredential;
 export interface LocalTurnPreparation {
   /** Session shell resolved with the Environment prompt for this Turn. */
   readonly agentShell?: SessionContext['agentShell'];
+  /** Runtime data directory holding per-session state such as the session task log. */
+  readonly dataDir?: string;
   readonly agentConfig: Readonly<Record<string, unknown>>;
   readonly llm: ResolvedModelConfig;
   /** Frozen during normal-turn preparation with the same Prompt snapshot as System Prompt. */

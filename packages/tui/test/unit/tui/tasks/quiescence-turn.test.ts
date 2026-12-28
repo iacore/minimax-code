@@ -8,6 +8,7 @@ describe('buildTaskQuiescenceTurn', () => {
     expect(turn).toContain('<output is="system-reminder">');
     expect(turn).toContain('<section is="session-tasks">');
     expect(turn).toContain('/data/session-1/tasks.jsonl');
+    expect(turn).toContain('tools.session_tasks');
     expect(turn).toContain('{"op":"pause","id":N}');
     expect(turn).toContain('{"op":"resume","id":N}');
     expect(turn).toContain('1), 2)');

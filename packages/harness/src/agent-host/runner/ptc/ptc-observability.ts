@@ -288,6 +288,7 @@ const BUILTIN_TOOL_LABELS: ReadonlySet<string> = new Set([
   'grep',
   'glob',
   'todowrite',
+  'session_tasks',
   'web_fetch',
   'web_search',
   'website_deploy',

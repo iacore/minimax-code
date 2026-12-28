@@ -201,6 +201,7 @@ export class LocalAgentPreparationService
     return {
       agentConfig,
       ...(built.agentShell ? { agentShell: built.agentShell } : {}),
+      dataDir: this.options.configBuilder.readRuntimeConfig().dataDir,
       llm,
       outputRevisionInstruction: built.outputRevisionInstruction,
       ...(built.retryContinuationPrompt

@@ -167,6 +167,8 @@ export type { LocalTurnEventWriter } from '../events/runtime-event-writer.js';
 export interface LocalRuntimeTurnToolContext extends ToolExecutionContext {
   /** Project folders besides the Session cwd, fixed for this Turn by preparation. */
   readonly workspaceRoots?: readonly string[];
+  /** Runtime data directory holding per-session state such as the session task log. */
+  readonly dataDir?: string;
   readonly agentName: string;
   readonly parentAgentConfig: Readonly<Record<string, unknown>>;
   /**

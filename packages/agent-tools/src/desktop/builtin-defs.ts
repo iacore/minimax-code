@@ -115,6 +115,45 @@ export const LocalTodoWriteToolDef = {
 } as const satisfies ToolDefinition;
 export type LocalTodoWriteToolInput = Static<typeof LocalTodoWriteToolDef.schema>;
 
+export const LocalSessionTasksToolDef = {
+  name: 'session_tasks',
+  executionMode: 'sequential',
+  description:
+    "Read and edit this session's numbered task list (the tasks.jsonl log behind the /tasks UI and the Tasks line).\n\n" +
+    '- Actions: `list`, `add`, `update`, `pause`, `resume`, `run`, `complete`, `reopen`, `remove`.\n' +
+    '- `add` takes `content` and allocates the next free task number; `update` takes `id` and `content`; every other action takes `id`.\n' +
+    '- Statuses: `static` (ready), `running`, `paused`, `completed`; `reopen` turns a completed task back to ready.\n' +
+    '- Record follow-up work for a later chunk as a new task instead of only mentioning it in prose, and complete tasks as the work lands.',
+  schema: Type.Object({
+    action: Type.Union(
+      [
+        Type.Literal('list'),
+        Type.Literal('add'),
+        Type.Literal('update'),
+        Type.Literal('pause'),
+        Type.Literal('resume'),
+        Type.Literal('run'),
+        Type.Literal('complete'),
+        Type.Literal('reopen'),
+        Type.Literal('remove'),
+      ],
+      { description: 'Task-log operation to perform.' },
+    ),
+    id: Type.Optional(
+      Type.Integer({
+        minimum: 1,
+        description: 'Task number shown as 1), 2), …; required except for list and add.',
+      }),
+    ),
+    content: Type.Optional(
+      Type.String({
+        description: 'Task text; required for add and update.',
+      }),
+    ),
+  }),
+} as const satisfies ToolDefinition;
+export type LocalSessionTasksToolInput = Static<typeof LocalSessionTasksToolDef.schema>;
+
 export const LocalSkillToolDef = {
   name: 'skill',
   executionMode: 'parallel',
