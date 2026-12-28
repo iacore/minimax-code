@@ -8,53 +8,59 @@ import { sequentialId } from '@mavis/shared/sequential-id'
  *   - the DeepSeek DSML tool-call form:
  *     <｜｜DSML｜｜ invoke name="run_code"><parameter name="code">…</parameter>…</invoke>
  * The UI title comes from title= or the DSML description parameter.
+ *
+ * A reply may repeat the same program (DeepSeek models sometimes emit several
+ * copies of an invoke, or a fence plus an invoke) and may already carry a
+ * native tool call for it; only the first distinct call is kept so one program
+ * never executes twice.
  */
 export function thinkPtcToolCalls(message)
   const calls = []
+  const seen = new Set()
+  for block of message.content
+    if block.type === 'toolCall'
+      seen.add(toolCallKey(block.name, block.arguments))
   for block of message.content
     const source = block.type === 'thinking' ? block.thinking : block.type === 'text' ? block.text : undefined
     if source === undefined then continue
-    for match of source.matchAll(/<(?:｜｜DSML｜｜\s*)?invoke\s+name\s*=\s*["']run_code["'][^>\n]*>([\s\S]*?)<\/(?:｜｜DSML｜｜\s*)?invoke\s*>/g)
-      const parameters = readDsmlParameters(match[1])
-      if parameters.code === undefined then continue
-      calls.push({
-        type: 'toolCall',
-        id: `ptc-think-${sequentialId()}`,
-        name: 'run_code',
-        arguments: {
-          code: parameters.code,
-          ...(parameters.description === undefined ? {} : { description: parameters.description }),
-          ...(parameters.timeoutMs === undefined ? {} : { timeout_ms: parameters.timeoutMs }),
-        },
-      })
+    for call of readDsmlCalls(source)
+      addCall(calls, seen, call.name, call.arguments)
     for match of source.matchAll(/<([a-zA-Z][a-zA-Z0-9-]*)\b[^>\n]*\bis\s*=\s*(?:"ptc"|'ptc')[^>\n]*>([\s\S]*?)<\/\1\s*>/g)
       const attributes = match[0].slice(0, match[0].indexOf('>'))
       const title = readPtcBlockTitle(attributes)
       const timeoutMs = readPtcBlockTimeout(attributes)
-      calls.push({
-        type: 'toolCall',
-        id: `ptc-think-${sequentialId()}`,
-        name: 'run_code',
-        arguments: {
-          code: match[2],
-          ...(title === undefined ? {} : { description: title }),
-          ...(timeoutMs === undefined ? {} : { timeout_ms: timeoutMs }),
-        },
+      addCall(calls, seen, 'run_code', {
+        code: match[2],
+        ...(title === undefined ? {} : { description: title }),
+        ...(timeoutMs === undefined ? {} : { timeout_ms: timeoutMs }),
       })
     for match of source.matchAll(/(?:timeout_ms=(\d+)[^\n]*\r?\n)?[ \t]*\`\`\`ptc([^\n\r]*)\r?\n([\s\S]*?)\`\`\`/g)
       const timeoutMs = match[1] === undefined ? undefined : Number(match[1])
       const title = readPtcBlockTitle(match[2])
-      calls.push({
-        type: 'toolCall',
-        id: `ptc-think-${sequentialId()}`,
-        name: 'run_code',
-        arguments: {
-          code: match[3],
-          ...(title === undefined ? {} : { description: title }),
-          ...(timeoutMs === undefined ? {} : { timeout_ms: timeoutMs }),
-        },
+      addCall(calls, seen, 'run_code', {
+        code: match[3],
+        ...(title === undefined ? {} : { description: title }),
+        ...(timeoutMs === undefined ? {} : { timeout_ms: timeoutMs }),
       })
   return calls
+
+function addCall(calls, seen, name, args)
+  const key = toolCallKey(name, args)
+  if seen.has(key) then return
+  seen.add(key)
+  calls.push({
+    type: 'toolCall',
+    id: `ptc-think-${sequentialId()}`,
+    name,
+    arguments: args,
+  })
+
+function toolCallKey(name, args)
+  const record = args && typeof args === 'object' && !Array.isArray(args) ? args : {}
+  if name === 'run_code' && typeof record.code === 'string'
+    const code = record.code.replace(/\r\n/g, '\n').trim()
+    return JSON.stringify([name, code])
+  return `${name}:${JSON.stringify(args ?? {})}`
 
 function readPtcBlockTitle(attributes)
   const match = /(?:^|\s)title\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(attributes)
@@ -68,19 +74,66 @@ function readPtcBlockTimeout(attributes)
   const value = Number(match[1] ?? match[2] ?? match[3])
   return Number.isFinite(value) ? value : undefined
 
+/**
+ * Reads each invoke block independently. A block ends at its closing tag or,
+ * when the model dropped the slash, at the next invoke/calls tag; the tags
+ * DeepSeek emits are frequently nested or unbalanced.
+ */
+function readDsmlCalls(source)
+  const calls = []
+  let position = 0
+  while true
+    const open = nextTag(source, /<(?:｜｜DSML｜｜\s*)?invoke\b([^>]*)>/g, position)
+    if !open then break
+    const bodyStart = open.index + open[0].length
+    const close = nextTag(source, /<\/(?:｜｜DSML｜｜\s*)?invoke\s*>/g, bodyStart)
+    const nested = nextTag(source, /<(?:｜｜DSML｜｜\s*)?invoke\b([^>]*)>/g, bodyStart)
+    if close && (!nested || close.index < nested.index)
+      position = close.index + close[0].length
+      const name = readDsmlAttribute(open[1], 'name')
+      if name !== 'run_code' then continue
+      const parameters = readDsmlParameters(source.slice(bodyStart, close.index))
+      const code = parameters.code === undefined ? undefined : parameters.code.replace(/\r\n/g, '\n')
+      if code === undefined || code.trim() === '' then continue
+      const rawDescription = parameters.description ?? parameters.title
+      const description = rawDescription === undefined ? undefined : rawDescription.trim()
+      const timeoutMs = parameters.timeout_ms === undefined ? undefined : Number(parameters.timeout_ms.trim())
+      calls.push({
+        name,
+        arguments: {
+          code,
+          ...(description === undefined || description === '' ? {} : { description }),
+          ...(Number.isFinite(timeoutMs) ? { timeout_ms: timeoutMs } : {}),
+        },
+      })
+    else if nested
+      position = nested.index
+    else
+      break
+  return calls
+
+function nextTag(source, pattern, from)
+  pattern.lastIndex = from
+  const match = pattern.exec(source)
+  return match ?? undefined
+
+function readDsmlAttribute(attributes, name)
+  const pattern = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`)
+  const match = pattern.exec(attributes)
+  if !match then return undefined
+  return decodeDsmlText(match[1] ?? match[2] ?? '')
+
 function readDsmlParameters(body)
   const values = {}
-  for match of body.matchAll(/<(?:｜｜DSML｜｜\s*)?parameter\s+name\s*=\s*["']([a-zA-Z0-9_]+)["'][^>\n]*>([\s\S]*?)<\/(?:｜｜DSML｜｜\s*)?parameter\s*>/g)
-    values[match[1]] = decodeDsmlText(match[2])
-  const code = values.code === undefined ? undefined : values.code.replace(/\r\n/g, '\n')
-  const rawDescription = values.description ?? values.title
-  const description = rawDescription === undefined ? undefined : rawDescription.trim()
-  const timeoutMs = values.timeout_ms === undefined ? undefined : Number(values.timeout_ms.trim())
-  return {
-    ...(code === undefined ? {} : { code }),
-    ...(description === undefined || description === '' ? {} : { description }),
-    ...(Number.isFinite(timeoutMs) ? { timeoutMs } : {}),
-  }
+  for match of body.matchAll(/<(?:｜｜DSML｜｜\s*)?parameter\b([^>]*)>/g)
+    const name = readDsmlAttribute(match[1], 'name')
+    if name === undefined then continue
+    const start = (match.index ?? 0) + match[0].length
+    const boundary = /<\/?(?:｜｜DSML｜｜\s*)?(?:parameter|invoke|calls)\b[^>]*>/.exec(body.slice(start))
+    const end = boundary ? start + boundary.index : body.length
+    if values[name] === undefined
+      values[name] = decodeDsmlText(body.slice(start, end))
+  return values
 
 function decodeDsmlText(text)
   return text

@@ -5128,6 +5128,7 @@
     "test/executable-resolution.test.ts",
     "test/history-processing.test.ts",
     "test/lean-check.test.ts",
+    "test/live/deepseek-flash-ptc.mjs",
     "test/machine-smoke.test.ts",
     "test/network-deny.mjs",
     "test/offline-environment.mjs",
