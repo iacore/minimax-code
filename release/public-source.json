@@ -108,7 +108,6 @@
     "packages/agent-core/src/event-bridge/app-cli-command.js",
     "packages/agent-core/src/event-bridge/bridge.ts",
     "packages/agent-core/src/event-bridge/converters.ts",
-    "packages/agent-core/src/event-bridge/display-sanitize.civet",
     "packages/agent-core/src/event-bridge/display-sanitize.d.ts",
     "packages/agent-core/src/event-bridge/display-sanitize.js",
     "packages/agent-core/src/event-bridge/display-sanitize.lean",

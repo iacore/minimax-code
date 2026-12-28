@@ -1,1 +1,1 @@
-export * from './display-sanitize.civet';
+export * from "./display-sanitize.lean";

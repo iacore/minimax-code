@@ -3,7 +3,7 @@
 // Run: bun scripts/bench-lean-civet.civet
 import { readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { isInlineBinaryContentBlock, isLikelyBase64 } from '../packages/agent-core/src/event-bridge/display-sanitize.civet'
+import { isInlineBinaryContentBlock, isLikelyBase64 } from '../packages/agent-core/src/event-bridge/display-sanitize.js'
 
 const root = path.resolve(import.meta.dir, '..')
 const leanBin = process.env.MCODE_LEAN_BIN ?? 'lean'
