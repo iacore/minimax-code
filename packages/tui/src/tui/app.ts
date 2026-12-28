@@ -726,6 +726,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     }
     return store;
   };
+  tasks.setSessionTasksSource(() => taskStoreForSession()?.list() ?? []);
   const addTaskFromDraft = (content: string) => {
     const task = taskStoreForSession()?.add(content);
     if (task) updateChrome(controller.snapshot());

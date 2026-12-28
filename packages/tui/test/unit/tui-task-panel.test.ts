@@ -94,3 +94,46 @@ describe("TuiTaskPanel PTC count", () => {
     expect(rendered).toContain("Tasks · 1 agent active · /tasks details");
   });
 });
+
+describe("TuiTaskPanel session tasks", () => {
+  const task = (id: number, content: string, status: "static" | "running" | "paused" | "completed") => ({
+    id,
+    content,
+    status,
+  });
+
+  it("shows the Tasks line with a content snippet for an active textual task and no PTC", () => {
+    const panel = new TuiTaskPanel();
+    panel.setSessionTasksSource(() => [task(1, "fix the prompt pop", "static")]);
+    const rendered = stripVTControlCharacters(panel.render(120).join("\n"));
+    expect(rendered).toContain("Tasks · 1) fix the prompt pop · /tasks details");
+  });
+
+  it("counts the remaining active tasks and keeps a running task active", () => {
+    const panel = new TuiTaskPanel();
+    panel.setSessionTasksSource(() => [
+      task(1, "first", "running"),
+      task(2, "second", "static"),
+      task(3, "done", "completed"),
+    ]);
+    const rendered = stripVTControlCharacters(panel.render(120).join("\n"));
+    expect(rendered).toContain("Tasks · 1) first (+1 more) · /tasks details");
+  });
+
+  it("hides the Tasks line when every textual task is paused or completed", () => {
+    const panel = new TuiTaskPanel();
+    panel.setSessionTasksSource(() => [
+      task(1, "paused task", "paused"),
+      task(2, "finished task", "completed"),
+    ]);
+    const rendered = stripVTControlCharacters(panel.render(120).join("\n"));
+    expect(rendered).not.toContain("Tasks");
+  });
+
+  it("collapses whitespace and caps the snippet length", () => {
+    const panel = new TuiTaskPanel();
+    panel.setSessionTasksSource(() => [task(4, "line one\n  line two   " + "x".repeat(60), "static")]);
+    const rendered = stripVTControlCharacters(panel.render(200).join("\n"));
+    expect(rendered).toContain("4) line one line two " + "x".repeat(21) + "…");
+  });
+});

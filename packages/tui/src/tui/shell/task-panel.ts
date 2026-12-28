@@ -2,7 +2,9 @@ import type { TuiBackgroundTask } from '../../runtime/port.js';
 import type { TuiAgentTeamSnapshot } from '../agent-team/model.js';
 import type { Component } from '../rendering/component.js';
 import { truncateToWidth } from '../rendering/text.js';
+import { sanitizeTerminalText } from '../rendering/terminal-text.js';
 import { tuiChalk as chalk, tuiColors as colors } from '../theme/runtime.js';
+import type { TuiTask } from '../tasks/store.js';
 import type { TuiTodoItem } from '../todo/model.js';
 import type { TuiKeybindingRegistry } from './keybindings.js';
 import { TuiTodoPanel } from './todo-panel.js';
@@ -18,6 +20,7 @@ export class TuiTaskPanel implements Component {
   private agentTeam: TuiAgentTeamSnapshot | undefined;
   private backgroundTasks: readonly TuiBackgroundTask[] = [];
   private inflightPtcCount: () => number = () => 0;
+  private sessionTasks: () => readonly TuiTask[] = () => [];
 
   constructor(keybindings?: TuiKeybindingRegistry) {
     this.todo = new TuiTodoPanel(keybindings);
@@ -38,6 +41,11 @@ export class TuiTaskPanel implements Component {
   /** Live count of PTC tool calls currently in flight in the transcript. */
   setInflightPtcSource(source: () => number): void {
     this.inflightPtcCount = source;
+  }
+
+  /** Live session tasks from the JSONL task log; re-read on every render. */
+  setSessionTasksSource(source: () => readonly TuiTask[]): void {
+    this.sessionTasks = source;
   }
 
   toggleExpanded(): 'compact' | 'expanded' {
@@ -82,8 +90,18 @@ export class TuiTaskPanel implements Component {
     const activeTeam = team !== undefined && hasActiveAgent(team) ? team : undefined;
     const tasksRequiringAttention = this.backgroundTasks.filter(isTaskVisibleInSummary);
     const inflightPtc = normalizeTaskCount(this.inflightPtcCount());
-    if (!activeTeam && tasksRequiringAttention.length === 0 && inflightPtc === 0) return [];
-    return [renderWorkHeader(activeTeam, tasksRequiringAttention, inflightPtc, width)];
+    const activeTextual = this.sessionTasks().filter(isActiveTextualTask);
+    if (
+      !activeTeam &&
+      tasksRequiringAttention.length === 0 &&
+      inflightPtc === 0 &&
+      activeTextual.length === 0
+    ) {
+      return [];
+    }
+    return [
+      renderWorkHeader(activeTeam, tasksRequiringAttention, inflightPtc, activeTextual, width),
+    ];
   }
 }
 
@@ -140,6 +158,7 @@ function renderWorkHeader(
   team: TuiAgentTeamSnapshot | undefined,
   tasks: readonly TuiBackgroundTask[],
   inflightPtc: number,
+  activeTextual: readonly TuiTask[],
   width: number,
 ): string {
   const agentActive = (team?.summary.running ?? 0) + (team?.summary.queued ?? 0);
@@ -161,6 +180,7 @@ function renderWorkHeader(
       : undefined,
     backgroundActive > 0 ? `${String(backgroundActive)} background active` : undefined,
     inflightPtc > 0 ? `${String(inflightPtc)} PTC active` : undefined,
+    activeTextual.length > 0 ? activeTextualLabel(activeTextual) : undefined,
     ready > 0 ? `${String(ready)} result${ready === 1 ? '' : 's'} ready` : undefined,
     cancelled > 0 ? `${String(cancelled)} cancelled` : undefined,
   ].filter((value): value is string => Boolean(value));
@@ -169,7 +189,7 @@ function renderWorkHeader(
       ? chalk.hex(colors.error)('×')
       : agentWaiting > 0 || tasks.some((task) => task.status === 'stopping')
         ? chalk.hex(colors.warning)('◉')
-        : agentActive > 0 || backgroundActive > 0 || inflightPtc > 0
+        : agentActive > 0 || backgroundActive > 0 || inflightPtc > 0 || activeTextual.length > 0
           ? chalk.hex(colors.accent)('◐')
           : cancelled > 0 && ready === 0
             ? chalk.hex(colors.muted)('■')
@@ -179,6 +199,24 @@ function renderWorkHeader(
     width,
     '',
   );
+}
+
+/** A task the session is still working on: neither paused nor completed. */
+function isActiveTextualTask(task: TuiTask): boolean {
+  return task.status === 'static' || task.status === 'running';
+}
+
+/** The first active task's reference and a one-line snippet of its content. */
+function activeTextualLabel(activeTextual: readonly TuiTask[]): string {
+  const first = activeTextual[0];
+  if (!first) return '';
+  const more = activeTextual.length > 1 ? ` (+${String(activeTextual.length - 1)} more)` : '';
+  return `${String(first.id)}) ${taskSnippet(first.content)}${more}`;
+}
+
+function taskSnippet(content: string): string {
+  const text = sanitizeTerminalText(content.replace(/\s+/g, ' ').trim());
+  return text.length > 40 ? text.slice(0, 39) + '…' : text;
 }
 
 function isActiveTask(status: TuiBackgroundTask['status']): boolean {
