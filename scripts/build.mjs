@@ -66,6 +66,8 @@ const resolveCivetCompile = async () => {
 };
 
 const civetCompile = await resolveCivetCompile();
+// One compiled copy per Civet source shared by every bundle in this process.
+const civetLoadCache = new Map();
 
 // Bundle checked-in workspace sources and resolve npm dependencies from each importer.
 // Native and optional platform integrations keep their installed module locations.
@@ -126,10 +128,19 @@ const sourcePlugin = {
     });
     build.onLoad({ filter: /\.civet$/ }, async (args) => {
       if (!civetCompile) return undefined;
-      const source = await Bun.file(args.path).text();
-      const ts = String(await civetCompile(source, args.path));
-      if (!ts.trim()) throw new Error(`Civet compiled ${args.path} to nothing; the compiler is unusable`);
-      return { contents: ts, loader: "ts" };
+      const stat = statSync(args.path);
+      const key = `${args.path}:${stat.mtimeMs}:${stat.size}`;
+      let pending = civetLoadCache.get(key);
+      if (!pending) {
+        pending = (async () => {
+          const source = await Bun.file(args.path).text();
+          const ts = String(await civetCompile(source, args.path));
+          if (!ts.trim()) throw new Error(`Civet compiled ${args.path} to nothing; the compiler is unusable`);
+          return ts;
+        })();
+        civetLoadCache.set(key, pending);
+      }
+      return { contents: await pending, loader: "ts" };
     });
     build.onLoad({ filter: /\.lean$/ }, async (args) => ({
       contents: compileLeanFile(args.path),
@@ -168,26 +179,28 @@ const payloadStaging = path.join(root, ".standalone-staging");
 const payloadDist = path.join(payloadStaging, "dist");
 rmSync(payloadStaging, { recursive: true, force: true });
 mkdirSync(payloadDist, { recursive: true });
-for (const entrypoint of [
-  path.join(root, "packages/harness/src/agent-host/runner/ptc/bun-worker.ts"),
-  path.join(root, "packages/local-runtime-v2/src/service/browser-use/program/browser-program-worker.ts"),
-  path.join(root, "packages/tui/src/host/image-preview-worker.ts"),
-  path.join(root, "packages/tui/src/cli/mcode-tools-entry.ts"),
-  path.join(root, "packages/agent-tools/src/desktop/matrix-mcp-stdio.ts"),
-]) {
-  const payloadResult = await Bun.build({
-    entrypoints: [entrypoint],
-    outdir: payloadDist,
-    target: "bun",
-    format: "esm",
-    splitting: false,
-    minify: true,
-    define: commonDefine,
-    plugins: [sourcePlugin],
-    external,
-  });
-  reportLogs(payloadResult, "Standalone payload bundle");
-}
+await Promise.all(
+  [
+    path.join(root, "packages/harness/src/agent-host/runner/ptc/bun-worker.ts"),
+    path.join(root, "packages/local-runtime-v2/src/service/browser-use/program/browser-program-worker.ts"),
+    path.join(root, "packages/tui/src/host/image-preview-worker.ts"),
+    path.join(root, "packages/tui/src/cli/mcode-tools-entry.ts"),
+    path.join(root, "packages/agent-tools/src/desktop/matrix-mcp-stdio.ts"),
+  ].map(async (entrypoint) => {
+    const payloadResult = await Bun.build({
+      entrypoints: [entrypoint],
+      outdir: payloadDist,
+      target: "bun",
+      format: "esm",
+      splitting: false,
+      minify: true,
+      define: commonDefine,
+      plugins: [sourcePlugin],
+      external,
+    });
+    reportLogs(payloadResult, "Standalone payload bundle");
+  }),
+);
 renameSync(path.join(payloadDist, "mcode-tools-entry.js"), path.join(payloadDist, "mcode-tools.js"));
 copyLocalRuntimeAssets({
   repositoryRoot: root,
@@ -307,7 +320,7 @@ function mergeMetafile(result, outputRenames = {}) {
   }
 }
 
-const aotResult = await Bun.build({
+const aotPromise = Bun.build({
   entrypoints: [path.join(root, "packages/tui/src/standalone-entry.ts")],
   tsconfig: path.join(root, "tsconfig.standalone.json"),
   target: "bun",
@@ -331,10 +344,7 @@ const aotResult = await Bun.build({
     outfile: path.join(binStaging, binaryName),
   },
 });
-reportLogs(aotResult, "AOT");
-mergeMetafile(aotResult);
-
-for (const entrypoint of [
+const bundlePromises = [
   path.join(root, "packages/tui/src/index.ts"),
   path.join(root, "packages/tui/src/host/image-preview-worker.ts"),
   // run_code resolves its sandbox guest beside the bundled caller (ptcWorkerUrl).
@@ -345,8 +355,8 @@ for (const entrypoint of [
   ),
   path.join(root, "packages/tui/src/cli/mcode-tools-entry.ts"),
   path.join(root, "packages/agent-tools/src/desktop/matrix-mcp-stdio.ts"),
-]) {
-  const jsResult = await Bun.build({
+].map((entrypoint) =>
+  Bun.build({
     entrypoints: [entrypoint],
     outdir,
     target: "bun",
@@ -357,7 +367,12 @@ for (const entrypoint of [
     plugins: [sourcePlugin],
     external,
     metafile: true,
-  });
+  }),
+);
+const [aotResult, ...jsResults] = await Promise.all([aotPromise, ...bundlePromises]);
+reportLogs(aotResult, "AOT");
+mergeMetafile(aotResult);
+for (const jsResult of jsResults) {
   reportLogs(jsResult, "Bundle");
   mergeMetafile(jsResult);
 }
