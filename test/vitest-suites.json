@@ -303,6 +303,7 @@
       "packages/tui/test/unit/tui-surface-host.test.ts",
       "packages/tui/test/unit/tui-task-panel.test.ts",
       "packages/tui/test/unit/tui/tasks/store.test.ts",
+      "packages/tui/test/unit/tui/tasks/panel.test.ts",
       "packages/tui/test/unit/tui-terminal-image-paste.test.ts",
       "packages/tui/test/unit/tui-terminal-output.test.ts",
       "packages/tui/test/unit/tui-terminal-presentation.test.ts",

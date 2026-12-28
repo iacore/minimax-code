@@ -125,6 +125,8 @@ export interface TuiCommandFlowOptions {
   readonly surface: TuiInteractionSurface;
   readonly surfaceHost: TuiSurfaceHost;
   readonly showTasks?: () => void | Promise<void>;
+  /** Opens the background agents/Runtime task view (`/background`). */
+  readonly showBackground?: () => void | Promise<void>;
   readonly showStatusLine?: () => void;
   readonly showTheme?: () => void;
   readonly persistTuiMode?: (mode: TuiMode) => void;
@@ -1336,11 +1338,19 @@ export class TuiCommandFlow {
       status: () => this.options.featureFlow.showAccountStatus(),
       tasks: async () => {
         if (!this.options.showTasks) {
-          this.options.setHint('Background task view is unavailable in this host.');
+          this.options.setHint('Task management is unavailable in this host.');
           this.options.onChanged();
           return;
         }
         await this.options.showTasks();
+      },
+      background: async () => {
+        if (!this.options.showBackground) {
+          this.options.setHint('Background task view is unavailable in this host.');
+          this.options.onChanged();
+          return;
+        }
+        await this.options.showBackground();
       },
       permission: async ({ args }) => {
         if (!this.options.permissionModeFlow) {

@@ -43,6 +43,8 @@ import {
   createInMemoryTuiTaskLog,
   TuiTaskStore,
 } from './tasks/store.js';
+import { TuiTaskManagerPanel } from './tasks/panel.js';
+import type { TuiFeatureScreenHandle } from './shell/surface-host.js';
 import { TuiSessionFlow } from './controller/session-flow.js';
 import { TuiCommandFlow } from './controller/product/command-flow.js';
 import { TuiInputFlow } from './controller/interaction/input-flow.js';
@@ -717,6 +719,35 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
   const hasSessionTasks = () =>
     Boolean(controller.snapshot().session?.sessionId) &&
     (taskStoreForSession()?.list().length ?? 0) > 0;
+  let taskManagerHandle: TuiFeatureScreenHandle | undefined;
+  const closeTaskManager = (): void => {
+    if (taskManagerHandle?.close()) taskManagerHandle = undefined;
+  };
+  /** `/tasks`: full CRUD over the session's numbered tasks. */
+  const openTaskManager = (): void => {
+    if (taskManagerHandle?.isActive()) return;
+    const panel = new TuiTaskManagerPanel({
+      tasks: () => taskStoreForSession()?.list() ?? [],
+      onAction: (action) => {
+        const store = taskStoreForSession();
+        if (!store) return;
+        if (action.kind === 'edit') {
+          const task = store.get(action.id);
+          if (!task) return;
+          store.remove(action.id);
+          editor.setText(task.content);
+          closeTaskManager();
+          surfaceHost.setChatFocus(editor);
+        } else {
+          store[action.kind](action.id);
+        }
+        updateChrome(controller.snapshot());
+      },
+      requestRender: () => tui.requestRender(),
+      onCancel: closeTaskManager,
+    });
+    taskManagerHandle = surfaceHost.pushFeature({ screen: panel, focus: panel });
+  };
   draftLifecycle = createTuiApplicationDraftLifecycle({
     app: options,
     editor,
@@ -848,7 +879,8 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     editor,
     surface: interactionSurface,
     surfaceHost,
-    showTasks: () => delegationFlow.showTasks(),
+    showTasks: () => openTaskManager(),
+    showBackground: () => delegationFlow.showTasks(),
     persistTuiMode: options.persistTuiMode,
     showStatusLine: () =>
       showTuiStatusLineSetup({

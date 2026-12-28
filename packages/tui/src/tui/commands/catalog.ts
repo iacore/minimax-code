@@ -315,6 +315,14 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
   {
     name: 'tasks',
     aliases: ['task'],
+    description: 'Manage this Session\u2019s numbered tasks',
+    category: 'Runtime',
+    discoverability: 'contextual',
+    visibleWhen: (context) => context.hasSession,
+    unavailableReason: 'Start or resume a Session before managing its tasks.',
+  },
+  {
+    name: 'background',
     description: 'Inspect background agents and Runtime tasks',
     category: 'Runtime',
     discoverability: 'contextual',
