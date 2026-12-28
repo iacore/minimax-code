@@ -1824,7 +1824,7 @@ describe('BuiltinAgentCatalog PTC section', () => {
     const catalog = new BuiltinAgentCatalog();
     const expected = [
       '# PTC',
-      'PTC is enabled for this turn. For external I/O, emit a fenced ```ptc block as the whole assistant turn, calling tools as `await tools.<name>(args)`; the result comes back as a system turn. Each block SHOULD include a `title="..."` on the fence line, for example `title="Query host name & current user"`: the UI shows the title on the block and leaves it blank when the block has no title.',
+      'PTC is enabled for this turn. For external I/O, emit a fenced ```ptc block as the whole assistant turn, calling tools as `await tools.<name>(args)`; the result comes back as a system turn. Each block SHOULD include a `title="..."` on the fence line, for example `title="Query host name & current user"`: the UI shows the title on the block and leaves it blank when the block has no title. The DeepSeek DSML `invoke name="run_code"` form with `code`/`description` parameters and the XHTML `<output is="ptc" title="...">` form are accepted identically.',
       '',
       'A turn MAY end without a PTC block only if the agent is sure it will need to do nothing further; otherwise it MUST NOT end without one — nothing awakens the agent automatically, so a turn that ends without PTC abandons that work for good. The next assistant turn starts only when a PTC result or another event arrives, never on its own.',
       '',

@@ -1,17 +1,47 @@
 import { sequentialId } from '@mavis/shared/sequential-id'
 
 /**
- * A fenced ```ptc block in reasoning or response text is a PTC program the
- * model emitted without API tool definitions: run it like a native call so the
- * model still sees its result. A `title="..."` attribute on the fence line
- * labels the block in the UI; a block without one keeps an empty title.
+ * A PTC program emitted by the model without API tool definitions runs as a
+ * native run_code call. Three syntaxes are accepted:
+ *   - a fenced ```ptc block (with optional title="..." and timeout_ms=N)
+ *   - XHTML semantic markup: <output is="ptc" title="...">program</output>
+ *   - the DeepSeek DSML tool-call form:
+ *     <｜｜DSML｜｜ invoke name="run_code"><parameter name="code">…</parameter>…</invoke>
+ * The UI title comes from title= or the DSML description parameter.
  */
 export function thinkPtcToolCalls(message)
   const calls = []
   for block of message.content
     const source = block.type === 'thinking' ? block.thinking : block.type === 'text' ? block.text : undefined
     if source === undefined then continue
-    for match of source.matchAll(/(?:timeout_ms=(\d+)[^\n]*\r?\n)?[ \t]*```ptc([^\n\r]*)\r?\n([\s\S]*?)```/g)
+    for match of source.matchAll(/<(?:｜｜DSML｜｜\s*)?invoke\s+name\s*=\s*["']run_code["'][^>\n]*>([\s\S]*?)<\/(?:｜｜DSML｜｜\s*)?invoke\s*>/g)
+      const parameters = readDsmlParameters(match[1])
+      if parameters.code === undefined then continue
+      calls.push({
+        type: 'toolCall',
+        id: `ptc-think-${sequentialId()}`,
+        name: 'run_code',
+        arguments: {
+          code: parameters.code,
+          ...(parameters.description === undefined ? {} : { description: parameters.description }),
+          ...(parameters.timeoutMs === undefined ? {} : { timeout_ms: parameters.timeoutMs }),
+        },
+      })
+    for match of source.matchAll(/<([a-zA-Z][a-zA-Z0-9-]*)\b[^>\n]*\bis\s*=\s*(?:"ptc"|'ptc')[^>\n]*>([\s\S]*?)<\/\1\s*>/g)
+      const attributes = match[0].slice(0, match[0].indexOf('>'))
+      const title = readPtcBlockTitle(attributes)
+      const timeoutMs = readPtcBlockTimeout(attributes)
+      calls.push({
+        type: 'toolCall',
+        id: `ptc-think-${sequentialId()}`,
+        name: 'run_code',
+        arguments: {
+          code: match[2],
+          ...(title === undefined ? {} : { description: title }),
+          ...(timeoutMs === undefined ? {} : { timeout_ms: timeoutMs }),
+        },
+      })
+    for match of source.matchAll(/(?:timeout_ms=(\d+)[^\n]*\r?\n)?[ \t]*\`\`\`ptc([^\n\r]*)\r?\n([\s\S]*?)\`\`\`/g)
       const timeoutMs = match[1] === undefined ? undefined : Number(match[1])
       const title = readPtcBlockTitle(match[2])
       calls.push({
@@ -31,3 +61,31 @@ function readPtcBlockTitle(attributes)
   if !match then return undefined
   const title = (match[1] ?? match[2] ?? '').trim()
   return title === '' ? undefined : title
+
+function readPtcBlockTimeout(attributes)
+  const match = /(?:^|\s)timeout_ms\s*=\s*(?:"(\d+)"|'(\d+)'|(\d+))/.exec(attributes)
+  if !match then return undefined
+  const value = Number(match[1] ?? match[2] ?? match[3])
+  return Number.isFinite(value) ? value : undefined
+
+function readDsmlParameters(body)
+  const values = {}
+  for match of body.matchAll(/<(?:｜｜DSML｜｜\s*)?parameter\s+name\s*=\s*["']([a-zA-Z0-9_]+)["'][^>\n]*>([\s\S]*?)<\/(?:｜｜DSML｜｜\s*)?parameter\s*>/g)
+    values[match[1]] = decodeDsmlText(match[2])
+  const code = values.code === undefined ? undefined : values.code.replace(/\r\n/g, '\n')
+  const rawDescription = values.description ?? values.title
+  const description = rawDescription === undefined ? undefined : rawDescription.trim()
+  const timeoutMs = values.timeout_ms === undefined ? undefined : Number(values.timeout_ms.trim())
+  return {
+    ...(code === undefined ? {} : { code }),
+    ...(description === undefined || description === '' ? {} : { description }),
+    ...(Number.isFinite(timeoutMs) ? { timeoutMs } : {}),
+  }
+
+function decodeDsmlText(text)
+  return text
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')

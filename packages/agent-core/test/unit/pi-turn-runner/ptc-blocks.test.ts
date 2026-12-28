@@ -40,4 +40,40 @@ describe('thinkPtcToolCalls', () => {
       timeout_ms: 600000,
     });
   });
+  it('reads the DeepSeek DSML invoke/parameter form with async code and description', () => {
+    const calls = thinkPtcToolCalls(
+      message([
+        {
+          type: 'text',
+          text:
+            '<｜｜DSML｜｜ calls>\n' +
+            '<｜｜DSML｜｜ invoke name="run_code">\n' +
+            '<parameter name="code" string="true">return await tools.bash({ command: "hostname; id" })</parameter>\n' +
+            '<parameter name="description">Query host name &amp; current user</parameter>\n' +
+            '</｜｜DSML｜｜ invoke>\n' +
+            '</｜｜DSML｜｜ calls>',
+        },
+      ]),
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.arguments).toEqual({
+      code: 'return await tools.bash({ command: "hostname; id" })',
+      description: 'Query host name & current user',
+    });
+  });
+
+  it('reads XHTML semantic PTC markup with is="ptc" and a title attribute', () => {
+    const calls = thinkPtcToolCalls(
+      message([
+        {
+          type: 'text',
+          text: '<output is="ptc" title="Read files">\nreturn 3\n</output>',
+        },
+      ]),
+    );
+    expect(calls[0]!.arguments).toEqual({
+      code: '\nreturn 3\n',
+      description: 'Read files',
+    });
+  });
 });
