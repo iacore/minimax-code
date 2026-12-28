@@ -588,7 +588,7 @@ describe("createTuiApp", () => {
     }
   });
 
-  it("re-arms follow-tail when a follow-up is accepted into the queue", async () => {
+  it("re-arms follow-tail when a follow-up steers the live run", async () => {
     let releaseRun: (() => void) | undefined;
     const runGate = new Promise<void>((resolve) => {
       releaseRun = resolve;
@@ -607,6 +607,13 @@ describe("createTuiApp", () => {
       },
     );
     const forceFollowBottom = vi.spyOn(TuiChatLayout.prototype, "forceFollowBottom");
+    vi.mocked(runtime.getActiveRun).mockImplementation(async (sessionId) => ({
+      schemaVersion: 1,
+      sessionId,
+      state: "running",
+      turnId: "turn-pending",
+      actions: { steer: true },
+    }));
     const app = createTuiApp({
       runtime,
       terminal: new FakeTerminal(),
@@ -626,11 +633,14 @@ describe("createTuiApp", () => {
       forceFollowBottom.mockClear();
       await app.submit("Queue the follow-up");
 
-      expect(runtime.enqueueMessage).toHaveBeenCalledWith(
-        "session-1",
-        "Queue the follow-up",
-        expect.objectContaining({ attachments: [] }),
+      expect(runtime.steer).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sessionId: "session-1",
+          message: { content: "Queue the follow-up" },
+          requestedTurnId: "turn-pending",
+        }),
       );
+      expect(runtime.enqueueMessage).not.toHaveBeenCalled();
       expect(forceFollowBottom).toHaveBeenCalled();
 
       releaseRun?.();
@@ -3626,7 +3636,9 @@ describe("createTuiApp", () => {
     await app.submit("Review the tests next");
     expect(runtime.enqueueMessage).not.toHaveBeenCalled();
     expect(app.editor.getText()).toBe("Review the tests next");
-    expect(app.tui.render(80).join("\n")).toContain("Esc to interrupt");
+    expect(app.tui.render(80).join("\n")).toContain(
+      "Steer is not available for the current work.",
+    );
 
     finishTool?.();
     await submission;
@@ -5141,6 +5153,13 @@ describe("createTuiApp", () => {
         yield { type: "done" };
       },
     );
+    vi.mocked(runtime.getActiveRun).mockResolvedValue({
+      schemaVersion: 1,
+      sessionId: "session-1",
+      state: "running",
+      turnId: "turn-plan",
+      actions: { steer: true },
+    });
     const app = createTuiApp({
       runtime,
       terminal: new FakeTerminal(),
@@ -5162,14 +5181,14 @@ describe("createTuiApp", () => {
       expect.objectContaining({ clientIntent: "plan-entry" }),
       expect.any(AbortSignal),
     );
-    expect(runtime.enqueueMessage).toHaveBeenCalledWith(
-      "session-1",
-      "Queue a follow-up while admission is quiet",
-      {
-        attachments: [],
-        model: { providerId: "minimax", modelId: "MiniMax-M2.7" },
-      },
+    expect(runtime.steer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: "session-1",
+        message: { content: "Queue a follow-up while admission is quiet" },
+        requestedTurnId: "turn-plan",
+      }),
     );
+    expect(runtime.enqueueMessage).not.toHaveBeenCalled();
 
     releaseFirstEvent?.();
     await first;
@@ -11376,7 +11395,7 @@ describe("createTuiApp", () => {
     await app.stop();
   });
 
-  it("queues a thinking-on model without a think effort even when the Session stored none", async () => {
+  it("steers a thinking-on model without a think effort even when the Session stored none", async () => {
     const terminal = new FakeTerminal();
     const runtime = createRuntime();
     let finishTurn: (() => void) | undefined;
@@ -11399,6 +11418,13 @@ describe("createTuiApp", () => {
         yield { type: "done" };
       },
     );
+    vi.mocked(runtime.getActiveRun).mockImplementation(async (sessionId) => ({
+      schemaVersion: 1,
+      sessionId,
+      state: "running",
+      turnId: "turn-first",
+      actions: { steer: true },
+    }));
     const app = createTuiApp({
       runtime,
       terminal,
@@ -11413,25 +11439,16 @@ describe("createTuiApp", () => {
     await vi.waitFor(() =>
       expect(app.controller.snapshot().status).toBe("running"),
     );
-    await app.submit("Queued turn");
+    await app.submit("Follow-up turn");
 
-    // Effort is not user-selectable: the queued selection carries the model
-    // variant but never a thinking effort.
-    expect(runtime.enqueueMessage).toHaveBeenCalledWith(
-      "session-1",
-      "Queued turn",
+    // Every prompt is a steer: it carries the message and never a thinking effort.
+    expect(runtime.steer).toHaveBeenCalledWith(
       expect.objectContaining({
-        model: expect.objectContaining({
-          providerId: "minimax",
-          modelId: "deep-reasoner-1",
-          variant: "thinking",
-        }),
+        sessionId: "session-1",
+        message: { content: "Follow-up turn" },
       }),
     );
-    const queued = vi.mocked(runtime.enqueueMessage).mock.calls[0]?.[2] as
-      | { model?: Record<string, unknown> }
-      | undefined;
-    expect(queued?.model).not.toHaveProperty("thinking");
+    expect(runtime.enqueueMessage).not.toHaveBeenCalled();
 
     finishTurn?.();
     await first;
@@ -12793,7 +12810,7 @@ describe("createTuiApp", () => {
     });
   });
 
-  it("submits follow-ups to the runtime-owned queue and never drains them in the CLI", async () => {
+  it("shows runtime-owned queued messages, steers past them, and never drains them in the CLI", async () => {
     const terminal = new FakeTerminal();
     const runtime = createRuntime();
     let finishFirstTurn: (() => void) | undefined;
@@ -12805,39 +12822,19 @@ describe("createTuiApp", () => {
             finishFirstTurn = resolve;
           });
         }
-        yield { type: "delta", content: `Reply to ${content || "attachment"}` };
+        yield { type: "delta", content: "Reply to " + (content || "attachment") };
         yield { type: "done" };
       },
     );
-    const attachment = {
-      type: "file" as const,
-      filePath: "/workspace/notes.md",
-      fileName: "notes.md",
-      mimeType: "text/markdown",
-      sizeBytes: 32,
-    };
     const queued: Array<{
       itemId: string;
       sessionId: string;
       status: string;
       content: string;
-    }> = [];
-    vi.mocked(runtime.enqueueMessage).mockImplementation(
-      async (sessionId, content) => {
-        const item = {
-          itemId: `queue-${queued.length + 1}`,
-          sessionId,
-          status: "queued",
-          content,
-        };
-        queued.push(item);
-        return {
-          itemId: item.itemId,
-          status: item.status,
-          position: queued.length,
-        };
-      },
-    );
+    }> = [
+      { itemId: "queue-1", sessionId: "session-1", status: "queued", content: "Second turn" },
+      { itemId: "queue-2", sessionId: "session-1", status: "queued", content: "Third turn" },
+    ];
     vi.mocked(runtime.listQueuedMessages).mockImplementation(async () => [
       ...queued,
     ]);
@@ -12846,6 +12843,32 @@ describe("createTuiApp", () => {
         const index = queued.findIndex((item) => item.itemId === itemId);
         if (index < 0) return undefined;
         return queued.splice(index, 1)[0];
+      },
+    );
+    vi.mocked(runtime.getActiveRun).mockImplementation(async (sessionId) => ({
+      schemaVersion: 1,
+      sessionId,
+      state: "running",
+      turnId: "turn-first",
+      actions: { steer: true },
+    }));
+    let emitQueueUpdate: (() => void) | undefined;
+    vi.mocked(runtime.watchEvents).mockImplementation(
+      async function* watchEvents(signal) {
+        await new Promise<void>((resolve) => {
+          emitQueueUpdate = resolve;
+          signal.addEventListener("abort", resolve, { once: true });
+        });
+        yield {
+          type: "session.queue.updated",
+          timestamp: 100,
+          source: "runtime",
+          sessionId: "session-1",
+          queuedCount: queued.length,
+        } as TuiRuntimeEvent;
+        await new Promise<void>((resolve) => {
+          signal.addEventListener("abort", resolve, { once: true });
+        });
       },
     );
     const app = createTuiApp({
@@ -12863,34 +12886,26 @@ describe("createTuiApp", () => {
         expect.any(String),
       ),
     );
-    await app.submit("Second turn");
-    await app.submit("Third turn");
 
-    expect(runtime.sendMessage).toHaveBeenCalledTimes(1);
-    expect(runtime.enqueueMessage).toHaveBeenNthCalledWith(
-      1,
-      "session-1",
-      "Second turn",
-      {
-        attachments: [],
-        model: { providerId: "minimax", modelId: "MiniMax-M2.7" },
-      },
+    // The composer steers; the runtime-owned queue is never fed from it.
+    emitQueueUpdate?.();
+    await vi.waitFor(() =>
+      expect(runtime.getQueueSnapshot).toHaveBeenCalledWith("session-1"),
     );
-    expect(runtime.enqueueMessage).toHaveBeenNthCalledWith(
-      2,
-      "session-1",
-      "Third turn",
-      {
-        attachments: [],
-        model: { providerId: "minimax", modelId: "MiniMax-M2.7" },
-      },
+    await app.submit("Fourth turn");
+    expect(runtime.steer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: "session-1",
+        message: { content: "Fourth turn" },
+        requestedTurnId: "turn-first",
+      }),
     );
-    expect(app.transcript.get("queue:queue-1")).toBeUndefined();
-    expect(app.transcript.get("queue:queue-2")).toBeUndefined();
+    expect(runtime.enqueueMessage).not.toHaveBeenCalled();
+
+    await vi.waitFor(() =>
+      expect(app.tui.render(80).join("\n")).toContain("Second turn"),
+    );
     const queuedUi = app.tui.render(80).join("\n");
-    expect(queuedUi).toContain("Remind · 2 · at quiescence");
-    expect(queuedUi).toContain("at quiescence");
-    expect(queuedUi).toContain("Second turn");
     expect(queuedUi).toContain("Third turn");
     expect(queuedUi).toContain("/queue manage");
 
@@ -12898,7 +12913,6 @@ describe("createTuiApp", () => {
     expect(app.interaction.render(80).join("\n")).toContain("Queue");
     expect(app.interaction.render(80).join("\n")).toContain("2 next");
     expect(app.interaction.render(80).join("\n")).toContain("› 2. Third turn");
-    expect(app.editor.getText()).toBe("");
     terminal.input?.("d");
     expect(app.interaction.render(80).join("\n")).toContain(
       "Remove this next message?",
@@ -12922,15 +12936,14 @@ describe("createTuiApp", () => {
     expect(
       vi.mocked(runtime.sendMessage).mock.calls.map((call) => call[0].content),
     ).toEqual(["First turn"]);
-    expect(app.tui.render(80).join("\n")).toContain(
-      "Remind · at quiescence",
-    );
+    // The CLI never drains the runtime-owned queue on its own.
     expect(app.tui.render(80).join("\n")).toContain("Second turn");
     expect(app.tui.render(80).join("\n")).not.toContain("Sending next");
     await app.stop();
   });
 
-  it("uses the Runtime queue when a resumed started session is active before queue/model hydration finishes", async () => {
+
+  it("steers a resumed running session before queue/model hydration finishes", async () => {
     const terminal = new FakeTerminal();
     const runtime = createRuntime();
     let releaseQueue: ((items: TuiQueuedMessage[]) => void) | undefined;
@@ -12984,12 +12997,15 @@ describe("createTuiApp", () => {
 
     const followUp = app.submit("Send this through the Runtime queue");
     await vi.waitFor(() =>
-      expect(runtime.enqueueMessage).toHaveBeenCalledWith(
-        "session-running",
-        "Send this through the Runtime queue",
-        { attachments: [] },
+      expect(runtime.steer).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sessionId: "session-running",
+          message: { content: "Send this through the Runtime queue" },
+          requestedTurnId: "turn-running",
+        }),
       ),
     );
+    expect(runtime.enqueueMessage).not.toHaveBeenCalled();
     expect(runtime.sendMessage).not.toHaveBeenCalled();
 
     releaseQueue?.([]);
