@@ -5129,6 +5129,7 @@
     "test/executable-resolution.test.ts",
     "test/history-processing.test.ts",
     "test/lean-check.test.ts",
+    "test/machine-smoke.test.ts",
     "test/network-deny.mjs",
     "test/offline-environment.mjs",
     "test/ptc-bash-timeout-overflow.test.ts",

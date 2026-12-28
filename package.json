@@ -22,6 +22,7 @@
     "release:cli": "bun scripts/release-cli.mjs",
     "start": "bun packages/tui/src/index.ts",
     "verify": "bun scripts/verify.mjs",
+    "smoke": "bun test test/machine-smoke.test.ts",
     "precompile": "bun scripts/precompile.mjs",
     "test:smoke": "bun test test/smoke.test.mjs",
     "test:byok": "bun test test/byok.test.mjs",
