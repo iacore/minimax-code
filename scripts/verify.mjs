@@ -348,8 +348,6 @@ function manifestDigest(selector = "all") {
   }
   const entries = manifestDigestCache;
   const isTest = (file) => /(^|\/)test\/|(^|\/)[^/]+\.test\.|\.(spec|test)\.[cm]?[jt]sx?$/.test(file);
-  const isSource = (file) =>
-    /\.(?:[cm]?[jt]sx?|civet|lean|json|hbs|wasm|so|dylib|dll|node)$/.test(file);
   let selected;
   switch (selector) {
     case "xhtml":
@@ -384,15 +382,22 @@ function manifestDigest(selector = "all") {
           file === ".oxlintrc.json" ||
           file === "package.json" ||
           file === "bun.lock" ||
-          /(^|\/)tsconfig[^/]*\.json$/.test(file) ||
-          file.startsWith("scripts/"),
+          /(^|\/)tsconfig[^/]*\.json$/.test(file),
       );
       break;
     case "typecheck":
       selected = entries.filter(
         ([file]) =>
-          /\.(?:[cm]?[jt]sx?|civet|lean|json)$/.test(file) ||
-          /(^|\/)package\.json$/.test(file),
+          file.endsWith(".ts") ||
+          file.endsWith(".tsx") ||
+          file.endsWith(".d.ts") ||
+          file.endsWith(".civet") ||
+          file.endsWith(".lean") ||
+          /(^|\/)package\.json$/.test(file) ||
+          /(^|\/)tsconfig[^/]*\.json$/.test(file) ||
+          file === "bun.lock" ||
+          file === "pnpm-lock.yaml" ||
+          file === "release/extraction.json",
       );
       break;
     case "build":
@@ -401,10 +406,23 @@ function manifestDigest(selector = "all") {
           !file.startsWith("docs/") &&
           !file.startsWith(".github/") &&
           !file.startsWith("test/") &&
-          !file.endsWith(".md") &&
-          !file.startsWith("AGENTS") &&
           !isTest(file) &&
-          isSource(file),
+          ![
+            "AGENTS.md",
+            "CONTRIBUTING.md",
+            "README.md",
+            "README_ZH.md",
+            "SECURITY.md",
+            "LICENSE",
+            "LICENSE-STATUS.md",
+            "NOTICE",
+            "THIRD_PARTY_NOTICES.md",
+            "readme.dj",
+            "design.dj",
+          ].includes(file) &&
+          !(file.startsWith("scripts/") &&
+            file !== "scripts/build.mjs" &&
+            !file.startsWith("scripts/lib/")),
       );
       break;
     case "tests":
