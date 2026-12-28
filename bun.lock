@@ -14,7 +14,7 @@
         "@types/node": "^20.19.0",
         "@typescript/native-preview": "7.0.0-dev.20260707.2",
         "esbuild": "0.28.2",
-        "lean4civet": "https://tangled.org/iacore.at.1a-insec.net/lean4civet/artifacts/3n5mv6bzekxlx",
+        "lean4civet": "https://tangled.org/iacore.at.1a-insec.net/lean4civet/artifacts/3n5qa2gywam6j",
         "memfs": "^4.80.1",
         "oxlint": "1.99.0",
         "oxlint-tsgolint": "7.1.2000",
@@ -1626,7 +1626,7 @@
 
     "lazystream": ["lazystream@1.0.1", "https://registry.npmmirror.com/lazystream/-/lazystream-1.0.1.tgz", { "dependencies": { "readable-stream": "2.3.8" } }, "sha512-b94GiNHQNy6JNTrt5w6zNyffMrNkXZb3KTkCZJb2V1xaEGCk093vkZ2jk3tpaeP33/OiXC+WvK9AxUebnf5nbw=="],
 
-    "lean4civet": ["lean4civet@https://tangled.org/iacore.at.1a-insec.net/lean4civet/artifacts/3n5mv6bzekxlx", { "dependencies": { "@typescript/native-preview": "^7.0.0-dev.0", "unplugin": "2.3.11" }, "peerDependencies": { "@danielx/hera": "^0.9.10", "typescript": ">=4.5", "yaml": "^2.4.5" }, "hasInstallScript": true, "bin": { "civet": "bin/civet.mjs" } }, "sha512-lQbxVvtnWJ4sMaiR20AlLQjlL7EN3OA5OTRRKgoZuMnqxf0LrmhX3DUoNF7PNjD1Tck7HBNm74QfavF2otT1zw=="],
+    "lean4civet": ["lean4civet@https://tangled.org/iacore.at.1a-insec.net/lean4civet/artifacts/3n5qa2gywam6j", { "dependencies": { "@typescript/native-preview": "^7.0.0-dev.0", "unplugin": "2.3.11" }, "peerDependencies": { "@danielx/hera": "^0.9.10", "typescript": ">=4.5", "yaml": "^2.4.5" }, "hasInstallScript": true, "bin": { "civet": "bin/civet.mjs" } }, "sha512-SBRhHn8gfh5Ccx2628froKsh1OYNvRS0kXBvp2IiSqy141IgZEICmRsWWd/wXaXw+loBUwbusi98MnJHc7x7ZA=="],
 
     "lie": ["lie@3.3.0", "https://registry.npmmirror.com/lie/-/lie-3.3.0.tgz", { "dependencies": { "immediate": "3.0.6" } }, "sha512-UaiMJzeWRlEujzAuw5LokY1L5ecNQYZKfmyZ9L7wDHb/p5etKaxXhohBcrw0EYby+G/NA52vRSN4N39dxHAIwQ=="],
 
