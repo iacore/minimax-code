@@ -4,25 +4,19 @@ import type { TuiClipboardPasteContent } from '../host/clipboard-paste.js';
 import { TuiClipboardImageError } from '../host/clipboard-image.js';
 import type { TuiChatController } from './controller/chat-controller.js';
 import type { TuiChromeFlow } from './controller/product/chrome-flow.js';
-import { TuiGoalFlow } from './controller/product/goal-flow.js';
 import { parseTuiBashInput } from './commands/bash-input.js';
 import { resolveTuiAttachment } from './features/composer/attachments.js';
 import { TuiComposerDraft } from './features/composer/draft.js';
-import type { TuiGoalBanner } from './features/goal/banner.js';
-import type { TuiSurfaceHost } from './shell/surface-host.js';
 import type { Editor, EditorAttachmentPlaceholder } from './widgets/editor/editor.js';
 
-interface TuiGoalCompositionOptions {
+interface TuiComposerCompositionOptions {
   readonly app: CreateTuiAppOptions;
   readonly controller: TuiChatController;
-  readonly banner: TuiGoalBanner;
   readonly editor: Editor;
-  readonly surfaceHost: TuiSurfaceHost;
   readonly append: (content: string, kind?: 'warning' | 'error') => void;
   readonly scheduleDraft: () => void;
   readonly chrome: () => TuiChromeFlow | undefined;
   readonly isStopped: () => boolean;
-  readonly hasLiveRun?: () => boolean;
   readonly updateChrome: () => void;
   readonly onEditorChanged?: () => void;
   readonly requestRender: () => void;
@@ -31,10 +25,9 @@ interface TuiGoalCompositionOptions {
   readonly readClipboardPaste?: () => Promise<TuiClipboardPasteContent | undefined>;
 }
 
-/** Keeps Composer attachment ownership and Goal assembly outside the app composition root. */
-export function createTuiGoalComposition(options: TuiGoalCompositionOptions): {
+/** Owns the Composer draft and its attachment lifecycle. */
+export function createTuiComposerComposition(options: TuiComposerCompositionOptions): {
   readonly composerDraft: TuiComposerDraft;
-  readonly goalFlow: TuiGoalFlow;
 } {
   const resolveAttachment = options.app.resolveAttachment ?? resolveTuiAttachment;
   const readClipboardImage = options.app.readClipboardImage;
@@ -111,22 +104,5 @@ export function createTuiGoalComposition(options: TuiGoalCompositionOptions): {
     options.scheduleDraft();
     options.updateChrome();
   };
-
-  const goalFlow = new TuiGoalFlow({
-    runtime: options.app.runtime,
-    currentSessionId: () => options.controller.snapshot().session?.sessionId,
-    ensureSessionId: async () => (await options.controller.ensureSession()).sessionId,
-    banner: options.banner,
-    composerDraft,
-    editor: options.editor,
-    surfaceHost: options.surfaceHost,
-    append: options.append,
-    setHint: (message) => options.chrome()?.setHint(message),
-    ...(options.hasLiveRun ? { hasLiveRun: options.hasLiveRun } : {}),
-    onChanged: () => {
-      options.updateChrome();
-      options.requestRender();
-    },
-  });
-  return { composerDraft, goalFlow };
+  return { composerDraft };
 }

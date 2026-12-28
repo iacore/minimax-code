@@ -14,7 +14,6 @@ export const MINIMAX_CODE_WELCOME_DESIGN = {
     'Use /context to check the current Session context budget.',
     'Use /sessions to resume earlier work.',
     'Use /history to review and branch from earlier prompts.',
-    'Use /goal to keep long-running work focused on a finish line.',
     'Use /permission to choose how MCode handles tool approvals.',
     'Use /feedback to preview a redacted report before upload.',
     MINIMAX_CODE_WELCOME_CHECKIN_TIP,

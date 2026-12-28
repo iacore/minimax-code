@@ -21,13 +21,6 @@ interface TuiTipDefinition {
 
 const TUI_TIP_DEFINITIONS: readonly TuiTipDefinition[] = [
   {
-    id: 'goal',
-    command: 'goal',
-    text: 'Tip: /goal keeps multi-step work focused on a finish line',
-    shortText: 'Tip: /goal tracks multi-step work',
-    weight: 2,
-  },
-  {
     id: 'context',
     command: 'context',
     text: 'Tip: /context shows the current Session context budget',

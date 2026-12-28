@@ -228,11 +228,6 @@ function createHarness(
     updateQueuedMessageContent: vi.fn(async () => undefined),
     deleteQueuedMessage: vi.fn(async () => undefined),
     steerQueuedMessage: vi.fn(async () => ({ queueItemId: 'q-1', turnId: 't-1' })),
-    isGoalEnabled: vi.fn(() => true),
-    getGoal: vi.fn(async () => undefined),
-    createGoal: vi.fn(),
-    patchGoal: vi.fn(),
-    clearGoal: vi.fn(async () => true),
     getDelegationSnapshot: vi.fn(async (rootSessionId: string) => ({
       schemaVersion: 1 as const,
       rootSessionId,

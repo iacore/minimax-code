@@ -16,7 +16,6 @@ import type { TuiInteractionFlow } from './interaction/interaction-flow.js';
 import type { TuiQueueFlow } from './run/queue-flow.js';
 import type { TuiDelegationFlow } from './delegation-flow.js';
 import type { TuiActiveRunFlow } from './run/active-run-flow.js';
-import type { TuiGoalFlow } from './product/goal-flow.js';
 import {
   isTuiBuiltinSubagentSession,
   isTuiInternalSubagentSession,
@@ -50,7 +49,6 @@ export interface TuiSessionFlowOptions {
     /** The snapshot fetched during activation, when Runtime reconciliation succeeded. */
     readonly currentSnapshot?: () => TuiActiveRunSnapshot | undefined;
   };
-  readonly goalFlow?: Pick<TuiGoalFlow, 'refresh' | 'reset'>;
   readonly runProjection: TuiRunProjection;
   readonly append: (content: string, kind?: 'final-summary' | 'warning' | 'error') => void;
   readonly onChanged: () => void;
@@ -144,7 +142,6 @@ export class TuiSessionFlow {
     this.options.stateStore.dispatch({ type: 'session/activate', sessionId: undefined });
     this.options.queueFlow.reset();
     this.options.delegationFlow.reset();
-    this.options.goalFlow?.reset();
     this.options.followBottom?.();
     this.options.requestWelcomeRebuild();
     await this.options.featureFlow.refreshSelectedModel(undefined);
@@ -233,14 +230,12 @@ export class TuiSessionFlow {
       this.options.interactionFlow.recover(targetSessionId),
     );
     const activeRunHydration = this.options.activeRunFlow.refresh(true);
-    const goalHydration = this.options.goalFlow?.refresh(targetSessionId);
     await Promise.all([
       queueHydration,
       modelHydration,
       decisionHydration,
       delegationHydration,
       activeRunHydration,
-      goalHydration,
     ]);
     this.reconcileRuntimeProjection(targetSessionId);
     this.options.onChanged();
@@ -600,7 +595,6 @@ export class TuiSessionFlow {
     this.options.featureFlow.resetSessionState();
     this.options.queueFlow.reset();
     this.options.delegationFlow.reset();
-    this.options.goalFlow?.reset();
   }
 
   private async resolveSessionReference(reference: string): Promise<TuiSession | undefined> {

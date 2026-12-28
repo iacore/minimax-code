@@ -683,80 +683,6 @@ describe("TuiCommandFlow", () => {
     expect(projectOptimisticUserMessage).not.toHaveBeenCalled();
   });
 
-  it("keeps Goal command attachments in the Composer instead of submitting an ordinary Turn", async () => {
-    const attachment = {
-      type: "image" as const,
-      filePath: "/tmp/goal.png",
-      fileName: "goal.png",
-      mimeType: "image/png",
-      sizeBytes: 100,
-    };
-    const resources = { attachments: [attachment] };
-    const restoreSubmission = vi.fn();
-    const executeGoal = vi.fn(async () => "consumed" as const);
-    const submit = vi.fn(async () => "succeeded" as const);
-    const flow = new TuiCommandFlow({
-      workspaceDir: "/workspace",
-      controller: {
-        snapshot: vi.fn(() => ({
-          status: "idle" as const,
-          sessions: [],
-          session: { sessionId: "session-a" },
-        })),
-        submit,
-      } as never,
-      activeRunFlow: {} as never,
-      featureFlow: createFeatureFlowMock() as never,
-      feedbackFlow: {} as never,
-      updateFlow: {} as never,
-      goalFlow: { execute: executeGoal },
-      interactionFlow: {
-        handleCommand: vi.fn(async () => false),
-        hasPending: vi.fn(() => false),
-      } as never,
-      sessionFlow: {} as never,
-      queueFlow: {} as never,
-      composerDraft: {
-        hasContent: vi.fn(() => false),
-        restoreSubmission,
-      } as never,
-      workspaceRoots: { additionalDirectories: () => [] } as never,
-      runProjection: { snapshot: () => ({ queuedCount: 0 }) } as never,
-      editor: {} as never,
-      surface: {} as never,
-      surfaceHost: {} as never,
-      queueEnabled: true,
-      liveRunId: () => undefined,
-      runtimeStopping: () => false,
-      abortLiveTurn: vi.fn(async () => false),
-      leaveUi: vi.fn(async () => undefined),
-      whenReady: vi.fn(async () => undefined),
-      append: vi.fn(),
-      setHint: vi.fn(),
-      onChanged: vi.fn(),
-    });
-    const seed = {
-      sessionId: "session-a",
-      editor: {
-        schemaVersion: 1 as const,
-        text: "/goal clear",
-        cursor: 11,
-        pasteCounter: 0,
-        pastes: [],
-      },
-      resources,
-    };
-
-    await expect(flow.submit("/goal clear", seed)).resolves.toBe("consumed");
-
-    expect(restoreSubmission).toHaveBeenCalledWith(resources);
-    expect(executeGoal).toHaveBeenCalledWith("clear");
-    expect(restoreSubmission.mock.invocationCallOrder[0]).toBeLessThan(
-      executeGoal.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
-    );
-    expect(submit).not.toHaveBeenCalled();
-  });
-
   it("admits an attachment-only captured Submission", async () => {
     const attachment = {
       filePath: "/tmp/a.png",
@@ -1022,8 +948,6 @@ describe("TuiCommandFlow", () => {
       completeSubmission: vi.fn(async () => undefined),
     };
     const queueFlow = {
-      beginAdmission: vi.fn(),
-      cancelAdmission: vi.fn(),
       enqueue: vi.fn(async () => undefined),
     };
     const steer = vi.fn(async () => true);
@@ -1080,7 +1004,6 @@ describe("TuiCommandFlow", () => {
       "follow-up",
       expect.objectContaining({ requireActiveTurn: true }),
     );
-    expect(queueFlow.beginAdmission).not.toHaveBeenCalled();
     expect(queueFlow.enqueue).not.toHaveBeenCalled();
     expect(controller.submit).toHaveBeenCalledTimes(1);
 
@@ -1117,8 +1040,6 @@ describe("TuiCommandFlow", () => {
       completeSubmission: vi.fn(async () => undefined),
     };
     const queueFlow = {
-      beginAdmission: vi.fn(),
-      cancelAdmission: vi.fn(),
       enqueue: vi.fn(async () => undefined),
     };
     const flow = new TuiCommandFlow({
@@ -1171,7 +1092,6 @@ describe("TuiCommandFlow", () => {
       attachments: [attachment],
       transcriptAttachments: [attachment],
     });
-    expect(queueFlow.beginAdmission).not.toHaveBeenCalled();
     expect(queueFlow.enqueue).not.toHaveBeenCalled();
     expect(controller.projectOptimisticUserMessage).not.toHaveBeenCalled();
     expect(composerDraft.completeSubmission).toHaveBeenCalledWith({
@@ -1210,8 +1130,6 @@ describe("TuiCommandFlow", () => {
         removeOptimisticUserMessage: vi.fn(),
       };
       const queueFlow = {
-        beginAdmission: vi.fn(),
-        cancelAdmission: vi.fn(),
         enqueue: vi.fn(async () => undefined),
       };
       const runProjection = {
@@ -1312,8 +1230,6 @@ describe("TuiCommandFlow", () => {
         completeSubmission: vi.fn(async () => undefined),
       };
       const queueFlow = {
-        beginAdmission: vi.fn(),
-        cancelAdmission: vi.fn(),
         enqueue: vi.fn(async () => {
           if (enqueueFails) throw new Error("queue unavailable");
           return queuedItemId;
@@ -1354,17 +1270,7 @@ describe("TuiCommandFlow", () => {
         enqueueFails ? "retained" : "consumed",
       );
 
-      expect(queueFlow.enqueue).toHaveBeenCalledWith(
-        "follow-up",
-        draft,
-        undefined,
-        expect.stringMatching(/^\d+-\d+$/u),
-      );
-      expect(queueFlow.beginAdmission).toHaveBeenCalledWith(
-        expect.stringMatching(/^\d+-\d+$/u),
-        "follow-up",
-        [],
-      );
+      expect(queueFlow.enqueue).toHaveBeenCalledWith("follow-up", draft, undefined);
       expect(composerDraft.completeSubmission).not.toHaveBeenCalled();
       if (queuedItemId) {
         expect(onMessageAdmitted).toHaveBeenCalledOnce();
@@ -1372,16 +1278,12 @@ describe("TuiCommandFlow", () => {
         expect(onMessageAdmitted).not.toHaveBeenCalled();
       }
       if (enqueueFails) {
-        expect(queueFlow.cancelAdmission).toHaveBeenCalledWith(
-          expect.stringMatching(/^\d+-\d+$/u),
-        );
         expect(composerDraft.restoreSubmission).toHaveBeenCalledWith(draft);
         expect(append).toHaveBeenCalledWith(
           "Couldn't add this message to the Queue: queue unavailable. Retry after the current response finishes. Your draft is preserved.",
           "warning",
         );
       } else {
-        expect(queueFlow.cancelAdmission).not.toHaveBeenCalled();
         expect(composerDraft.restoreSubmission).not.toHaveBeenCalled();
       }
     },
@@ -1390,7 +1292,6 @@ describe("TuiCommandFlow", () => {
   it("moves a direct optimistic message into Queue projection on queue-required fallback", async () => {
     const projectOptimisticUserMessage = vi.fn();
     const removeOptimisticUserMessage = vi.fn();
-    const beginAdmission = vi.fn();
     const enqueue = vi.fn(async () => undefined);
     const draft = { attachments: [] };
     const flow = new TuiCommandFlow({
@@ -1416,8 +1317,6 @@ describe("TuiCommandFlow", () => {
       } as never,
       sessionFlow: {} as never,
       queueFlow: {
-        beginAdmission,
-        cancelAdmission: vi.fn(),
         enqueue,
       } as never,
       composerDraft: {
@@ -1454,16 +1353,13 @@ describe("TuiCommandFlow", () => {
     await expect(flow.submit("follow-up", seed)).resolves.toBe("consumed");
 
     expect(projectOptimisticUserMessage).toHaveBeenCalledOnce();
-    expect(
-      removeOptimisticUserMessage.mock.invocationCallOrder[0],
-    ).toBeLessThan(
-      beginAdmission.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+    expect(removeOptimisticUserMessage).toHaveBeenCalledWith(
+      expect.stringMatching(/^\d+-\d+$/u),
     );
     expect(enqueue).toHaveBeenCalledWith(
       "follow-up",
       draft,
       expect.objectContaining({ content: "follow-up" }),
-      expect.stringMatching(/^\d+-\d+$/u),
     );
   });
 

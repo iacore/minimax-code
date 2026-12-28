@@ -20,7 +20,6 @@ import { TuiInteractionAccess } from './adapters/interaction-access.js';
 import { TuiDelegationAccess } from './adapters/delegation-access.js';
 import { TuiConversationAccess } from './adapters/conversation-access.js';
 import { TuiPluginAccess } from './adapters/plugin-access.js';
-import { TuiGoalAccess } from './adapters/goal-access.js';
 import type { TuiMessage, TuiStreamEvent } from './stream-events.js';
 import type {
   CreateTuiSessionInput,
@@ -162,7 +161,6 @@ export class TuiRuntimeAdapter implements TuiRuntime {
   private readonly delegationAccess: TuiDelegationAccess;
   private readonly conversationAccess: TuiConversationAccess;
   private readonly pluginAccess: TuiPluginAccess;
-  private readonly goalAccess: TuiGoalAccess;
   private readonly tokenPlanAccountStatusGetter:
     | ((options?: {
         readonly forceRefresh?: boolean;
@@ -201,7 +199,6 @@ export class TuiRuntimeAdapter implements TuiRuntime {
         ? { observability: options.observability }
         : {}),
     });
-    this.goalAccess = new TuiGoalAccess(this.context);
     this.workspaceAccess = new TuiWorkspaceAccess(this.context);
     this.sessionAccess = new TuiSessionAccess(
       cliService,
@@ -429,21 +426,6 @@ export class TuiRuntimeAdapter implements TuiRuntime {
   }
   private isBunnyDefault(): boolean {
     return this.defaultAgentName === BUNNY_TUI_AGENT_NAME;
-  }
-  isGoalEnabled(): boolean {
-    return this.goalAccess.isEnabled();
-  }
-  getGoal(sessionId: string) {
-    return this.goalAccess.get(sessionId);
-  }
-  createGoal(input: Parameters<TuiGoalAccess["create"]>[0]) {
-    return this.goalAccess.create(input);
-  }
-  patchGoal(sessionId: string, patch: Parameters<TuiGoalAccess["patch"]>[1]) {
-    return this.goalAccess.patch(sessionId, patch);
-  }
-  clearGoal(sessionId: string): Promise<boolean> {
-    return this.goalAccess.clear(sessionId);
   }
   getWorkspaceGitMetadata(
     workspaceDir: string,

@@ -329,16 +329,11 @@ describe("TUI quiescence", () => {
     expect(isTuiQuiescent({ ...base, interrupted: true })).toBe(false);
   });
 
-  it("is fully done only when quiescent with no active Goal or background work", () => {
+  it("is fully done only when quiescent with no background work", () => {
     const base = { queuedCount: 0, hasActiveRun: false };
     expect(isTuiFullyDone(base)).toBe(true);
     expect(shouldNotifyMcodeTurnComplete(base)).toBe(true);
-    expect(isTuiFullyDone({ ...base, activeGoal: true })).toBe(false);
-    expect(shouldNotifyMcodeTurnComplete({ ...base, activeGoal: true })).toBe(false);
     expect(isTuiFullyDone({ ...base, activeBackgroundTasks: 1 })).toBe(false);
     expect(isTuiFullyDone({ ...base, activeAgents: 1 })).toBe(false);
-    // A quiescent pause between Goal continuations is quiescent but not done.
-    expect(isTuiQuiescent({ ...base, activeGoal: true })).toBe(true);
-    expect(isTuiFullyDone({ ...base, activeGoal: true })).toBe(false);
   });
 });

@@ -12,7 +12,7 @@ import {
 } from './keybindings.js';
 import { TUI_TIPS, selectTuiTipAt, type TuiTip } from './tips.js';
 
-export type TuiComposerMode = 'message' | 'goal' | 'working' | 'follow-up' | 'blocked';
+export type TuiComposerMode = 'message' | 'working' | 'follow-up' | 'blocked';
 
 export interface TuiComposerState {
   mode: TuiComposerMode;
@@ -247,12 +247,6 @@ function composerLabels(
       : ['Reply required · choose an action', 'Reply required'];
   }
   const submit = formatTuiKeybinding('tui.input.submit', keybindings);
-  if (state.mode === 'goal') {
-    if (attachment) {
-      return [`Goal · ${attachment} · ${submit} start`, `Goal · ${submit} start`, 'Goal'];
-    }
-    return [`Goal · ${submit} start · Esc cancel`, `Goal · ${submit} start`, 'Goal'];
-  }
   const inputIntent = state.inputIntent;
   // Run controls (steer, interrupt) live on the activity line; this row only explains the draft.
   if (state.mode === 'follow-up') {
@@ -398,7 +392,6 @@ export function resolveTuiComposerColor(state: TuiComposerState): string {
   if (state.hintTone === 'danger') return colors.error;
   if (state.hintTone === 'warning') return colors.warning;
   if (state.mode === 'blocked' && state.attention === 'permission') return colors.warning;
-  if (state.mode === 'goal') return colors.orbit;
   const inputIntent = state.inputIntent;
   if (inputIntent && inputIntent.kind !== 'empty') {
     return colors[COMPOSER_INPUT_INTENT_PRESENTATION[inputIntent.kind].color];

@@ -19,13 +19,6 @@ export const TUI_ACP_EXTENSION_VERSION = 1;
 const DELEGATION_TRANSCRIPT_DEFAULT_LIMIT = 50;
 const DELEGATION_TRANSCRIPT_MAX_LIMIT = 100;
 
-const TUI_ACP_GOAL_METHODS = [
-  'mcode/session/goal/get',
-  'mcode/session/goal/create',
-  'mcode/session/goal/patch',
-  'mcode/session/goal/clear',
-] as const;
-
 export const TUI_ACP_EXTENSION_METHODS = [
   'session/activate',
   'mcode/session/activate',
@@ -36,7 +29,6 @@ export const TUI_ACP_EXTENSION_METHODS = [
   'mcode/session/queue/update',
   'mcode/session/queue/delete',
   'mcode/session/queue/steer',
-  ...TUI_ACP_GOAL_METHODS,
   'mcode/session/delegation/get',
   'mcode/session/delegation/stop',
   'mcode/session/delegation/message',
@@ -46,26 +38,16 @@ export const TUI_ACP_EXTENSION_METHODS = [
 export const TUI_ACP_EXTENSION_NOTIFICATIONS = [
   'mcode/session/current_session_update',
   'mcode/session/queue_update',
-  'mcode/session/goal_update',
   'mcode/session/delegation_update',
 ] as const;
 
-export function tuiAcpExtensionCapabilities(runtime: Pick<TuiAcpRuntime, 'isGoalEnabled'>): {
+export function tuiAcpExtensionCapabilities(): {
   readonly methods: readonly string[];
   readonly notifications: readonly string[];
 } {
-  const goalEnabled = runtime.isGoalEnabled();
   return {
-    methods: goalEnabled
-      ? TUI_ACP_EXTENSION_METHODS
-      : TUI_ACP_EXTENSION_METHODS.filter(
-          (method) => !TUI_ACP_GOAL_METHODS.some((goalMethod) => goalMethod === method),
-        ),
-    notifications: goalEnabled
-      ? TUI_ACP_EXTENSION_NOTIFICATIONS
-      : TUI_ACP_EXTENSION_NOTIFICATIONS.filter(
-          (notification) => notification !== 'mcode/session/goal_update',
-        ),
+    methods: TUI_ACP_EXTENSION_METHODS,
+    notifications: TUI_ACP_EXTENSION_NOTIFICATIONS,
   };
 }
 
@@ -103,14 +85,6 @@ export function registerTuiAcpExtensions(options: RegisterTuiAcpExtensionsOption
     resolve(sessionId);
     await options.ensureRuntimeSession?.(sessionId);
     return resolve(sessionId);
-  };
-  const requireGoalEnabled = () => {
-    if (!options.runtime.isGoalEnabled()) {
-      throw acp.RequestError.invalidParams(
-        undefined,
-        'Goal extensions are disabled by the Runtime feature configuration.',
-      );
-    }
   };
   const activateSession = async (sessionId: string, client: acp.AgentContext) => {
     resolve(sessionId);
@@ -220,44 +194,6 @@ export function registerTuiAcpExtensions(options: RegisterTuiAcpExtensionsOption
   options.app.onRequest('mcode/session/queue/steer', parseQueueItemRequest, async ({ params }) => {
     await resolveForWrite(params.sessionId);
     return options.runtime.steerQueuedMessage(params.sessionId, params.itemId);
-  });
-
-  options.app.onRequest('mcode/session/goal/get', parseSessionRequest, async ({ params }) => {
-    requireGoalEnabled();
-    resolve(params.sessionId);
-    if (isPending(params.sessionId)) return { goal: null };
-    return { goal: (await options.runtime.getGoal(params.sessionId)) ?? null };
-  });
-
-  options.app.onRequest('mcode/session/goal/create', parseGoalCreateRequest, async ({ params }) => {
-    requireGoalEnabled();
-    await resolveForWrite(params.sessionId);
-    return {
-      goal: await options.runtime.createGoal({
-        sessionId: params.sessionId,
-        objective: params.objective,
-        ...(params.tokenBudget !== undefined ? { tokenBudget: params.tokenBudget } : {}),
-      }),
-    };
-  });
-
-  options.app.onRequest('mcode/session/goal/patch', parseGoalPatchRequest, async ({ params }) => {
-    requireGoalEnabled();
-    await resolveForWrite(params.sessionId);
-    return {
-      goal: await options.runtime.patchGoal(params.sessionId, {
-        ...(params.status !== undefined ? { status: params.status } : {}),
-        ...(params.objective !== undefined ? { objective: params.objective } : {}),
-        ...(params.tokenBudget !== undefined ? { tokenBudget: params.tokenBudget } : {}),
-      }),
-    };
-  });
-
-  options.app.onRequest('mcode/session/goal/clear', parseSessionRequest, async ({ params }) => {
-    requireGoalEnabled();
-    resolve(params.sessionId);
-    if (isPending(params.sessionId)) return { cleared: false };
-    return { cleared: await options.runtime.clearGoal(params.sessionId) };
   });
 
   /** A delegated agent is addressed through an attached Session of the same delegation tree. */
@@ -549,58 +485,6 @@ function parseQueueTextRequest(value: unknown): {
     ...parseQueueItemRequest(value),
     text: requireMessageText(requireRecord(value).text, 'text'),
   };
-}
-
-function parseGoalCreateRequest(value: unknown): {
-  sessionId: string;
-  objective: string;
-  tokenBudget?: number | null;
-} {
-  const record = requireRecord(value);
-  return {
-    sessionId: requireText(record.sessionId, 'sessionId'),
-    objective: requireText(record.objective, 'objective'),
-    ...(record.tokenBudget === undefined
-      ? {}
-      : { tokenBudget: optionalBudget(record.tokenBudget, 'tokenBudget') }),
-  };
-}
-
-const GOAL_STATUSES = ['active', 'paused', 'blocked', 'complete', 'budget_limited'] as const;
-type GoalStatus = (typeof GOAL_STATUSES)[number];
-
-function parseGoalPatchRequest(value: unknown): {
-  sessionId: string;
-  status?: GoalStatus;
-  objective?: string;
-  tokenBudget?: number | null;
-} {
-  const record = requireRecord(value);
-  const status = record.status;
-  if (status !== undefined && !GOAL_STATUSES.some((candidate) => candidate === status)) {
-    throw acp.RequestError.invalidParams(undefined, 'status is not a supported Goal status.');
-  }
-  const patch = {
-    ...(status === undefined ? {} : { status: status as GoalStatus }),
-    ...(record.objective === undefined
-      ? {}
-      : { objective: requireText(record.objective, 'objective') }),
-    ...(record.tokenBudget === undefined
-      ? {}
-      : { tokenBudget: optionalBudget(record.tokenBudget, 'tokenBudget') }),
-  };
-  if (Object.keys(patch).length === 0) {
-    throw acp.RequestError.invalidParams(undefined, 'Goal patch must change at least one field.');
-  }
-  return { sessionId: requireText(record.sessionId, 'sessionId'), ...patch };
-}
-
-function optionalBudget(value: unknown, label: string): number | null {
-  if (value === null) return null;
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
-    throw acp.RequestError.invalidParams(undefined, `${label} must be null or a positive number.`);
-  }
-  return value;
 }
 
 function requireText(value: unknown, label: string): string {

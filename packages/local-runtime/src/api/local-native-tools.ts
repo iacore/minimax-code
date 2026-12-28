@@ -400,10 +400,8 @@ export async function buildLocalTurnToolSources(
             ),
         );
   const mcpEntries = selectedBuiltinMcpEntries;
-  const threadGoalTools = (await input.threadGoal.runtimeToolsFor(
-    false,
-    input.sessionId,
-  )) as RuntimeTool[];
+  // Goal is retired; no model-facing Goal tools are exposed.
+  const threadGoalTools: RuntimeTool[] = [];
   return {
     nativeTools: gatedNativeTools as RuntimeTool[],
     mcpEntries,

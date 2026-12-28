@@ -5,7 +5,6 @@ import type {
   GlobalMcpAuthAttemptOutcome,
   GlobalMcpAuthState,
   GlobalMcpAuthTarget,
-  GlobalThreadGoal,
 } from '@mavis/shared/global-events';
 import type {
   SessionLLMRetryReason,
@@ -154,18 +153,6 @@ export type TuiLlmRetryEvent = TuiRuntimeEventBase & {
   };
 };
 
-export type TuiThreadGoalEvent =
-  | (TuiRuntimeEventBase & {
-      type: 'thread_goal.updated';
-      sessionId: string;
-      goal: GlobalThreadGoal;
-    })
-  | (TuiRuntimeEventBase & {
-      type: 'thread_goal.cleared';
-      sessionId: string;
-      goalId: string;
-    });
-
 /** A validated next-message suggestion for one settled Turn of `sessionId`. */
 export type TuiPromptSuggestionEvent = TuiRuntimeEventBase & {
   type: 'turn.prompt_suggestion.generated';
@@ -209,7 +196,6 @@ export type TuiRuntimeEvent =
   | TuiContentLifecycleEvent
   | TuiRotationEvent
   | TuiLlmRetryEvent
-  | TuiThreadGoalEvent
   | TuiPromptSuggestionEvent
   | TuiMcpAuthEvent
   | TuiUnknownRuntimeEvent;

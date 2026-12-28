@@ -3,7 +3,6 @@ import type {
   TuiConfigurationPort,
   TuiConversationPort,
   TuiDelegationPort,
-  TuiGoalPort,
   TuiInteractionPort,
   TuiInspectionPort,
   TuiQueuePort,
@@ -23,7 +22,6 @@ export type TuiAcpRuntime = TuiSessionPort &
   TuiInteractionPort &
   TuiRuntimeEventPort &
   TuiQueuePort &
-  TuiGoalPort &
   TuiDelegationPort &
   TuiSessionActivityPort &
   TuiSessionForkPort &

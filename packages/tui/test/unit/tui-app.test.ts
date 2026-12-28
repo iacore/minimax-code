@@ -241,7 +241,6 @@ function renderTerminalViewport(
 
 function createRuntime(): TuiRuntime {
   const abortSession = vi.fn(async () => true);
-  let currentGoal: Awaited<ReturnType<TuiRuntime["getGoal"]>>;
   let createdSession:
     | {
         sessionId: string;
@@ -310,39 +309,6 @@ function createRuntime(): TuiRuntime {
       turnId: "turn-edit-1",
       userMessageId: "msg-user-v1-edited",
     })),
-    isGoalEnabled: vi.fn(() => true),
-    getGoal: vi.fn(async () => currentGoal),
-    createGoal: vi.fn(async ({ sessionId, objective, attachments }) => {
-      currentGoal = {
-        goalId: "goal-1",
-        sessionId,
-        objective,
-        status: "active",
-        createdAt: 10,
-        updatedAt: 10,
-        tokensUsed: 0,
-        turnsUsed: 0,
-        timeUsedSeconds: 0,
-        tokenBudget: null,
-        statusReason: null,
-        hasKickoffAttachments: Boolean(attachments?.length),
-      };
-      return currentGoal;
-    }),
-    patchGoal: vi.fn(async (_sessionId, patch) => {
-      if (!currentGoal) throw new Error("Goal not found");
-      currentGoal = {
-        ...currentGoal,
-        ...patch,
-        updatedAt: currentGoal.updatedAt + 1,
-      };
-      return currentGoal;
-    }),
-    clearGoal: vi.fn(async () => {
-      const existed = Boolean(currentGoal);
-      currentGoal = undefined;
-      return existed;
-    }),
     getInstructionSources: vi.fn(async () => []),
     getRuntimeDiagnostics: vi.fn(async () => ({
       status: "ok",
@@ -1308,40 +1274,6 @@ describe("createTuiApp", () => {
       Reflect.deleteProperty(process.stdout, "isTTY");
       vi.unstubAllEnvs();
     }
-  });
-
-  it("runs /goal through Runtime ownership and renders the active Goal above the Composer", async () => {
-    const runtime = createRuntime();
-    const app = createTuiApp({
-      runtime,
-      terminal: new FakeTerminal(),
-      version: "0.1.0",
-      workspaceDir: "/workspace",
-    });
-
-    app.start();
-    await app.ready;
-
-    await app.submit("/goal Ship TUI Goal support");
-
-    expect(runtime.createSession).toHaveBeenCalledOnce();
-    expect(runtime.createGoal).toHaveBeenCalledWith({
-      sessionId: "session-1",
-      objective: "Ship TUI Goal support",
-    });
-    expect(runtime.sendMessage).not.toHaveBeenCalled();
-    expect(app.surfaceHost.render(100).join("\n")).toContain("Goal · Active");
-    expect(app.surfaceHost.render(100).join("\n")).toContain(
-      "Ship TUI Goal support",
-    );
-
-    await app.submit("/goal pause");
-    expect(runtime.patchGoal).toHaveBeenCalledWith("session-1", {
-      status: "paused",
-    });
-    expect(app.surfaceHost.render(100).join("\n")).toContain("Goal · Paused");
-
-    await app.stop();
   });
 
   it("wires complete chat and autocomplete business events into the TUI surface", async () => {
@@ -2978,78 +2910,6 @@ describe("createTuiApp", () => {
             ? "Existing session: Done"
             : "Existing session: Response stopped with an error",
         );
-    } finally {
-      await app.stop();
-    }
-  });
-
-  it("stays silent on session.finish while a Goal is active and notifies Done once no Goal is active", async () => {
-    const terminal = new FakeTerminal();
-    const runtime = createRuntime();
-    const activeGoal = {
-      goalId: "goal-1",
-      sessionId: "session-1",
-      objective: "Finish the work",
-      status: "active" as const,
-      createdAt: 1,
-      updatedAt: 1,
-      tokensUsed: 0,
-      turnsUsed: 1,
-      timeUsedSeconds: 0,
-      tokenBudget: null,
-      statusReason: null,
-      hasKickoffAttachments: false,
-    };
-    let goal: typeof activeGoal | undefined = activeGoal;
-    vi.mocked(runtime.getGoal).mockImplementation(async () => goal);
-    let releaseSecond: (() => void) | undefined;
-    vi.mocked(runtime.watchEvents).mockImplementation(async function* (signal) {
-      yield runtimeEvent({
-        type: "session.finish",
-        timestamp: Date.now(),
-        source: "runtime",
-        payload: { sessionId: "session-1", turnId: "turn-1" },
-      });
-      await new Promise<void>((resolve) => {
-        releaseSecond = resolve;
-        signal.addEventListener("abort", () => resolve(), { once: true });
-      });
-      if (signal.aborted) return;
-      yield runtimeEvent({
-        type: "session.finish",
-        timestamp: Date.now(),
-        source: "runtime",
-        payload: { sessionId: "session-1", turnId: "turn-2" },
-      });
-      await new Promise<void>((resolve) =>
-        signal.addEventListener("abort", () => resolve(), { once: true }),
-      );
-    });
-    const app = createTuiApp({
-      runtime,
-      terminal,
-      version: "0.1.0",
-      workspaceDir: "/workspace",
-      terminalCapabilities: TERMINAL_CAPABILITIES,
-      notifications: { when: "always", method: "osc9" },
-    });
-    try {
-      await app.ready;
-      await app.openSession("session-1");
-      app.start();
-      await vi.waitFor(() => expect(releaseSecond).toBeTypeOf("function"));
-      // Give the notification path time to settle; an active Goal means not done.
-      await new Promise((resolve) => setTimeout(resolve, 25));
-      expect(terminal.writes.filter((value) => value.startsWith("\u001b]9;"))).toEqual([]);
-
-      goal = undefined;
-      releaseSecond?.();
-      await vi.waitFor(() =>
-        expect(terminal.writes.filter((value) => value.startsWith("\u001b]9;"))).toHaveLength(1),
-      );
-      expect(terminal.writes.find((value) => value.startsWith("\u001b]9;"))).toContain(
-        "Existing session: Done",
-      );
     } finally {
       await app.stop();
     }

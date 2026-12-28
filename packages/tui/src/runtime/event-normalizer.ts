@@ -7,9 +7,6 @@ import type {
   GlobalMcpAuthAttemptOutcome,
   GlobalMcpAuthState,
   GlobalMcpAuthTarget,
-  GlobalThreadGoal,
-  GlobalThreadGoalStatusReason,
-  GlobalThreadGoalWaitReason,
 } from '@mavis/shared/global-events';
 
 export interface RawTuiRuntimeEvent {
@@ -61,22 +58,6 @@ export function normalizeTuiRuntimeEvent(event: RawTuiRuntimeEvent): TuiRuntimeE
       reason: readString(payload, ['reason']),
       admissionReason: readString(payload, ['admissionReason', 'admission_reason']),
     });
-  }
-  if (event.type === 'thread_goal.updated') {
-    const goal = readThreadGoal(payload.goal);
-    if (goal) {
-      return {
-        timestampMs: event.timestamp,
-        source: event.source,
-        type: event.type,
-        sessionId: goal.sessionId,
-        goal,
-      };
-    }
-  }
-  if (event.type === 'thread_goal.cleared') {
-    const goalId = readString(payload, ['goalId', 'goal_id']);
-    if (sessionId && goalId) return { ...base, type: event.type, sessionId, goalId };
   }
   if (event.type === 'session.llm_retry') {
     const retry = parseSessionLLMRetryEventPayload(payload);
@@ -358,153 +339,6 @@ function readMcpAuthTarget(value: unknown): GlobalMcpAuthTarget | undefined {
 
 function readSessionVisibility(value: unknown): 'visible' | 'hidden' | undefined {
   return value === 'visible' || value === 'hidden' ? value : undefined;
-}
-
-function readThreadGoal(value: unknown): GlobalThreadGoal | undefined {
-  if (!isRecord(value)) return undefined;
-  const status = readThreadGoalStatus(value.status);
-  if (
-    typeof value.goalId !== 'string' ||
-    typeof value.sessionId !== 'string' ||
-    typeof value.objective !== 'string' ||
-    status === undefined ||
-    !isFiniteNumber(value.createdAt) ||
-    !isFiniteNumber(value.updatedAt) ||
-    !isFiniteNumber(value.tokensUsed) ||
-    !isFiniteNumber(value.timeUsedSeconds) ||
-    !(value.tokenBudget === null || isFiniteNumber(value.tokenBudget)) ||
-    typeof value.hasKickoffAttachments !== 'boolean'
-  ) {
-    return undefined;
-  }
-  const lastVerification = readThreadGoalLastVerification(value.lastVerification);
-  const executionWait = readThreadGoalExecutionWait(value.executionWait ?? value.execution_wait);
-  return {
-    goalId: value.goalId,
-    sessionId: value.sessionId,
-    objective: value.objective,
-    status,
-    createdAt: value.createdAt,
-    updatedAt: value.updatedAt,
-    tokensUsed: value.tokensUsed,
-    turnsUsed: isFiniteNumber(value.turnsUsed) ? value.turnsUsed : 0,
-    timeUsedSeconds: value.timeUsedSeconds,
-    tokenBudget: value.tokenBudget,
-    statusReason: readThreadGoalStatusReason(value.statusReason),
-    ...(executionWait !== undefined ? { executionWait } : {}),
-    ...(lastVerification !== undefined ? { lastVerification } : {}),
-    hasKickoffAttachments: value.hasKickoffAttachments,
-  };
-}
-
-const THREAD_GOAL_WAIT_REASONS: ReadonlySet<GlobalThreadGoalWaitReason> = new Set([
-  'questionnaire',
-  'permission',
-  'plan',
-  'required_background',
-  'automation_owner_conflict',
-  'dependency_unavailable',
-  'verification',
-  'unknown',
-]);
-
-function readThreadGoalExecutionWait(
-  value: unknown,
-): GlobalThreadGoal['executionWait'] | undefined {
-  if (value === null || value === undefined) return undefined;
-  if (!isRecord(value)) return undefined;
-  const reason = readString(value, ['reason', 'waitReason', 'wait_reason']);
-  const sinceMs = readNumber(value, ['sinceMs', 'since_ms', 'waitSince', 'wait_since']);
-  if (
-    !reason ||
-    !THREAD_GOAL_WAIT_REASONS.has(reason as GlobalThreadGoalWaitReason) ||
-    typeof sinceMs !== 'number' ||
-    !Number.isSafeInteger(sinceMs) ||
-    sinceMs < 0
-  ) {
-    return undefined;
-  }
-  return { reason: reason as GlobalThreadGoalWaitReason, sinceMs };
-}
-
-function readThreadGoalStatus(value: unknown): GlobalThreadGoal['status'] | undefined {
-  if (typeof value !== 'string') return undefined;
-  if (
-    value === 'active' ||
-    value === 'paused' ||
-    value === 'blocked' ||
-    value === 'complete' ||
-    value === 'budget_limited' ||
-    value === 'usage_limited'
-  ) {
-    return value;
-  }
-  return 'paused';
-}
-
-const THREAD_GOAL_STATUS_REASONS: ReadonlySet<GlobalThreadGoalStatusReason> = new Set([
-  'complete(worker_proposal)',
-  'complete(verifier_met)',
-  'complete(user_requested)',
-  'paused(user_requested)',
-  'paused(retracted)',
-  'paused(infra_retryable)',
-  'paused(accounting_unavailable)',
-  'paused(verifier_unavailable)',
-  'paused(route_unavailable)',
-  'paused(verifier_timeout)',
-  'paused(verifier_protocol)',
-  'paused(verifier_runtime)',
-  'paused(verifier_budget)',
-  'paused(verifier_capability)',
-  'paused(verifier_aborted)',
-  'paused(no_progress)',
-  'paused(no_progress_after_completion_claim)',
-  'blocked(worker_reported)',
-  'blocked(safety_policy)',
-  'blocked(verifier_impossible)',
-  'budget_limited(token)',
-  'budget_limited(main_turn)',
-  'budget_limited(active_time)',
-  'usage_limited(provider_quota)',
-  'usage_limited(rate_limit)',
-]);
-
-function readThreadGoalStatusReason(value: unknown): GlobalThreadGoalStatusReason | null {
-  return typeof value === 'string' &&
-    THREAD_GOAL_STATUS_REASONS.has(value as GlobalThreadGoalStatusReason)
-    ? (value as GlobalThreadGoalStatusReason)
-    : null;
-}
-
-function readThreadGoalLastVerification(
-  value: unknown,
-): GlobalThreadGoal['lastVerification'] | undefined {
-  if (
-    !isRecord(value) ||
-    !(value.backend === 'evaluator' || value.backend === 'subagent') ||
-    !(
-      value.verdict === 'met' ||
-      value.verdict === 'not_met' ||
-      value.verdict === 'impossible' ||
-      value.verdict === 'inconclusive'
-    ) ||
-    typeof value.reason !== 'string' ||
-    !Array.isArray(value.missing) ||
-    !value.missing.every((item) => typeof item === 'string') ||
-    !isFiniteNumber(value.notMetStreak) ||
-    !isFiniteNumber(value.at)
-  ) {
-    return undefined;
-  }
-  return {
-    backend: value.backend,
-    verdict: value.verdict,
-    reason: value.reason,
-    missing: value.missing,
-    notMetStreak: value.notMetStreak,
-    at: value.at,
-  };
 }
 
 function isFiniteNumber(value: unknown): value is number {

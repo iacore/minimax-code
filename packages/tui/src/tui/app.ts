@@ -59,10 +59,9 @@ import { createTuiUpdateAdmission } from './controller/product/update-admission.
 import { resolveTuiProductFeatures } from './product-features.js';
 import { createTuiTranscriptExporter } from '../host/transcript-export.js';
 import type { CreateTuiAppOptions, TuiApp, TuiStopOptions } from '../types/tui-app.js';
-import { createTuiGoalComposition } from './goal-composition.js';
+import { createTuiComposerComposition } from './composer-composition.js';
 import { readTuiClipboardPaste } from '../host/clipboard-paste.js';
 import { readTuiClipboardText } from '../host/clipboard-text.js';
-import type { TuiGoalFlow } from './controller/product/goal-flow.js';
 import { createTuiSessionLifecycleBridge } from './controller/session-lifecycle-bridge.js';
 import { parseTuiStatusLineItems as parseStatusItems } from './shell/status-line-items.js';
 import { showTuiStatusLineSetup } from './controller/product/status-line-setup.js';
@@ -121,7 +120,6 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
   let commandFlow: TuiCommandFlow;
   let codexHandoffFlow: TuiCodexHandoffFlow | undefined;
   let abortLiveTurn: () => Promise<boolean>;
-  let goalFlow: TuiGoalFlow | undefined;
   let followChatBottom = (): void => undefined;
   let started = false;
   let stopped = false;
@@ -133,7 +131,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     editor,
     requestRender: () => (started && !stopped ? tui.requestRender() : undefined),
   });
-  const { welcome, updateNotice, status, activity, composer, interaction, compact, goal, tasks } =
+  const { welcome, updateNotice, status, activity, composer, interaction, compact, tasks } =
     widgets;
   tasks.setInflightPtcSource(() => transcript.inflightPtcCount());
   const appendLocalCell = createLocalTranscriptAppender({
@@ -206,7 +204,6 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     if (stateStore.snapshot().activeSessionId !== sessionId) {
       stateStore.dispatch({ type: 'session/activate', sessionId });
       sessionMutationFlow?.reconcileSession();
-      void goalFlow?.refresh(sessionId);
     }
     updateChrome(snapshot);
     activeRunFlow?.schedule(snapshot);
@@ -295,25 +292,22 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
           : {}),
         readFallbackText: options.readClipboardText ?? readTuiClipboardText,
       }));
-  const goalComposition = createTuiGoalComposition({
+  const composerComposition = createTuiComposerComposition({
     editAttachmentPlaceholders: () => sessionMutationFlow.retainedEditAttachments(),
     editAttachmentCount: () => sessionMutationFlow.editAttachmentCount(),
     readClipboardPaste,
     app: options,
     controller,
-    banner: goal,
     editor,
-    surfaceHost,
     append: appendLocalCell,
     scheduleDraft: () => draftLifecycle?.schedule(),
     chrome: () => chromeFlow,
     isStopped: () => stopped,
-    hasLiveRun,
     updateChrome: () => updateChrome(controller.snapshot()),
     onEditorChanged: () => activeRunFlow?.onEditorChanged(),
     requestRender: () => (started && !stopped ? tui.requestRender() : undefined),
   });
-  const composerDraft = goalComposition.composerDraft;
+  const composerDraft = composerComposition.composerDraft;
   terminal.setKittyClipboardPasteHandler?.((event) => {
     void (async () => {
       const imageTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].filter((mime) =>
@@ -351,7 +345,6 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
   shouldResumeDraftAfterLogin = () =>
     options.resumeDraftAfterLogin === true &&
     (editor.getExpandedText().length > 0 || composerDraft.snapshot().attachments.length > 0);
-  goalFlow = goalComposition.goalFlow;
   const runtimeStateCoordinator = new TuiRuntimeStateCoordinator({
     runtime: options.runtime,
     stateStore,
@@ -772,7 +765,6 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
       refresh: (force?: boolean) => activeRunFlow.refresh(force),
       currentSnapshot: () => activeRunFlow.currentSnapshot(),
     },
-    goalFlow,
     runProjection,
     append: appendLocalCell,
     onChanged: () => {
@@ -851,7 +843,6 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     feedbackFlow,
     sessionMutationFlow,
     updateFlow,
-    goalFlow,
     planModeFlow,
     permissionModeFlow,
     ...(options.runtime.getPromptSuggestionEnabled && options.runtime.setPromptSuggestionEnabled
@@ -950,7 +941,6 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     },
     onRetryAvailabilityChanged: (sessionId, retryable) =>
       commandFlow.setSessionRetryable(sessionId, retryable),
-    goalFlow,
     keepAutomationOutcomeOnHistoryDegrade: defaultAgentName === BUNNY_TUI_AGENT_NAME,
     mcpAuth: featureFlow,
     pendingCompact: featureFlow,
@@ -1158,7 +1148,6 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
       permissionModeFlow.refresh().catch(() => undefined),
       planModeFlow.refreshCapabilities().catch(() => undefined),
     ]);
-    await goalFlow?.refresh();
   });
   const { openSession, continueLatestSession } = createTuiApplicationSessionActions({
     ready,
@@ -1191,7 +1180,7 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
     activity.dispose();
       renderer.prepareTranscriptExit();
     draftStopPromise ??= draftLifecycle?.stop() ?? Promise.resolve();
-    disposeComponents(surfaceHost, editor, transcriptView, status, goal);
+    disposeComponents(surfaceHost, editor, transcriptView, status);
     if (stopOptions.abortActiveTurn !== false) {
       const snapshot = controller.snapshot();
       if (snapshot.activeTurnId) void controller.abort().catch(() => undefined);
@@ -1268,7 +1257,6 @@ export function createTuiApp(options: CreateTuiAppOptions): TuiApp {
         .refreshSelectedModel(controller.snapshot().session?.sessionId)
         .catch(() => undefined);
       void activeRunFlow.refresh().catch(() => undefined);
-      void goalFlow?.refresh().catch(() => undefined);
       checkTuiApplicationUpdate(options, updateNotice, () => stopped, tui);
       void ready.then(() => featureFlow.noticeMcpAuthAttention()).catch(() => undefined);
       noticeConfigIssues();

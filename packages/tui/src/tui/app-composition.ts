@@ -47,7 +47,6 @@ import {
   createTuiWorkspaceRoots,
   type TuiWorkspaceRoots,
 } from './features/composer/workspace-roots.js';
-import { TuiGoalBanner } from './features/goal/banner.js';
 import {
   extractTuiVersionChangelogEntries,
   readPackagedTuiChangelog,
@@ -384,7 +383,6 @@ export function createTuiApplicationWidgets(options: {
   );
   const interaction = new TuiInlinePanelHost();
   const compact = new TuiCompactPanel();
-  const goal = new TuiGoalBanner({ requestRender: options.requestRender });
   const tasks = new TuiTaskPanel(options.app.keybindings);
   return {
     welcome,
@@ -394,7 +392,6 @@ export function createTuiApplicationWidgets(options: {
     composer,
     interaction,
     compact,
-    goal,
     tasks,
   };
 }
@@ -437,7 +434,7 @@ export function createTuiApplicationSurface(options: {
   readonly switchMode: (mode: TuiMode) => boolean;
   readonly chatMode: TuiMode;
 }) {
-  const { welcome, updateNotice, status, activity, composer, interaction, compact, goal, tasks } =
+  const { welcome, updateNotice, status, activity, composer, interaction, compact, tasks } =
     options.widgets;
   const layout = new TuiChatLayout(
     options.terminal,
@@ -455,7 +452,6 @@ export function createTuiApplicationSurface(options: {
       notice: updateNotice,
       transcript: options.transcriptView,
       interaction,
-      goal,
       activity,
       compact,
       tasks,
@@ -490,7 +486,6 @@ export function createTuiApplicationSurface(options: {
     options.requestInteractionRender,
     (active) => {
       activity.setAnimationPaused(active);
-      goal.setAnimationPaused(active);
     },
     () => layout.followBottom(),
     () => layout.forceFollowBottom(),

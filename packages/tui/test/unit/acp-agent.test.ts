@@ -89,7 +89,6 @@ function createRuntime(
     sessionUsage?: TuiSessionUsage;
     skills?: TuiSkillList;
     mcpServers?: readonly TuiMcpServer[];
-    goalEnabled?: boolean;
   } = {},
 ) {
   const queuedRuntimeEvents: TuiRuntimeEvent[] = [];
@@ -162,32 +161,6 @@ function createRuntime(
   const updateQueuedMessageContent = vi.fn(async () => undefined);
   const deleteQueuedMessage = vi.fn(async () => undefined);
   const steerQueuedMessage = vi.fn(async () => ({ queueItemId: 'queue-1', turnId: 'turn-2' }));
-  const getGoal = vi.fn(async () => undefined);
-  const createGoal = vi.fn(async ({ sessionId, objective, tokenBudget }) => ({
-    goalId: 'goal-1',
-    sessionId,
-    objective,
-    status: 'active' as const,
-    createdAt: 1,
-    updatedAt: 1,
-    tokensUsed: 0,
-    timeUsedSeconds: 0,
-    tokenBudget: tokenBudget ?? null,
-    hasKickoffAttachments: false,
-  }));
-  const patchGoal = vi.fn(async (sessionId, patch) => ({
-    goalId: 'goal-1',
-    sessionId,
-    objective: patch.objective ?? 'Ship ACP',
-    status: patch.status ?? ('active' as const),
-    createdAt: 1,
-    updatedAt: 2,
-    tokensUsed: 0,
-    timeUsedSeconds: 0,
-    tokenBudget: patch.tokenBudget ?? null,
-    hasKickoffAttachments: false,
-  }));
-  const clearGoal = vi.fn(async () => true);
   const getDelegationSnapshot = vi.fn(async (rootSessionId: string) => ({
     schemaVersion: 1 as const,
     rootSessionId,
@@ -241,11 +214,6 @@ function createRuntime(
     updateQueuedMessageContent,
     deleteQueuedMessage,
     steerQueuedMessage,
-    isGoalEnabled: vi.fn(() => options.goalEnabled ?? true),
-    getGoal,
-    createGoal,
-    patchGoal,
-    clearGoal,
     getDelegationSnapshot,
     stopDelegation,
     getActiveRun,
@@ -322,10 +290,6 @@ function createRuntime(
     updateQueuedMessageContent,
     deleteQueuedMessage,
     steerQueuedMessage,
-    getGoal,
-    createGoal,
-    patchGoal,
-    clearGoal,
     getDelegationSnapshot,
     stopDelegation,
     getActiveRun,
@@ -966,7 +930,7 @@ describe('MiniMax Code ACP agent', () => {
     });
 
     it('answers extension reads from a reserved Session without creating it', async () => {
-      const { runtime, createSession, listQueuedMessages, getGoal, getDelegationSnapshot } =
+      const { runtime, createSession, listQueuedMessages, enqueueMessage, getDelegationSnapshot } =
         createRuntime();
       const agent = createTuiAcpAgent({ runtime, version: '1.2.3' });
       const client = acp.client({ name: 'ide' });
@@ -987,11 +951,6 @@ describe('MiniMax Code ACP agent', () => {
           ),
         ).resolves.toEqual({ items: [] });
         await expect(
-          connection.request<{ goal: unknown }, { sessionId: string }>('mcode/session/goal/get', {
-            sessionId,
-          }),
-        ).resolves.toEqual({ goal: null });
-        await expect(
           connection.request<{ snapshot: unknown }, { sessionId: string }>(
             'mcode/session/delegation/get',
             { sessionId },
@@ -999,14 +958,14 @@ describe('MiniMax Code ACP agent', () => {
         ).resolves.toEqual({ snapshot: { schemaVersion: 1, rootSessionId: sessionId, members: [] } });
         expect(createSession).not.toHaveBeenCalled();
 
-        await connection.request<unknown, { sessionId: string; objective: string }>(
-          'mcode/session/goal/create',
-          { sessionId, objective: 'Ship it' },
+        await connection.request<unknown, { sessionId: string; text: string }>(
+          'mcode/session/queue/enqueue',
+          { sessionId, text: 'Ship it' },
         );
       });
 
       expect(listQueuedMessages).not.toHaveBeenCalled();
-      expect(getGoal).not.toHaveBeenCalled();
+      expect(enqueueMessage).toHaveBeenCalledWith('session-1', 'Ship it');
       expect(getDelegationSnapshot).not.toHaveBeenCalled();
       expect(createSession).toHaveBeenCalledOnce();
       expect(createSession).toHaveBeenCalledWith({ workspaceDir: '/workspace', sessionId: 'session-1' });
@@ -2567,13 +2526,11 @@ describe('MiniMax Code ACP agent', () => {
             methods: expect.arrayContaining([
               'session/activate',
               'mcode/session/steer',
-              'mcode/session/goal/create',
               'mcode/session/delegation/get',
             ]),
             notifications: [
               'mcode/session/current_session_update',
               'mcode/session/queue_update',
-              'mcode/session/goal_update',
               'mcode/session/delegation_update',
             ],
           },
@@ -7905,7 +7862,7 @@ describe('MiniMax Code ACP agent', () => {
     expect(deleteSession).toHaveBeenCalledWith('session-fork');
   });
 
-  it('exposes steer, queue, Goal, and delegation control through ACP extensions', async () => {
+  it('exposes steer, queue, and delegation control through ACP extensions', async () => {
     const {
       runtime,
       sendMessage,
@@ -7916,10 +7873,6 @@ describe('MiniMax Code ACP agent', () => {
       updateQueuedMessageContent,
       deleteQueuedMessage,
       steerQueuedMessage,
-      getGoal,
-      createGoal,
-      patchGoal,
-      clearGoal,
       getDelegationSnapshot,
       stopDelegation,
     } = createRuntime(
@@ -8028,39 +7981,6 @@ describe('MiniMax Code ACP agent', () => {
         }),
       ).resolves.toEqual({ queueItemId: 'queue-1', turnId: 'turn-2' });
       await expect(
-        connection.request<{ goal: unknown | null }, { sessionId: string }>(
-          'mcode/session/goal/get',
-          {
-            sessionId: session.sessionId,
-          },
-        ),
-      ).resolves.toEqual({ goal: null });
-      await expect(
-        connection.request<
-          { goal: { goalId: string; objective: string } },
-          { sessionId: string; objective: string; tokenBudget: number }
-        >('mcode/session/goal/create', {
-          sessionId: session.sessionId,
-          objective: 'Ship ACP',
-          tokenBudget: 8_000,
-        }),
-      ).resolves.toMatchObject({ goal: { goalId: 'goal-1', objective: 'Ship ACP' } });
-      await expect(
-        connection.request<{ goal: { status: string } }, { sessionId: string; status: string }>(
-          'mcode/session/goal/patch',
-          {
-            sessionId: session.sessionId,
-            status: 'paused',
-          },
-        ),
-      ).resolves.toMatchObject({ goal: { status: 'paused' } });
-      await expect(
-        connection.request<{ cleared: boolean }, { sessionId: string }>(
-          'mcode/session/goal/clear',
-          { sessionId: session.sessionId },
-        ),
-      ).resolves.toEqual({ cleared: true });
-      await expect(
         connection.request<{ snapshot: { rootSessionId: string } }, { sessionId: string }>(
           'mcode/session/delegation/get',
           { sessionId: session.sessionId },
@@ -8113,14 +8033,6 @@ describe('MiniMax Code ACP agent', () => {
     );
     expect(deleteQueuedMessage).toHaveBeenCalledWith('session-1', 'queue-1');
     expect(steerQueuedMessage).toHaveBeenCalledWith('session-1', 'queue-1');
-    expect(getGoal).toHaveBeenCalledWith('session-1');
-    expect(createGoal).toHaveBeenCalledWith({
-      sessionId: 'session-1',
-      objective: 'Ship ACP',
-      tokenBudget: 8_000,
-    });
-    expect(patchGoal).toHaveBeenCalledWith('session-1', { status: 'paused' });
-    expect(clearGoal).toHaveBeenCalledWith('session-1');
     expect(getDelegationSnapshot).toHaveBeenCalledWith('session-1');
     expect(stopDelegation).toHaveBeenCalledWith('session-1');
     expect(currentSessionUpdates).toEqual([
@@ -8527,88 +8439,6 @@ describe('MiniMax Code ACP agent', () => {
       await connection.notify(acp.methods.agent.session.cancel, { sessionId: session.sessionId });
       await expect(prompt).resolves.toMatchObject({ stopReason: 'cancelled' });
     });
-  });
-
-  it('omits and rejects Goal extensions when the Runtime feature gate is disabled', async () => {
-    const { runtime, emitRuntimeEvent, createGoal, getGoal, patchGoal, clearGoal } = createRuntime(
-      [],
-      { goalEnabled: false },
-    );
-    const agent = createTuiAcpAgent({ runtime, version: '1.2.3' });
-    const goalUpdates: unknown[] = [];
-    const client = acp.client({ name: 'test-client' }).onNotification(
-      'mcode/session/goal_update',
-      (value) => value as { sessionId: string; goal: unknown },
-      ({ params }) => goalUpdates.push(params),
-    );
-
-    await client.connectWith(agent, async (connection) => {
-      const initialized = await connection.request(acp.methods.agent.initialize, {
-        protocolVersion: acp.PROTOCOL_VERSION,
-        clientCapabilities: {
-          _meta: { 'minimax-code/extensions': { version: 1, notifications: true } },
-        },
-      });
-      const extensions = initialized._meta?.['minimax-code/extensions'] as {
-        methods: string[];
-        notifications: string[];
-      };
-      expect(extensions.methods).not.toEqual(
-        expect.arrayContaining([
-          'mcode/session/goal/get',
-          'mcode/session/goal/create',
-          'mcode/session/goal/patch',
-          'mcode/session/goal/clear',
-        ]),
-      );
-      expect(extensions.notifications).not.toContain('mcode/session/goal_update');
-
-      const session = await connection.request(acp.methods.agent.session.new, {
-        cwd: '/workspace',
-        mcpServers: [],
-      });
-      await expect(
-        connection.request('mcode/session/goal/create', {
-          sessionId: session.sessionId,
-          objective: 'Should not persist',
-        }),
-      ).rejects.toThrow('Goal extensions are disabled');
-      const goalGateChecks = vi.mocked(runtime.isGoalEnabled).mock.calls.length;
-      emitRuntimeEvent({
-        type: 'thread_goal.updated',
-        timestampMs: 1,
-        source: 'runtime',
-        sessionId: 'session-1',
-        goal: {
-          goalId: 'goal-1',
-          sessionId: 'session-1',
-          objective: 'Must stay hidden',
-          status: 'active',
-          createdAt: 1,
-          updatedAt: 1,
-          tokensUsed: 0,
-          timeUsedSeconds: 0,
-          tokenBudget: null,
-          hasKickoffAttachments: false,
-        },
-      });
-      emitRuntimeEvent({
-        type: 'thread_goal.cleared',
-        timestampMs: 2,
-        source: 'runtime',
-        sessionId: 'session-1',
-        goalId: 'goal-1',
-      });
-      await vi.waitFor(() =>
-        expect(runtime.isGoalEnabled).toHaveBeenCalledTimes(goalGateChecks + 2),
-      );
-      expect(goalUpdates).toEqual([]);
-    });
-
-    expect(getGoal).not.toHaveBeenCalled();
-    expect(createGoal).not.toHaveBeenCalled();
-    expect(patchGoal).not.toHaveBeenCalled();
-    expect(clearGoal).not.toHaveBeenCalled();
   });
 
   it('projects session info, usage, plans, and opted-in extension notifications', async () => {

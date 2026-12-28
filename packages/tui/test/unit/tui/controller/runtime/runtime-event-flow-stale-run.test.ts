@@ -174,7 +174,6 @@ function createFixture(options?: {
     restoreFailedQueueItem: vi.fn(),
     onLlmRetryChanged: vi.fn(),
     onRetryAvailabilityChanged: vi.fn(),
-    goalFlow: { project: vi.fn(), refresh: vi.fn(async () => undefined) },
     updateFollowUpPanel: vi.fn(),
     onChanged: vi.fn(),
     append: vi.fn(),

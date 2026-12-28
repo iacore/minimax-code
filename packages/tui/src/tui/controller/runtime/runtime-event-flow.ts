@@ -1,6 +1,5 @@
 import type {
   TuiActiveRunControlPort,
-  TuiGoalPort,
   TuiInspectionPort,
   TuiQueuePort,
   TuiQueuedMessage,
@@ -28,7 +27,6 @@ import type { TuiInteractionFlow } from '../interaction/interaction-flow.js';
 import type { TuiRuntimeStateCoordinator } from './runtime-state-coordinator.js';
 import type { TuiSessionFlow } from '../session-flow.js';
 import type { TuiDelegationFlow } from '../delegation-flow.js';
-import type { TuiGoalFlow } from '../product/goal-flow.js';
 import type { TuiFeatureFlow } from '../product/feature-flow.js';
 import { delayWithAbort } from '../support.js';
 import type { TuiPromptSuggestionStore } from '../../features/composer/prompt-suggestion.js';
@@ -65,8 +63,7 @@ type TuiRuntimeEventFlowRuntime = TuiRuntimeEventPort &
   TuiSessionTurnPort &
   Pick<TuiActiveRunControlPort, 'getActiveRun'> &
   Pick<TuiQueuePort, 'listQueuedMessages'> &
-  Partial<Pick<TuiInspectionPort, 'watchSessionUsageCommits'>> &
-  Partial<Pick<TuiGoalPort, 'getGoal'>>;
+  Partial<Pick<TuiInspectionPort, 'watchSessionUsageCommits'>>;
 
 export interface TuiRuntimeEventFlowOptions {
   readonly runtime: TuiRuntimeEventFlowRuntime;
@@ -87,7 +84,6 @@ export interface TuiRuntimeEventFlowOptions {
   readonly restoreFailedQueueItem?: (itemId: string) => void;
   readonly onLlmRetryChanged?: (event: TuiLlmRetryEvent | undefined) => void;
   readonly onRetryAvailabilityChanged?: (sessionId: string, retryable: boolean) => void;
-  readonly goalFlow?: Pick<TuiGoalFlow, 'project' | 'refresh'>;
   /** Global MCP auth events; they are not Session projections. */
   readonly mcpAuth?: Pick<TuiFeatureFlow, 'handleMcpAuthEvent'>;
   /** Runs a queued /compact once the Session reaches quiescence. */
@@ -437,7 +433,6 @@ export class TuiRuntimeEventFlow {
       this.applyActiveSessionProjection();
       await this.reconcileCurrentSessionFromRuntime();
       this.options.controller.refreshStatusMetricsNow();
-      await this.options.goalFlow?.refresh(this.options.controller.snapshot().session?.sessionId);
       if (this.options.isStopped() || busController.signal.aborted) return;
       if (reconnectAttempt > 0) {
         this.breadcrumb('cli.runtime.events.reconnected', { attempt: reconnectAttempt });
@@ -679,10 +674,6 @@ export class TuiRuntimeEventFlow {
             }).retryable
           : false,
       );
-    }
-    if (event.type === 'thread_goal.updated' || event.type === 'thread_goal.cleared') {
-      if (matchesCurrentSession) this.options.goalFlow?.project(event);
-      return true;
     }
     if (
       !matchesCurrentSession &&
@@ -1282,11 +1273,8 @@ export class TuiRuntimeEventFlow {
     if (isTuiQuiescent({ queuedCount, hasActiveRun })) {
       this.options.pendingCompact?.runPendingCompactIfQuiescent();
     }
-    // "Done" fires only when the whole work is finished: no active Goal, no
-    // running background task and no active delegated agent. A quiescent pause
-    // between Goal continuations is not done.
-    const goal = await this.options.runtime.getGoal?.(sessionId).catch(() => undefined);
-    const activeGoal = goal !== undefined && goal.status === 'active';
+    // "Done" fires only when the whole work is finished: no running background
+    // task and no active delegated agent.
     let activeBackgroundTasks = 0;
     try {
       activeBackgroundTasks = this.options.delegationFlow.backgroundTaskCount?.() ?? 0;
@@ -1304,7 +1292,6 @@ export class TuiRuntimeEventFlow {
     if (
       this.options.wakeSessionTasks &&
       isTuiQuiescent({ queuedCount, hasActiveRun }) &&
-      !activeGoal &&
       activeBackgroundTasks === 0 &&
       activeAgents === 0
     ) {
@@ -1323,7 +1310,6 @@ export class TuiRuntimeEventFlow {
       !shouldNotifyMcodeTurnComplete({
         queuedCount,
         hasActiveRun,
-        activeGoal,
         activeBackgroundTasks,
         activeAgents,
       })

@@ -90,7 +90,6 @@ function createMutableChatParts(surface: 'welcome' | 'conversation') {
     transcript: new MutableLines(),
     interaction: new MutableLines(),
     activity: new MutableLines(),
-    goal: new MutableLines(),
     compact: new MutableLines(),
     tasks: new MutableLines(),
     composer: new MutableLines(),
@@ -342,7 +341,7 @@ describe('MCode Pi Engine local deltas', () => {
     ['xterm', RecordingVirtualTerminal],
     ['clear-to-scrollback host', ClearToScrollbackTerminal],
   ] as const)('%s transient layout restoration', (_name, Terminal) => {
-    const transientParts = ['welcome', 'interaction', 'composer', 'notice', 'compact', 'goal', 'tasks', 'status'] as const;
+    const transientParts = ['welcome', 'interaction', 'composer', 'notice', 'compact', 'tasks', 'status'] as const;
 
     it.each(transientParts)('restores the document tail after repeated %s collapses', async (part) => {
       const terminal = new Terminal(60, 16);
@@ -1192,7 +1191,7 @@ describe('MCode Pi Engine local deltas', () => {
 
     it.each([
       ['a queued follow-up', true],
-      ['a goal continuation', false],
+      ['a background continuation', false],
     ] as const)('starts %s turn without input without changing native history', async (_name, withPrompt) => {
       const terminal = new RecordingVirtualTerminal(60, 16);
       const tui = new TuiMainScreen(terminal);

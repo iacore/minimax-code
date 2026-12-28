@@ -40,9 +40,6 @@ export const HARNESS_STATE_TOOL_NAMES: ReadonlySet<string> = new Set([
   'request_plugin',
   'EnterPlanMode',
   'ExitPlanMode',
-  'create_goal',
-  'get_goal',
-  'update_goal',
   // Tool Search reads the harness tool registry; its hits are definitions the
   // model reads before writing the next program.
   'tool_search',

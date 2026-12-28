@@ -42,7 +42,6 @@ export interface ResolveTuiVisiblePresentationInput {
   readonly attachmentCount: number;
   readonly draftCharacterCount?: number;
   readonly draftLineCount?: number;
-  readonly goalDraft?: boolean;
   readonly version: string;
   readonly workspace: string;
   readonly homeDir?: string;
@@ -285,9 +284,7 @@ function resolveVisibleComposer(input: ResolveTuiVisiblePresentationInput): TuiC
         : 'working'
       : input.runtimeQueuedCount > 0
         ? 'follow-up'
-        : input.goalDraft
-          ? 'goal'
-          : 'message';
+        : 'message';
   const hint =
     input.transientHint ??
     resolvePlanTransitionHint(input.planMode) ??

@@ -1,7 +1,7 @@
 import { Console } from 'node:console';
 import type { Readable, Writable } from 'node:stream';
 
-import { getConfig, resetConfig, resolveBetaFeature, type MavisRegion } from '@mavis/config';
+import { resetConfig, type MavisRegion } from '@mavis/config';
 
 import type { TuiAcpRuntime } from '../acp/runtime.js';
 import { takeAcpAuthApiKeyFromEnvironment } from '../acp/agent.js';
@@ -160,17 +160,7 @@ export async function runTuiAcpCommand(
       }
     };
 
-    const deferredRuntime = createDeferredTuiRuntime(initialAdapterPromise, {
-      isGoalEnabled: () => {
-        try {
-          return resolveBetaFeature('threadGoal', getConfig().beta?.threadGoal, {
-            internalBuild: process.env.__MAVIS_BUILD_INTERNAL === 'true',
-          });
-        } catch {
-          return false;
-        }
-      },
-    });
+    const deferredRuntime = createDeferredTuiRuntime(initialAdapterPromise);
 
     try {
       await (dependencies.serve ?? serveTuiAcpStdio)({

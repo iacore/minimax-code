@@ -299,16 +299,11 @@ describe("TuiComposer", () => {
     const header = stripAnsi(composer.render(120)[0] ?? "");
 
     expect(header).toContain("Message · Enter send · Ctrl+J newline");
-    expect(
-      header
-        .trimEnd()
-        .endsWith("Tip: /goal keeps multi-step work focused on a finish line"),
-    ).toBe(true);
+    expect(header.trimEnd().endsWith(tip?.text ?? "")).toBe(true);
     expect(visibleWidth(header)).toBe(120);
 
     const compactHeader = stripAnsi(composer.render(80)[0] ?? "");
-    expect(compactHeader).toContain("Tip: /goal tracks multi-step work");
-    expect(compactHeader).not.toContain("focused on a finish line");
+    expect(compactHeader).toContain(tip?.shortText ?? "");
 
     expect(stripAnsi(composer.render(64)[0] ?? "")).not.toContain("Tip:");
   });
@@ -357,9 +352,7 @@ describe("TuiComposer", () => {
 
     const firstHeader = stripAnsi(composer.render(120)[0] ?? "");
     expect(firstHeader).toContain("Start · @ file or Plugin · / autocomplete");
-    expect(firstHeader).toContain(
-      "Tip: /goal keeps multi-step work focused on a finish line",
-    );
+    expect(firstHeader).toContain(ordinaryTip?.text ?? "");
     expect(firstHeader).not.toContain("Ctrl+U resumes");
 
     const nextComposer = new TuiComposer(

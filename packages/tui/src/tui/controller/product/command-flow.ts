@@ -34,7 +34,6 @@ import type { TuiQueueFlow } from '../run/queue-flow.js';
 import { TuiTurnSubmissionRetainer } from '../run/turn-submission-retainer.js';
 import type { TuiSessionFlow } from '../session-flow.js';
 import type { TuiUpdateFlow } from './update-flow.js';
-import type { TuiGoalFlow } from './goal-flow.js';
 import type { TuiPlanModeFlow } from '../interaction/plan-mode-flow.js';
 import type { TuiPermissionModeFlow } from '../interaction/permission-mode-flow.js';
 import type { MavisRegion } from '@mavis/config';
@@ -90,7 +89,6 @@ export interface TuiCommandFlowOptions {
     | 'settleEditResubmit'
   >;
   readonly updateFlow: TuiUpdateFlow;
-  readonly goalFlow?: Pick<TuiGoalFlow, 'execute' | 'resumeBlocked'>;
   readonly planModeFlow?: TuiPlanModeFlow;
   readonly permissionModeFlow?: TuiPermissionModeFlow;
   /**
@@ -1061,13 +1059,6 @@ export class TuiCommandFlow {
         }
         await this.options.featureFlow.showSessionManager(args);
       },
-      goal: async ({ args }) => {
-        if (!this.options.goalFlow) {
-          this.options.append('Goal support is unavailable in this host.', 'warning');
-          return 'retained';
-        }
-        return this.options.goalFlow.execute(args);
-      },
       plan: async ({ args }) => {
         const action = args.trim().toLocaleLowerCase();
         if (!this.options.planModeFlow) {
@@ -1490,16 +1481,6 @@ export class TuiCommandFlow {
       this.options.onChanged();
       return 'consumed';
     }
-    const goalRetry = await this.options.goalFlow?.resumeBlocked();
-    if (goalRetry && goalRetry !== 'not-blocked') {
-      if (goalRetry === 'resumed') {
-        const sessionId = this.options.controller.snapshot().session?.sessionId;
-        if (sessionId) this.clearSessionRetry(sessionId);
-        this.options.onChanged();
-      }
-      return 'consumed';
-    }
-
     const sessionId = this.options.controller.snapshot().session?.sessionId;
     const session = this.options.controller.snapshot().session;
     if (!sessionId || !this.isSessionRetryable(session)) {

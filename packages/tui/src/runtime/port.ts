@@ -1,5 +1,4 @@
 import type { TuiAttachment, TuiTransportAttachment } from '../types/invocation.js';
-import type { GlobalThreadGoal } from '@mavis/shared/global-events';
 import type {
   TuiCompactionResult,
   TuiMcpAuthClearResult,
@@ -527,26 +526,6 @@ export interface TuiRuntimeEventPort {
   watchEvents(signal: AbortSignal): AsyncGenerator<TuiRuntimeEvent>;
 }
 
-export interface TuiGoalPort {
-  isGoalEnabled(): boolean;
-  getGoal(sessionId: string): Promise<GlobalThreadGoal | undefined>;
-  createGoal(input: {
-    readonly sessionId: string;
-    readonly objective: string;
-    readonly tokenBudget?: number | null;
-    readonly attachments?: readonly TuiAttachment[];
-  }): Promise<GlobalThreadGoal>;
-  patchGoal(
-    sessionId: string,
-    patch: {
-      readonly status?: GlobalThreadGoal['status'];
-      readonly objective?: string;
-      readonly tokenBudget?: number | null;
-    },
-  ): Promise<GlobalThreadGoal>;
-  clearGoal(sessionId: string): Promise<boolean>;
-}
-
 export interface TuiSessionTurnPort {
   watchSessionTurn(
     sessionId: string,
@@ -856,7 +835,6 @@ export type TuiRuntime = TuiSessionPort &
   TuiInteractionPort &
   TuiMcpAuthPort &
   TuiRuntimeEventPort &
-  TuiGoalPort &
   TuiSessionTurnPort &
   TuiDelegationPort &
   TuiBackgroundTaskCapability &

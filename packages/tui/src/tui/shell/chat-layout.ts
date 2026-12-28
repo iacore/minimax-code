@@ -14,24 +14,23 @@ const OSC133_ZONE_PREFIX = /^(?:\x1b\]133;[ABC](?:\x07|\x1b\\))+/;
 
 /**
  * Top-to-bottom order of transient chat sections:
- * [Steer, Compact, Goal, Tasks, Running, Loading]
+ * [Steer, Compact, Tasks, Running, Loading]
  *
  * Steer is the transcript's pending-steer row above the footer. Compact is the
- * pending /compact row, Goal the Goal banner, Tasks the task panel, and Running /
- * Loading are the two live phases of the activity line. Every layout path
- * derives its footer slot order from this list.
+ * pending /compact row, Tasks the task panel, and Running / Loading are the two
+ * live phases of the activity line. Every layout path derives its footer slot
+ * order from this list.
  */
 export const TUI_TRANSIENT_SECTION_ORDER = [
   'steer',
   'compact',
-  'goal',
   'tasks',
   'running',
   'loading',
 ] as const;
 
 export type TuiTransientSection = (typeof TUI_TRANSIENT_SECTION_ORDER)[number];
-type TuiFooterSlot = 'compact' | 'goal' | 'tasks' | 'activity';
+type TuiFooterSlot = 'compact' | 'tasks' | 'activity';
 
 const TUI_FOOTER_SLOTS: readonly TuiFooterSlot[] = resolveFooterSlots();
 
@@ -60,7 +59,6 @@ export interface TuiChatLayoutParts {
   transcript: Component;
   interaction: Component;
   activity: Component;
-  goal?: Component;
   compact?: Component;
   tasks?: Component;
   composer: Component;
@@ -137,7 +135,6 @@ export class TuiChatLayout implements Component {
     // Trigger order comes from TUI_TRANSIENT_SECTION_ORDER above.
     const footerSectionComponents: Record<TuiFooterSlot, Component> = {
       compact: this.createFullscreenFooterSection(footerSlotIndex('compact')),
-      goal: this.createFullscreenFooterSection(footerSlotIndex('goal')),
       tasks: this.createFullscreenFooterSection(footerSlotIndex('tasks')),
       activity: this.createFullscreenFooterSection(footerSlotIndex('activity')),
     };
@@ -207,7 +204,6 @@ export class TuiChatLayout implements Component {
     this.parts.transcript.invalidate();
     this.parts.interaction.invalidate();
     this.parts.activity.invalidate();
-    this.parts.goal?.invalidate();
     this.parts.compact?.invalidate();
     this.parts.tasks?.invalidate();
     this.parts.composer.invalidate();
@@ -243,14 +239,12 @@ export class TuiChatLayout implements Component {
     const composer = interactionActive ? [] : renderPart(this.parts.composer);
     const compact =
       !interactionActive && this.parts.compact ? renderPart(this.parts.compact) : [];
-    const goal = !interactionActive && this.parts.goal ? renderPart(this.parts.goal) : [];
     const notice = surface === 'welcome' && this.parts.notice ? renderPart(this.parts.notice) : [];
     const status = this.renderStatus(
       frame,
       activity.length +
         composer.length +
         compact.length +
-        goal.length +
         notice.length +
         (interactionActive
           ? Math.max(
@@ -283,12 +277,11 @@ export class TuiChatLayout implements Component {
       ? []
       : this.renderTasks(
           frame,
-          goal.length + compact.length + activity.length + composer.length + status.length,
+          compact.length + activity.length + composer.length + status.length,
           surface === 'conversation' ? 2 : Math.max(1, notice.length + 1),
         );
     const transientEntries: Record<TuiFooterSlot, readonly string[]> = {
       compact,
-      goal,
       tasks,
       activity,
     };
@@ -302,7 +295,7 @@ export class TuiChatLayout implements Component {
       composer.length - (isHeaderRowCountAware(this.parts.composer) ? this.parts.composer.headerRowCount() : 0);
     const viewportLayout = [
       surface, interactionActive, interaction.length, composerKeyLength, compact.length,
-      goal.length, notice.length, tasks.length, status.length,
+      notice.length, tasks.length, status.length,
     ];
     if (surface === 'welcome') {
       if (interactionActive) {
@@ -539,24 +532,22 @@ export class TuiChatLayout implements Component {
       };
     }
 
-    const goal = this.parts.goal ? renderPart(this.parts.goal) : [];
     const compact = this.parts.compact ? renderPart(this.parts.compact) : [];
     const composer = renderPart(this.parts.composer);
     const notice = surface === 'welcome' && this.parts.notice ? renderPart(this.parts.notice) : [];
     const status = this.renderStatus(
       frame,
-      goal.length + compact.length + activity.length + composer.length + notice.length + 1,
+      compact.length + activity.length + composer.length + notice.length + 1,
     );
     const tasks = this.renderTasks(
       frame,
-      goal.length + compact.length + activity.length + composer.length + status.length,
+      compact.length + activity.length + composer.length + status.length,
       surface === 'conversation' ? 1 : Math.max(1, notice.length + 1),
     );
     if (surface === 'welcome') {
       const availableRows = Math.max(
         1,
         (this.terminal.rows || 24) -
-          goal.length -
           compact.length -
           tasks.length -
           activity.length -
@@ -571,7 +562,6 @@ export class TuiChatLayout implements Component {
         : renderPart(this.parts.welcome);
       const transientEntries: Record<TuiFooterSlot, readonly string[]> = {
         compact,
-        goal,
         tasks,
         activity,
       };
@@ -590,7 +580,6 @@ export class TuiChatLayout implements Component {
     const transcript = renderPart(this.parts.transcript);
     const transientEntries: Record<TuiFooterSlot, readonly string[]> = {
       compact,
-      goal,
       tasks,
       activity,
     };

@@ -168,22 +168,6 @@ const COMMAND_SOURCES: readonly TuiCommandSource[] = [
     runAvailability: 'idle',
   },
   {
-    name: 'goal',
-    description: 'Start or manage the current Session Goal',
-    category: 'Session',
-    argumentHint: '<objective | action>',
-    getArgumentCompletions: argumentCompleter([
-      ['pause', 'Pause Goal auto-continuation'],
-      ['resume', 'Resume a paused or blocked Goal'],
-      ['edit', 'Edit the current Goal objective'],
-      ['clear', 'Remove the current Goal'],
-      ['help', 'Show Goal syntax and budget examples'],
-      ['budget=', 'Set token budget; enter a value such as 50K'],
-      ['budget=clear', 'Remove the Goal token budget'],
-      ['view', 'Show the current Goal and its latest status'],
-    ]),
-  },
-  {
     name: 'plan',
     description: 'Switch Plan Mode or view the latest Plan',
     category: 'Session',

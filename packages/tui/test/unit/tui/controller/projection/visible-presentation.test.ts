@@ -109,18 +109,6 @@ describe("visible presentation selector", () => {
     expect(parent().composer.contextLabel).toBe(originalParentLabel);
   });
 
-  it("projects an idle /goal draft as the client-aligned Goal composer mode", () => {
-    expect(
-      resolve({ goalDraft: true, attachmentCount: 1 }).composer,
-    ).toMatchObject({
-      mode: "goal",
-      attachmentCount: 1,
-    });
-    expect(
-      resolve({ goalDraft: true, currentLiveRunId: "turn-1" }).composer.mode,
-    ).toBe("follow-up");
-  });
-
   it("shows the active Session workspace after opening a Session from another workspace", () => {
     expect(
       resolve({
@@ -858,7 +846,6 @@ describe('next-message suggestion in the composer', () => {
     ['an attachment', { attachmentCount: 1 }],
     ['a pending permission', { activePermission: true }],
     ['a transient hint', { transientHint: 'Press Esc again to edit the latest message' }],
-    ['a goal draft', { goalDraft: true }],
     ['the welcome surface', { surface: 'welcome' as const }],
     ['a side conversation', { sideConversation: { view: 'side' as const } }],
   ])('keeps the composer for its owner during %s', (_case, overrides) => {

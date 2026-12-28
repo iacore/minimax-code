@@ -207,7 +207,6 @@ export class TuiChromeFlow {
       attachmentCount: this.options.attachmentCount(),
       draftCharacterCount: expandedDraft.length,
       draftLineCount: expandedDraft ? expandedDraft.split('\n').length : 0,
-      goalDraft: /^\/goal(?:\s|$)/iu.test(expandedDraft.trimStart()),
       version: this.options.version,
       workspace,
       homeDir: this.options.homeDir,

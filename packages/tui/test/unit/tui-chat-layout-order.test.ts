@@ -22,7 +22,6 @@ function createParts(surface: "welcome" | "conversation"): TuiChatLayoutParts {
     transcript: lines("steer-pending", "transcript-body"),
     interaction: lines(),
     activity: lines("activity-running"),
-    goal: lines("goal-banner"),
     compact: lines("compact-panel"),
     tasks: lines("tasks-panel"),
     composer: lines("composer"),
@@ -41,7 +40,6 @@ function assertTransientOrder(
   const order = [
     ...(includeSteer ? ["steer-pending"] : []),
     "compact-panel",
-    "goal-banner",
     "tasks-panel",
     "activity-running",
     "composer",
@@ -55,11 +53,10 @@ function assertTransientOrder(
 }
 
 describe("TuiChatLayout transient section order", () => {
-  it("hard-codes [Steer, Compact, Goal, Tasks, Running, Loading] once", () => {
+  it("hard-codes [Steer, Compact, Tasks, Running, Loading] once", () => {
     expect(TUI_TRANSIENT_SECTION_ORDER).toEqual([
       "steer",
       "compact",
-      "goal",
       "tasks",
       "running",
       "loading",

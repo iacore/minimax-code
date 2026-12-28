@@ -98,11 +98,6 @@ function createCatalogRuntime(initialModels: readonly TuiModel[]) {
     updateQueuedMessageContent: vi.fn(async () => undefined),
     deleteQueuedMessage: vi.fn(async () => undefined),
     steerQueuedMessage: vi.fn(async () => ({ queueItemId: 'q-1', turnId: 'turn-1' })),
-    isGoalEnabled: vi.fn(() => false),
-    getGoal: vi.fn(async () => undefined),
-    createGoal: vi.fn(),
-    patchGoal: vi.fn(),
-    clearGoal: vi.fn(async () => true),
     getDelegationSnapshot: vi.fn(async (rootSessionId: string) => ({
       schemaVersion: 1 as const,
       rootSessionId,

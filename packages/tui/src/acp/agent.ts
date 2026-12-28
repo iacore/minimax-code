@@ -663,7 +663,7 @@ export function createTuiAcpAgent(options: CreateTuiAcpAgentOptions): acp.AgentA
 
   app.onRequest(acp.methods.agent.initialize, ({ params }) => {
     clientCapabilities = params.clientCapabilities ?? {};
-    const extensionCapabilities = tuiAcpExtensionCapabilities(runtime);
+    const extensionCapabilities = tuiAcpExtensionCapabilities();
     const supportsTerminalAuth =
       clientCapabilities.auth?.terminal === true ||
       clientCapabilities._meta?.['terminal-auth'] === true;
@@ -1809,36 +1809,6 @@ function createRuntimeControlProjections(options: {
         await options.client.notify('mcode/session/queue_update', {
           sessionId: acpSessionId,
           items,
-        });
-      },
-    });
-  }
-  const goalEnabled = options.runtime.isGoalEnabled();
-  if (goalEnabled && resolved && options.event.type === 'thread_goal.updated') {
-    const [acpSessionId, active] = resolved;
-    const goal = options.event.goal;
-    projections.push({
-      key: `${acpSessionId}\0goal`,
-      run: async (signal) => {
-        if (!isCurrentAttachment(options.sessions, acpSessionId, active, signal)) return;
-        await options.client.notify('mcode/session/goal_update', {
-          sessionId: acpSessionId,
-          goal,
-        });
-      },
-    });
-  }
-  if (goalEnabled && resolved && options.event.type === 'thread_goal.cleared') {
-    const [acpSessionId, active] = resolved;
-    const goalId = options.event.goalId;
-    projections.push({
-      key: `${acpSessionId}\0goal`,
-      run: async (signal) => {
-        if (!isCurrentAttachment(options.sessions, acpSessionId, active, signal)) return;
-        await options.client.notify('mcode/session/goal_update', {
-          sessionId: acpSessionId,
-          goal: null,
-          goalId,
         });
       },
     });
