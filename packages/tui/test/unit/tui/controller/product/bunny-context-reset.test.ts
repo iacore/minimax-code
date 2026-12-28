@@ -381,14 +381,14 @@ describe('Bunny /new in the TUI composer', () => {
     },
   );
 
-  it('still completes new-bunny from a longer prefix', async () => {
-    const { editor, submit } = bunnyComposer();
+  it('completes new-bunny from a longer prefix with Tab', async () => {
+    const { editor } = bunnyComposer();
     for (const key of '/new-') editor.handleInput(key);
     await vi.waitFor(() => expect(editor.render(90).join('\n')).toContain('new-bunny'));
 
-    editor.handleInput('\r');
+    editor.handleInput('\t');
 
-    expect(editor.getText().trimEnd() || submit.mock.calls[0]?.[0]).toMatch(/^\/new-bunny/u);
+    expect(editor.getText().trimEnd()).toMatch(/^\/new-bunny/u);
   });
 });
 
