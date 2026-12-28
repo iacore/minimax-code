@@ -82,7 +82,8 @@ const steps = [
   { name: "test:code-sdk", script: "test:code-sdk", platforms: ["darwin", "linux"] },
   { name: "test:windows", script: "test:windows", platforms: ["win32"], windows: true, dependsOn: ["build"] },
   { name: "test:status-contract", script: "test:status-contract" },
-  { name: "test:smoke", script: "test:smoke", dependsOn: ["build"] },
+  // The capability suite saturates every core; keep smoke's child startup budget from starving.
+  { name: "test:smoke", script: "test:smoke", dependsOn: ["build", "test:capabilities"] },
   { name: "test:byok", script: "test:byok", dependsOn: ["build"] },
   // The permission facade uses POSIX process and filesystem semantics.
   {
