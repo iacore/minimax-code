@@ -5083,6 +5083,7 @@
     "schemas/plugins/plugin-v1.schema.json",
     "scripts/bench-lean-civet.civet",
     "scripts/build.mjs",
+    "scripts/bun-test-preload.ts",
     "scripts/check-standalone-boundary.mjs",
     "scripts/check-windows-source-location.mjs",
     "scripts/check-xhtml-templates.mjs",
@@ -5101,9 +5102,9 @@
     "scripts/lib/retired-sources.mjs",
     "scripts/lib/source-archive.mjs",
     "scripts/lib/test-deps.mjs",
+    "scripts/lib/test-suites.mjs",
     "scripts/lib/tui-npm-bundle-profile.mjs",
     "scripts/lib/tui-package-privacy.mjs",
-    "scripts/lib/vitest-suites.mjs",
     "scripts/loc.mjs",
     "scripts/package-cli-release.mjs",
     "scripts/perf/config.json",
@@ -5116,7 +5117,6 @@
     "scripts/publish-cli-release.mjs",
     "scripts/release-cli.mjs",
     "scripts/run-bun-tests.civet",
-    "scripts/run-vitest-suite.mjs",
     "scripts/source-candidate.mjs",
     "scripts/source-inventory.mjs",
     "scripts/typecheck-worker.ts",
@@ -5140,7 +5140,7 @@
     "test/smoke.test.mjs",
     "test/source-sync.test.mjs",
     "test/sqlite-message-contention.test.ts",
-    "test/vitest-suites.json",
+    "test/test-suites.json",
     "test/windows-contract.test.mjs",
     "third_party/pi-mono/.minimax-vendor.json",
     "third_party/pi-mono/LICENSE",
@@ -6035,7 +6035,6 @@
     "tools/plugins/validate-plugin.mjs",
     "tsconfig.json",
     "tsconfig.node.json",
-    "tsconfig.standalone.json",
-    "vitest.oss.config.mjs"
+    "tsconfig.standalone.json"
   ]
 }

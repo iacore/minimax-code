@@ -16,7 +16,7 @@ Describe the user-visible problem and resulting behavior. Link a public issue wh
 
 - [ ] I have permission to contribute these changes under the existing licenses applicable to the changed files/packages; imported material and its provenance are identified and existing notices are preserved.
 - [ ] No credentials, account data, real user content, internal source history or private review material is included.
-- [ ] Added/removed source files were reviewed before regenerating `release/public-source.json`; new tests are declared in `test/vitest-suites.json` where applicable.
+- [ ] Added/removed source files were reviewed before regenerating `release/public-source.json`; new tests are declared in `test/test-suites.json` where applicable.
 - [ ] Shared English/Chinese documentation and capability/verification records are updated where applicable. Mock/offline results are not described as live-service acceptance.
 
 ## Maintainer handoff

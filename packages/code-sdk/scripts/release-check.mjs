@@ -179,7 +179,7 @@ if (args.has('--offline')) {
 step('Build, type check and tests');
 run('pnpm', ['--filter', name, 'run', 'build']);
 run('pnpm', ['--filter', name, 'run', 'typecheck']);
-run('node', ['scripts/run-vitest-suite.mjs', 'code-sdk']);
+run('bun', ['scripts/run-bun-tests.civet', '--suite', 'code-sdk']);
 
 step('Pack and scan the tarball');
 const outDir = mkdtempSync(path.join(tmpdir(), 'code-sdk-release-'));

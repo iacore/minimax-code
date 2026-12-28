@@ -13,13 +13,13 @@ This file is for repository contributors and is not part of the npm package (`fi
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm test:code-sdk          # Vitest suite "code-sdk" from test/vitest-suites.json
+pnpm test:code-sdk          # Bun test suite "code-sdk" from test/test-suites.json
 pnpm typecheck:code-sdk     # SDK sources and tests
 pnpm --filter @minimax-ai/code-sdk run build
 ```
 
 Both gates are part of `pnpm verify` on Linux and macOS, in the full and the platform profile. The
-Windows contract profile does not run them. Add new test files to the `code-sdk` group in `test/vitest-suites.json`.
+Windows contract profile does not run them. Add new test files to the `code-sdk` group in `test/test-suites.json`.
 
 ## Test doubles and contracts
 

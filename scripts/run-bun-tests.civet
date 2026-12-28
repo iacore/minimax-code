@@ -5,7 +5,7 @@
 // whose dependencies are unchanged since its last pass is skipped; the rest
 // are handed to `bun test --parallel`, which schedules them across cores.
 //
-// usage: bun scripts/run-bun-tests.civet [--all] <test files...>
+// usage: bun scripts/run-bun-tests.civet [--all] [--virtual] [--suite <name>] <test files...>
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import {
@@ -15,10 +15,12 @@ import {
   dependencyDigest,
   expandGlob,
 } from './lib/test-deps.mjs'
+import { suiteFiles, suiteRunnerArgs, suiteRunnerEnvironment } from './lib/test-suites.mjs'
 
 interface CacheEntry
   digest: string
   at: number
+  virtualize: boolean
 
 interface Cache
   schemaVersion: number
@@ -31,11 +33,34 @@ const configFiles = ['package.json', 'bunfig.toml', 'tsconfig.json']
 
 const args = Bun.argv.slice(2)
 const runAll = args.includes('--all')
-const testFiles = args.filter((arg) => !arg.startsWith('--'))
+const virtual = args.includes('--virtual')
+let suiteName: string | undefined
+let testFiles: string[] = []
+for (let index = 0; index < args.length; index++) {
+  const arg = args[index]!
+  if (arg === '--all' || arg === '--virtual') continue
+  if (arg === '--suite') {
+    suiteName = args[++index]
+    if (!suiteName) {
+      console.error('usage: bun scripts/run-bun-tests.civet [--all] [--virtual] [--suite <name>] <test files...>')
+      process.exit(2)
+    }
+    continue
+  }
+  testFiles.push(arg)
+}
+if (suiteName) {
+  if (testFiles.length > 0) {
+    console.error('--suite cannot be combined with test files')
+    process.exit(2)
+  }
+  testFiles = suiteFiles(root, suiteName)
+}
 if (testFiles.length === 0) {
-  console.error('usage: bun scripts/run-bun-tests.civet [--all] <test files...>')
+  console.error('usage: bun scripts/run-bun-tests.civet [--all] [--virtual] [--suite <name>] <test files...>')
   process.exit(2)
 }
+const virtualize = virtual || suiteName !== undefined
 
 const files = collectRepoFiles(root)
 const graph = buildImportGraph(root, files)
@@ -51,11 +76,11 @@ function parseDeclaredDeps(text: string): string[] {
 function loadCache(): Cache {
   try {
     const parsed = JSON.parse(readFileSync(cacheFile, 'utf8'))
-    if (parsed?.schemaVersion === 1 && parsed?.bun === Bun.version && parsed.files) {
+    if (parsed?.schemaVersion === 2 && parsed?.bun === Bun.version && parsed.files) {
       return parsed as Cache
     }
   } catch {}
-  return { schemaVersion: 1, bun: Bun.version, files: {} }
+  return { schemaVersion: 2, bun: Bun.version, files: {} }
 }
 
 function depsOf(testFile: string): Set<string> {
@@ -77,7 +102,8 @@ const digests = new Map<string, string>()
 for (const testFile of testFiles) {
   const digest = dependencyDigest(root, depsOf(testFile))
   digests.set(testFile, digest)
-  if (runAll || cache.files[testFile]?.digest !== digest) stale.push(testFile)
+  const entry = cache.files[testFile]
+  if (runAll || entry?.digest !== digest || entry?.virtualize !== virtualize) stale.push(testFile)
 }
 
 if (stale.length === 0) {
@@ -85,15 +111,19 @@ if (stale.length === 0) {
   process.exit(0)
 }
 
+const environment = suiteRunnerEnvironment(process.env, {
+  platform: process.platform,
+  virtualize,
+})
 const child = Bun.spawn(
-  ['bun', 'test', '--parallel', '--timeout', '30000', ...stale],
-  { cwd: root, stdin: 'inherit', stdout: 'inherit', stderr: 'inherit' },
+  ['bun', ...suiteRunnerArgs(stale, { platform: process.platform })],
+  { cwd: root, stdin: 'inherit', stdout: 'inherit', stderr: 'inherit', env: environment },
 )
 const code = await child.exited
 if (code === 0) {
   const at = Date.now()
   for (const testFile of stale) {
-    cache.files[testFile] = { digest: digests.get(testFile)!, at }
+    cache.files[testFile] = { digest: digests.get(testFile)!, at, virtualize }
   }
   cache.bun = Bun.version
   mkdirSync(path.dirname(cacheFile), { recursive: true })

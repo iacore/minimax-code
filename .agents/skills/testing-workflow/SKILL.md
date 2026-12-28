@@ -11,17 +11,17 @@ steps in `scripts/verify.mjs`.
 
 ## Focused iteration
 
-Vitest files belong to groups in `test/vitest-suites.json`; aliases and inclusion
-come from `vitest.oss.config.mjs`. Select an existing declared file for a focused
-run, for example:
+Test files belong to groups in `test/test-suites.json`; filesystem and process
+virtualization comes from `scripts/bun-test-preload.ts`. Select an existing
+declared file for a focused run through the virtualized runner, for example:
 
 ```bash
-pnpm exec vitest run --config vitest.oss.config.mjs packages/tui/test/unit/headless-contract.test.ts
+bun scripts/run-bun-tests.civet --virtual packages/tui/test/unit/headless-contract.test.ts
 ```
 
-Register new Vitest files in the suite declaration. Do not add hard-coded file
-lists to package scripts or the Vitest configuration. Vendored upstream test
-suites are outside this distribution's verification.
+Register new test files in the suite declaration. Do not add hard-coded file
+lists to package scripts or the runner. Vendored upstream test suites are
+outside this distribution's verification.
 
 | Scope | Repository gate |
 | --- | --- |
@@ -41,11 +41,12 @@ suites are outside this distribution's verification.
 Artifact-dependent tests require a current `pnpm build`. Keep test state and
 reports outside the repository, using synthetic data and temporary directories.
 
-The declared Vitest gate runner serializes test files on Windows to limit
+The declared Bun test gate runner serializes test files on Windows to limit
 filesystem contention while retaining individual test deadlines. Run the owning
-gate for platform acceptance; a direct Vitest invocation uses its default worker
-count. Full-runtime smoke children have a 30-second Windows startup budget,
-matching ACP; lightweight help and validation checks retain 15 seconds.
+gate for platform acceptance; a direct `bun test` invocation bypasses the
+virtualized suite environment. Full-runtime smoke children have a 30-second
+Windows startup budget, matching ACP; lightweight help and validation checks
+retain 15 seconds.
 
 ## Delivery verification
 

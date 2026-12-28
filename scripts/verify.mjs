@@ -74,25 +74,24 @@ const steps = [
   },
   { name: "check:standalone", script: "check:standalone", windows: true, dependsOn: ["build"] },
   { name: "test:artifact", script: "test:artifact", windows: true, dependsOn: ["build"] },
-  { name: "test:capabilities", script: "test:capabilities", env: { MCODE_VITEST_INCREMENTAL: "1" } },
+  { name: "test:capabilities", script: "test:capabilities" },
   // The SDK is outside the CLI compiler graph; its type check is small enough to
   // run in every Linux/macOS profile.
   { name: "typecheck:code-sdk", script: "typecheck:code-sdk" },
   // The SDK cancels `mcode` with POSIX signals; Windows only supports a hard kill.
-  { name: "test:code-sdk", command: ["scripts/run-vitest-suite.mjs", "code-sdk"], platforms: ["darwin", "linux"], env: { MCODE_VITEST_INCREMENTAL: "1" } },
-  { name: "test:windows", script: "test:windows", platforms: ["win32"], windows: true, dependsOn: ["build"], env: { MCODE_VITEST_INCREMENTAL: "1" } },
-  { name: "test:status-contract", command: ["scripts/run-vitest-suite.mjs", "status-contract"], env: { MCODE_VITEST_INCREMENTAL: "1" } },
+  { name: "test:code-sdk", script: "test:code-sdk", platforms: ["darwin", "linux"] },
+  { name: "test:windows", script: "test:windows", platforms: ["win32"], windows: true, dependsOn: ["build"] },
+  { name: "test:status-contract", script: "test:status-contract" },
   { name: "test:smoke", script: "test:smoke", dependsOn: ["build"] },
   { name: "test:byok", script: "test:byok", dependsOn: ["build"] },
   // The permission facade uses POSIX process and filesystem semantics.
   {
     name: "test:policy",
-    command: ["scripts/run-vitest-suite.mjs", "policy"],
+    script: "test:policy",
     platforms: ["darwin", "linux"],
-    env: { MCODE_VITEST_INCREMENTAL: "1" },
   },
   // Seatbelt sandbox backend; only macOS provides the native helper.
-  { name: "test:sandbox", script: "test:sandbox", platforms: ["darwin"], env: { MCODE_VITEST_INCREMENTAL: "1" } },
+  { name: "test:sandbox", script: "test:sandbox", platforms: ["darwin"] },
   {
     name: "test:release-package",
     command: ["scripts/verify-cli-release.mjs"],

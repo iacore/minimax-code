@@ -8,7 +8,7 @@ import { prepareSourceSync } from '../scripts/prepare-source-sync.mjs';
 import { extractionPath, inventoryPath } from '../scripts/lib/release-metadata.mjs';
 import { extractSourceArchive } from '../scripts/lib/source-archive.mjs';
 import { classifyChanges } from '../scripts/ci-changes.mjs';
-import { suiteInventoryViolations } from '../scripts/lib/vitest-suites.mjs';
+import { suiteInventoryViolations, suiteRunnerArgs, suiteRunnerEnvironment } from '../scripts/lib/test-suites.mjs';
 import { embeddedCredential, internalSourceReference } from '../scripts/lib/public-text-policy.mjs';
 import { Header } from 'tar';
 import { gzipSync } from 'node:zlib';
@@ -682,7 +682,6 @@ function verificationFixture(t) {
     writeFileSync(process.argv[3], 'synthetic export');
     writeFileSync(process.env.VERIFY_FIXTURE_EXPORT, process.argv[3]);
   `);
-  writeFileSync(path.join(root, 'scripts/run-vitest-suite.mjs'), 'process.exit(0);\n');
   const reportDir = path.join(directory, 'reports');
   const summaryPath = path.join(directory, 'summary.md');
   function run(args = [], env = {}) {
@@ -1033,9 +1032,9 @@ test('source inventory rejects unregistered, missing and duplicate first-party t
   const missing = 'packages/example/test/missing.test.ts';
   const files = [existing, omitted, 'third_party/vendor/vendor.test.ts', 'test/release.test.mjs'];
   assert.deepEqual(suiteInventoryViolations(files, { capability: [existing, existing, missing] }), [
-    `${existing}: duplicate Vitest registration`,
-    `${missing}: registered Vitest file is missing`,
-    `${omitted}: first-party test is absent from test/vitest-suites.json`,
+    `${existing}: duplicate test-suite registration`,
+    `${missing}: registered test-suite file is missing`,
+    `${omitted}: first-party test is absent from test/test-suites.json`,
   ]);
   assert.deepEqual(suiteInventoryViolations(files, { capability: [existing, omitted] }), []);
 });
@@ -1043,50 +1042,60 @@ test('source inventory rejects unregistered, missing and duplicate first-party t
 test('suite runner pins its locale, preserves gate arguments and canonicalizes Windows temporary paths', t => {
   const root = mkdtempSync(path.join(tmpdir(), 'suite-runner-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  for (const directory of ['scripts/lib', 'test', 'node_modules/vitest', 'temporary'])
-    mkdirSync(path.join(root, directory), { recursive: true });
-  for (const file of ['scripts/run-vitest-suite.mjs', 'scripts/lib/vitest-suites.mjs'])
-    copyFileSync(new URL(`../${file}`, import.meta.url), path.join(root, file));
-  writeFileSync(path.join(root, 'test/vitest-suites.json'), JSON.stringify({ suites: { fixture: ['test/example.test.ts'] } }));
-  writeFileSync(path.join(root, 'node_modules/vitest/package.json'), JSON.stringify({ bin: { vitest: 'cli.cjs' } }));
-  writeFileSync(path.join(root, 'node_modules/vitest/cli.cjs'), 'console.log(JSON.stringify({args:process.argv.slice(2),temp:process.env.TEMP,tmp:process.env.TMP,cwd:process.cwd(),lang:process.env.LANG,language:process.env.LANGUAGE,lcAll:process.env.LC_ALL,lcMessages:process.env.LC_MESSAGES,locale:Intl.DateTimeFormat().resolvedOptions().locale})); process.exit(17);');
+  const canonical = path.join(root, 'temporary');
+  mkdirSync(canonical, { recursive: true });
   const alias = path.join(root, 'temporary-alias');
-  symlinkSync(path.join(root, 'temporary'), alias, process.platform === 'win32' ? 'junction' : 'dir');
+  symlinkSync(canonical, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const base = {
+    ...process.env,
+    LANG: 'zh_CN.UTF-8',
+    LANGUAGE: 'zh_CN:zh',
+    LC_ALL: 'zh_CN.UTF-8',
+    LC_MESSAGES: 'zh_CN.UTF-8',
+    TEMP: alias,
+    TMP: alias,
+    TMPDIR: alias,
+  };
+  const resolvedAlias = realpathSync.native(alias);
   for (const platform of ['linux', 'darwin', 'win32']) {
-    const preload = path.join(root, 'platform.cjs');
-    writeFileSync(preload, `Object.defineProperty(process, 'platform', { value: ${JSON.stringify(platform)} });`);
-    const result = spawnSync(process.execPath, ['--require', preload, path.join(root, 'scripts/run-vitest-suite.mjs'), 'fixture'], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        LANG: 'zh_CN.UTF-8',
-        LANGUAGE: 'zh_CN:zh',
-        LC_ALL: 'zh_CN.UTF-8',
-        LC_MESSAGES: 'zh_CN.UTF-8',
-        TEMP: alias,
-        TMP: alias,
-        TMPDIR: alias,
-      },
-    });
-    assert.equal(result.status, 17, result.stderr);
-    const child = JSON.parse(result.stdout);
-    assert.deepEqual(child.args, ['run', '--config', 'vitest.oss.config.mjs',
-      ...(platform === 'win32' ? ['--maxWorkers', '1'] : []), 'test/example.test.ts']);
-    assert.equal(realpathSync(child.cwd), realpathSync(root));
-    const expected = platform === 'win32' ? realpathSync.native(alias) : alias;
-    assert.equal(child.temp, expected);
-    assert.equal(child.tmp, expected);
+    const env = suiteRunnerEnvironment(base, { platform, canonicalTemp: () => resolvedAlias });
     assert.deepEqual(
-      {
-        lang: child.lang,
-        language: child.language,
-        lcAll: child.lcAll,
-        lcMessages: child.lcMessages,
-        locale: child.locale,
-      },
-      { lang: 'C', language: 'C', lcAll: 'C', lcMessages: 'C', locale: 'en-US' },
+      { lang: env.LANG, language: env.LANGUAGE, lcAll: env.LC_ALL, lcMessages: env.LC_MESSAGES },
+      { lang: 'C', language: 'C', lcAll: 'C', lcMessages: 'C' },
     );
+    const expected = platform === 'win32' ? resolvedAlias : alias;
+    assert.equal(env.TEMP, expected);
+    assert.equal(env.TMP, expected);
+    assert.deepEqual(suiteRunnerArgs(['test/example.test.ts'], { platform }), [
+      'test',
+      platform === 'win32' ? '--parallel=1' : '--parallel',
+      '--timeout',
+      '30000',
+      'test/example.test.ts',
+    ]);
   }
+  const virtualized = suiteRunnerEnvironment(base, { platform: 'linux', virtualize: true });
+  assert.equal(virtualized.MCODE_TEST_VIRTUALIZE, '1');
+  assert.equal('MCODE_TEST_VIRTUALIZE' in suiteRunnerEnvironment({ ...base, MCODE_TEST_VIRTUALIZE: '1' }, { platform: 'linux' }), false);
+  const fixture = path.join(root, 'env.test.ts');
+  writeFileSync(fixture, `import { expect, test } from "bun:test";
+test("env", () => {
+  expect(process.env.LANG).toBe("C");
+  expect(process.env.LANGUAGE).toBe("C");
+  expect(process.env.LC_ALL).toBe("C");
+  expect(process.env.LC_MESSAGES).toBe("C");
+  expect(Intl.DateTimeFormat().resolvedOptions().locale).toBe("en-US");
+  expect(process.env.TEMP).toBe(${JSON.stringify(resolvedAlias)});
+  expect(process.env.TMP).toBe(${JSON.stringify(resolvedAlias)});
+});
+`);
+  const childEnv = suiteRunnerEnvironment(base, { platform: 'win32', canonicalTemp: () => resolvedAlias });
+  const result = spawnSync(process.execPath, suiteRunnerArgs([fixture], { platform: 'linux' }), {
+    encoding: 'utf8',
+    cwd: root,
+    env: childEnv,
+  });
+  assert.equal(result.status, 0, result.stderr);
 });
 
 test('public support forms preserve destination URLs and separate Desktop from CLI reports', () => {

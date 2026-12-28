@@ -1,5 +1,5 @@
 // One-shot live check against the real DeepSeek API. Not part of `bun run verify`
-// or any suite in test/vitest-suites.json: run manually after `bun run build`:
+// or any suite in test/test-suites.json: run manually after `bun run build`:
 //   bun test/live/deepseek-flash-ptc.mjs
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";

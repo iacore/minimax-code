@@ -5,7 +5,7 @@ import { gunzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { inventoryPath, readExtraction } from "./lib/release-metadata.mjs";
 import { retiredSourceRoots } from "./lib/retired-sources.mjs";
-import { readSuites, suiteInventoryViolations } from "./lib/vitest-suites.mjs";
+import { readSuites, suiteInventoryViolations } from "./lib/test-suites.mjs";
 import {
   embeddedCredential as credential,
   internalSourceReference as internalText,
