@@ -20,6 +20,7 @@ export type TuiTaskLogEntry =
   | { readonly op: 'resume'; readonly id: number }
   | { readonly op: 'run'; readonly id: number }
   | { readonly op: 'complete'; readonly id: number }
+  | { readonly op: 'reopen'; readonly id: number }
   | { readonly op: 'remove'; readonly id: number };
 
 /** Recorded seam for the JSONL log; real runs use the data-dir file. */
@@ -104,6 +105,19 @@ export class TuiTaskStore {
     return this.apply({ op: 'complete', id });
   }
 
+  /** Reopens a completed task back to ready (static). */
+  reopen(id: number): TuiTask | undefined {
+    this.sync();
+    const task = this.tasks.get(id);
+    if (!task || task.status !== 'completed') return undefined;
+    return this.apply({ op: 'reopen', id });
+  }
+
+  /** The first ready task: static (ready) or running. The loop works these in order. */
+  readyTasks(): readonly TuiTask[] {
+    return this.list().filter((task) => task.status === 'static' || task.status === 'running');
+  }
+
   remove(id: number): TuiTask | undefined {
     this.sync();
     const task = this.tasks.get(id);
@@ -115,7 +129,7 @@ export class TuiTaskStore {
 
   /** True when some task is neither paused nor completed. */
   hasNonPaused(): boolean {
-    return this.list().some((task) => task.status === 'static' || task.status === 'running');
+    return this.readyTasks().length > 0;
   }
 
   /** Newest task; Alt+Up pops it back into the Composer when no steer is waiting. */
@@ -182,6 +196,8 @@ function applyEntry(task: TuiTask, entry: TuiTaskLogEntry): TuiTask | undefined 
         : undefined;
     case 'complete':
       return { ...task, status: 'completed' };
+    case 'reopen':
+      return task.status === 'completed' ? { ...task, status: 'static' } : undefined;
     default:
       return undefined;
   }
@@ -206,6 +222,7 @@ function parseEntry(line: string): TuiTaskLogEntry | undefined {
       case 'resume':
       case 'run':
       case 'complete':
+      case 'reopen':
       case 'remove':
         return { op: entry['op'], id };
       default:

@@ -10,6 +10,7 @@ export type TuiTaskManagerAction =
   | { readonly kind: 'resume'; readonly id: number }
   | { readonly kind: 'run'; readonly id: number }
   | { readonly kind: 'complete'; readonly id: number }
+  | { readonly kind: 'reopen'; readonly id: number }
   | { readonly kind: 'remove'; readonly id: number }
   | { readonly kind: 'edit'; readonly id: number };
 
@@ -64,7 +65,11 @@ export class TuiTaskManagerPanel implements Component, Focusable {
       } else if (matchesKey(data, 'r')) {
         this.options.onAction({ kind: 'run', id: selected.id });
       } else if (matchesKey(data, 'c')) {
-        this.options.onAction({ kind: 'complete', id: selected.id });
+        // c toggles: a done task goes back to ready, any other task is marked done.
+        this.options.onAction({
+          kind: selected.status === 'completed' ? 'reopen' : 'complete',
+          id: selected.id,
+        });
       } else if (matchesKey(data, 'x') || matchesKey(data, 'd')) {
         this.options.onAction({ kind: 'remove', id: selected.id });
       } else if (matchesKey(data, 'e')) {
@@ -105,7 +110,7 @@ export class TuiTaskManagerPanel implements Component, Focusable {
       ...(rows.length > 0 ? rows : [chalk.hex(colors.muted)('  Alt+Enter adds a task')]),
       '',
       renderTuiActionHint(
-        '↑↓ select · p pause/resume · r run · c complete · x remove · e edit · Esc close',
+        '↑↓ select · p pause/resume · r run · c complete/ready · x remove · e edit · Esc close',
       ),
     ];
   }
