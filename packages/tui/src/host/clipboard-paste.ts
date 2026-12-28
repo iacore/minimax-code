@@ -3,6 +3,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import { MINIMAX_CODE_PASTED_TEXT_ATTACHMENT_THRESHOLD } from '../application/attachment-policy.js';
+
 /** What one clipboard read offers, in paste preference order: image, HTML, plain text. */
 export type TuiClipboardPasteContent =
   | { readonly kind: 'image'; readonly mimeType: string; readonly data: Uint8Array }
@@ -215,9 +217,11 @@ export async function clipboardPasteInsertion(
     const oneLine = stripOneTrailingNewline(content.text);
     if (!/[\r\n]/u.test(oneLine)) return oneLine;
   } else if (content.kind === 'html') {
-    const gfm = htmlToGfm(content.html);
-    const oneLine = stripOneTrailingNewline(gfm);
-    if (!/[\r\n]/u.test(oneLine)) return oneLine;
+    // Converted Markdown short enough for the draft inserts inline, newlines
+    // and all (two links selected on separate lines paste on two lines); only
+    // a long conversion becomes a `pasted-text.txt` attachment.
+    const gfm = stripOneTrailingNewline(htmlToGfm(content.html));
+    if (gfm.length < MINIMAX_CODE_PASTED_TEXT_ATTACHMENT_THRESHOLD) return gfm;
   }
   const saved = await saveTuiClipboardPasteFile(content, options);
   return `@${saved.displayPath} `;
@@ -253,7 +257,11 @@ export function htmlToGfm(html: string): string {
       const text = decode(token);
       if (pre) push(text);
       else {
-        const collapsed = text.replace(/[ \t\r\n\f]+/gu, ' ');
+        // A whitespace run that had a line break in the source keeps that
+        // break: two links the clipboard separated by a newline paste as two
+        // lines, not one line joined with a space. Horizontal whitespace
+        // still collapses to a single space.
+        const collapsed = text.replace(/[ \t\r\n\f]+/gu, (run) => (/[\r\n]/u.test(run) ? '\n' : ' '));
         if (collapsed) push(collapsed);
       }
       continue;

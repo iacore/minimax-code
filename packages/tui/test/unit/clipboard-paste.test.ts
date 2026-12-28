@@ -89,4 +89,41 @@ describe('clipboard paste', () => {
       '## Title\n\nHello **bold** and [link](https://example.test).\n\n- one\n- two\n\n1. first\n\n```\ncode\nline\n```',
     );
   });
+
+  it('keeps the line break the clipboard put between two links', () => {
+    // Firefox copies selected links as anchors separated by CRLF CRLF.
+    const html =
+      '<meta http-equiv="content-type" content="text/html; charset=utf-8">' +
+      '<A HREF="https://example.test/first">First link</A>\r\n\r\n' +
+      '<A HREF="https://example.test/second">Second link</A>\r\n';
+    expect(htmlToGfm(html)).toBe(
+      '[First link](https://example.test/first)\n[Second link](https://example.test/second)',
+    );
+  });
+
+  it('inserts a short multi-link paste inline on separate lines', async () => {
+    const html =
+      '<A HREF="https://example.test/first">First link</A>\r\n\r\n' +
+      '<A HREF="https://example.test/second">Second link</A>\r\n';
+    const insertion = await clipboardPasteInsertion({ kind: 'html', html });
+    expect(insertion).toBe(
+      '[First link](https://example.test/first)\n[Second link](https://example.test/second)',
+    );
+  });
+
+  it('still saves a long HTML conversion as an attachments file', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'mcode-paste-'));
+    try {
+      const paragraph = `<p>${'x'.repeat(6_000)}</p>`;
+      const insertion = await clipboardPasteInsertion(
+        { kind: 'html', html: paragraph },
+        { dataDir, now: () => 42 },
+      );
+      expect(insertion).toBe('@~/.minimax/attachments/42.md ');
+      const saved = await readFile(join(dataDir, 'attachments', '42.md'), 'utf8');
+      expect(saved).toBe('x'.repeat(6_000));
+    } finally {
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
 });
