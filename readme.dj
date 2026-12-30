@@ -15,3 +15,11 @@ declared in `package.json`; `bun install` fetches it into `node_modules`.
 `bun start`, `bun scripts/build.mjs`, and Vitest load it through
 `scripts/lib/lean4civet.mjs` (falling back to the package's `bin/civet.mjs`
 CLI).
+
+## Verdict
+
+- models themselves are genuinely ok with async PTC
+- Nexus Auto works, albeit throwing 6 classes of infer error (i.e. data corruption)
+- api.deepseek.com not work at all
+- poor use of Effect. i didn't know that Effect 4 has References, Layer and even more practical features
+
